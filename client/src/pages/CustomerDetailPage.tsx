@@ -1,0 +1,221 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import type { z } from 'zod'
+import { Reveal } from '../components/Animation/Reveal'
+import { CustomerInfoCard } from '../components/Customer/CustomerInfoCard'
+import { CustomerProjectsSection } from '../components/Customer/CustomerProjectSection'
+import { CustomerStatsCards } from '../components/Customer/CustomerStatsCards'
+import { CancelItemModal } from '../components/Project/CancelItemModal'
+import { RenewItemModal } from '../components/Project/RenewItemModal'
+import { customerDetailSchema } from '../schemas/forms'
+import { useAuthStore } from '../stores/useAuthStore'
+import { useCustomerStore } from '../stores/useCustomerStore'
+import { useProjectStore } from '../stores/useProjectStore'
+import type { Project, ProjectServiceItem } from '../types/project'
+
+type CustomerDetailValues = z.infer<typeof customerDetailSchema>
+
+const getProjectProfit = (project: Project): number => {
+  const fin = project.financials
+  if (!fin) return 0
+  if (typeof fin.estimatedProfit === 'number') return fin.estimatedProfit
+
+  const revenueExVat = fin.serviceSellingExVat ?? 0
+  const costExVat = (fin.serviceCostTotal ?? 0) + (project.websiteDevCost ?? 0)
+  const discountExVat = fin.discountExVat ?? 0
+  return revenueExVat - costExVat - discountExVat
+}
+
+export function CustomerDetailPage() {
+  const { id: customerId } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+
+  const role = useAuthStore((s) => s.user?.role)
+  const canEdit = role === 'admin' || role === 'pm'
+  const canDelete = role === 'admin'
+
+  const {
+    customers,
+    fetchCustomerById,
+    updateCustomer,
+    deleteCustomer,
+    loading: customerLoading,
+    error: customerError,
+  } = useCustomerStore()
+  const { projects, fetchProjects, undoCancelServiceItem, error: projectError } =
+    useProjectStore()
+
+  const [isEditingInfo, setIsEditingInfo] = useState(false)
+  const [modalTarget, setModalTarget] = useState<{
+    type: 'renew' | 'cancel'
+    projectId: string
+    item: ProjectServiceItem
+  } | null>(null)
+
+  useEffect(() => {
+    if (customerId) fetchCustomerById(customerId)
+  }, [customerId, fetchCustomerById])
+
+  useEffect(() => {
+    fetchProjects()
+  }, [fetchProjects])
+
+  const customer = useMemo(
+    () => customers.find((c) => c._id === customerId) || null,
+    [customers, customerId]
+  )
+
+  const customerProjects = useMemo(() => {
+    if (!customerId) return []
+    return projects.filter((p) => {
+      const pid =
+        typeof p.customerId === 'object' && p.customerId !== null ? p.customerId._id : p.customerId
+      return String(pid) === String(customerId)
+    })
+  }, [projects, customerId])
+
+  const { totalRevenue, totalProfit } = useMemo(() => {
+    let revenue = 0
+    let profit = 0
+    for (const p of customerProjects) {
+      revenue += p.financials?.grandTotal ?? 0
+      profit += getProjectProfit(p)
+    }
+    return { totalRevenue: revenue, totalProfit: profit }
+  }, [customerProjects])
+
+  const error = customerError || projectError
+
+  const saveCustomerInfo = async (values: CustomerDetailValues) => {
+    if (!customer) return
+    await updateCustomer(customer._id, {
+      customerType: values.customerType,
+      fullName: values.fullName,
+      phone: values.phone,
+      email: values.email,
+      address: values.address.trim(),
+      cccd: values.cccd,
+      taxCode: values.taxCode,
+      representativeName: values.representativeName,
+      representativePhone: values.representativePhone,
+    })
+    if (!useCustomerStore.getState().error) setIsEditingInfo(false)
+  }
+
+  const handleDeleteCustomer = async () => {
+    if (!customer) return
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa khách hàng "${customer.fullName}"?`)) return
+    await deleteCustomer(customer._id)
+    if (!useCustomerStore.getState().error) navigate('/customers')
+  }
+
+  const handleUndoCancel = async (projectId: string, item: ProjectServiceItem) => {
+    if (!item._id) return
+    if (window.confirm(`Bỏ yêu cầu hủy gói "${item.packageName}"?`)) {
+      await undoCancelServiceItem(projectId, item._id)
+    }
+  }
+
+  if (!customer && customerLoading) {
+    return (
+      <div className="space-y-5" role="status" aria-label="Đang tải thông tin khách hàng">
+        <div className="shimmer h-36 rounded-2xl" />
+        <div className="shimmer h-56 rounded-2xl" />
+      </div>
+    )
+  }
+
+  if (!customer) {
+    return (
+      <div className="surface p-8 text-center">
+        <p className="text-sm text-mist-300">
+          {customerError || 'Không tìm thấy thông tin khách hàng.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate('/customers')}
+          className="mt-3 text-xs font-semibold text-rev hover:underline"
+        >
+          ← Quay lại danh sách Khách hàng
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => navigate('/customers')}
+          className="inline-flex items-center text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+        >
+          ← Quay lại danh sách Khách hàng
+        </button>
+
+        <div className="flex items-center gap-2">
+          {canDelete && (
+            <button type="button" onClick={handleDeleteCustomer} className="btn btn-danger">
+              Xóa khách hàng
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div role="alert" className="alert-error">
+          {error}
+        </div>
+      )}
+
+      <Reveal>
+        <CustomerInfoCard
+          customer={customer}
+          projectCount={customerProjects.length}
+          isEditing={isEditingInfo}
+          loading={customerLoading}
+          onStartEdit={canEdit ? () => setIsEditingInfo(true) : undefined}
+          onCancelEdit={() => setIsEditingInfo(false)}
+          onSave={saveCustomerInfo}
+        />
+      </Reveal>
+
+      <Reveal>
+        <CustomerStatsCards
+          totalRevenue={totalRevenue}
+          totalProfit={totalProfit}
+          projectCount={customerProjects.length}
+        />
+      </Reveal>
+
+      <CustomerProjectsSection
+        projects={customerProjects}
+        canEdit={canEdit}
+        onRenewItem={(projectId, item) =>
+          setModalTarget({ type: 'renew', projectId, item })
+        }
+        onCancelItem={(projectId, item) =>
+          setModalTarget({ type: 'cancel', projectId, item })
+        }
+        onUndoCancelItem={handleUndoCancel}
+      />
+
+      {modalTarget?.type === 'renew' && (
+        <RenewItemModal
+          key={modalTarget.item._id}
+          projectId={modalTarget.projectId}
+          item={modalTarget.item}
+          onClose={() => setModalTarget(null)}
+        />
+      )}
+      {modalTarget?.type === 'cancel' && (
+        <CancelItemModal
+          key={modalTarget.item._id}
+          projectId={modalTarget.projectId}
+          item={modalTarget.item}
+          onClose={() => setModalTarget(null)}
+        />
+      )}
+    </div>
+  )
+}

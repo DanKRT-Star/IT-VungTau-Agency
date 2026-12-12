@@ -1,0 +1,456 @@
+import { useState, type FormEvent } from 'react'
+import { RichTextEditor } from '../ui/RichTextEditor'
+import { FormModal } from '../ui/FormModal' // Chỉnh lại đường dẫn import cho khớp project
+import { useCardStore } from '../../stores/useCardStore'
+import type {
+  BoardCardItem,
+  CardCommentItem,
+  ProjectBoardRole,
+  ProjectMemberOption,
+} from '../../types/card'
+
+interface Props {
+  projectId: string
+  card: BoardCardItem
+  comments: CardCommentItem[]
+  loadingDetail: boolean
+  submitting: boolean
+  currentUserId?: string
+  projectRole: ProjectBoardRole
+  projectMembers: ProjectMemberOption[]
+  onClose: () => void
+}
+
+const toDateInputValue = (iso: string | null) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toISOString().slice(0, 10)
+}
+
+const ROLE_BADGE: Record<ProjectBoardRole, string> = {
+  ADMIN: 'bg-violet-500/15 text-violet-300',
+  LEAD: 'bg-sky-500/15 text-sky-300',
+  MEMBER: 'bg-emerald-500/15 text-emerald-300',
+}
+
+export function CardDetailModal({
+  projectId,
+  card,
+  comments,
+  loadingDetail,
+  submitting,
+  currentUserId,
+  projectRole,
+  projectMembers,
+  onClose,
+}: Props) {
+  const {
+    updateCard,
+    deleteCard,
+    addTask,
+    toggleTaskDone,
+    removeTask,
+    addComment,
+  } = useCardStore()
+
+  const canManageCard = projectRole === 'ADMIN' || projectRole === 'LEAD'
+  const isAssignedToCard = !!currentUserId && card.assignees.some((u) => u._id === currentUserId)
+  const canCreateTask = canManageCard || isAssignedToCard
+  const canComment = canManageCard || isAssignedToCard
+  // Task chỉ gán được cho người đã có trong thẻ (không phải mọi thành viên dự án)
+  const taskAssigneeOptions = projectMembers.filter((m) =>
+    card.assignees.some((u) => u._id === m.userId)
+  )
+
+  const [title, setTitle] = useState(card.title)
+  const [description, setDescription] = useState(card.description || '')
+  const [deadline, setDeadline] = useState(toDateInputValue(card.deadline))
+  const [estimate, setEstimate] = useState(card.estimate != null ? String(card.estimate) : '')
+  const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>(
+    card.assignees.map((u) => u._id)
+  )
+
+  const [newTaskTitle, setNewTaskTitle] = useState('')
+  const [newTaskAssigneeId, setNewTaskAssigneeId] = useState<string>('')
+  const [commentText, setCommentText] = useState('')
+
+  const toggleMemberSelection = (userId: string) => {
+    if (!canManageCard) return
+    setSelectedAssigneeIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+    )
+  }
+
+  const handleSaveCardInfo = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!canManageCard || !title.trim()) return
+    await updateCard(projectId, card._id, {
+      title: title.trim(),
+      description,
+      deadline: deadline ? new Date(deadline).toISOString() : null,
+      estimate: estimate.trim() === '' ? null : Number(estimate),
+      assignees: selectedAssigneeIds,
+    })
+  }
+
+  const handleDeleteCard = async () => {
+    if (!canManageCard) return
+    if (!window.confirm(`Xóa thẻ "${card.title}"?`)) return
+    const ok = await deleteCard(projectId, card._id)
+    if (ok) onClose()
+  }
+
+  const handleAddTask = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!canCreateTask || !newTaskTitle.trim()) return
+    const ok = await addTask(projectId, card._id, {
+      title: newTaskTitle.trim(),
+      assigneeId: canManageCard && newTaskAssigneeId ? newTaskAssigneeId : null,
+    })
+    if (ok) {
+      setNewTaskTitle('')
+      setNewTaskAssigneeId('')
+    }
+  }
+
+  const handleSubmitComment = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!canComment || !commentText.trim()) return
+    const ok = await addComment(projectId, card._id, commentText.trim())
+    if (ok) setCommentText('')
+  }
+
+  const { total, completed, percentage } = card.progress
+
+  return (
+    <FormModal
+      title={card.title}
+      description="Chi tiết thẻ công việc, danh sách task và trao đổi nhóm"
+      maxWidth="max-w-5xl"
+      closeOnBackdrop={!canManageCard}
+      onClose={onClose}
+    >
+      <div className="space-y-4">
+        {/* Thanh thao tác nhanh trên cùng */}
+        <div className="flex items-center justify-end gap-2">
+          {canManageCard && (
+            <button
+              type="button"
+              onClick={handleDeleteCard}
+              disabled={submitting}
+              className="btn btn-danger px-3 text-xs"
+            >
+              Xóa thẻ
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="btn btn-ghost px-3 text-xs">
+            Đóng
+          </button>
+        </div>
+
+        {/* Thân modal 2 cột */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* CỘT TRÁI: Thông tin thẻ + Task + Thanh % */}
+          <div className="space-y-5 lg:col-span-7">
+            <form onSubmit={handleSaveCardInfo} className="space-y-3.5">
+              <label className="grid gap-1 text-xs font-medium text-mist-300">
+                Tên thẻ
+                <input
+                  value={title}
+                  maxLength={200}
+                  disabled={!canManageCard}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="field h-10 text-sm disabled:opacity-75"
+                />
+              </label>
+
+              <div className="grid gap-1 text-xs font-medium text-mist-300">
+                <span>Mô tả (User Story)</span>
+                <RichTextEditor
+                  value={description}
+                  onChange={setDescription}
+                  editable={canManageCard}
+                  minHeight="12rem"
+                  placeholder="Viết user story chi tiết, luồng xử lý, tiêu chí nghiệm thu..."
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid gap-3">
+                <label className="grid gap-1 text-xs font-medium text-mist-300">
+                  Deadline
+                  <input
+                    type="date"
+                    value={deadline}
+                    disabled={!canManageCard}
+                    onChange={(e) => setDeadline(e.target.value)}
+                    className="field h-10 text-xs disabled:opacity-75"
+                  />
+                </label>
+
+                <label className="grid gap-1 text-xs font-medium text-mist-300">
+                  Ước lượng (giờ)
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step={0.5}
+                    value={estimate}
+                    disabled={!canManageCard}
+                    onChange={(e) => setEstimate(e.target.value)}
+                    placeholder={canManageCard ? 'Ví dụ: 8' : '—'}
+                    className="field h-10 text-xs disabled:opacity-75"
+                  />
+                </label>
+              </div>
+
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-mist-300">
+                    Thành viên trong thẻ ({selectedAssigneeIds.length})
+                  </span>
+                  <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
+                    {projectMembers.length === 0 ? (
+                      <span className="text-xs text-mist-400">Chưa có thành viên dự án</span>
+                    ) : (
+                      projectMembers.map((member) => {
+                        const checked = selectedAssigneeIds.includes(member.userId)
+                        return (
+                          <button
+                            key={member.userId}
+                            type="button"
+                            disabled={!canManageCard}
+                            onClick={() => toggleMemberSelection(member.userId)}
+                            className={`rounded-lg px-2 py-1 text-xs transition ${
+                              checked
+                                ? 'bg-rev/20 font-medium text-rev ring-1 ring-rev/50'
+                                : 'bg-ink-800 text-mist-300 hover:bg-ink-700'
+                            } disabled:cursor-default`}
+                          >
+                            {member.displayName || member.username}
+                          </button>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {canManageCard && (
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={submitting || !title.trim()}
+                    className="btn btn-primary text-xs"
+                  >
+                    Lưu thông tin thẻ
+                  </button>
+                </div>
+              )}
+            </form>
+
+            {/* Thanh tiến độ % & Danh sách Task */}
+            <div className="space-y-3 border-t border-ink-700 pt-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-mist-100">
+                  Danh sách task ({completed}/{total})
+                </h3>
+                <span className="text-xs font-semibold text-emerald-400">{percentage}%</span>
+              </div>
+
+              <div className="h-2 w-full overflow-hidden rounded-full bg-ink-700">
+                <div
+                  className="h-full rounded-full bg-rev transition-all duration-200"
+                  style={{ width: `${percentage}%` }}
+                />
+              </div>
+
+              {card.tasks.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-ink-700 p-3 text-xs text-mist-400">
+                  Thẻ chưa có task nào.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {card.tasks.map((task) => {
+                    const canToggleThisTask =
+                      canManageCard ||
+                      isAssignedToCard ||
+                      (!!currentUserId && task.assignee?._id === currentUserId)
+                    return (
+                      <li
+                        key={task._id}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-ink-700/80 bg-ink-900/60 px-3 py-2"
+                      >
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={task.isDone}
+                            disabled={!canToggleThisTask || submitting}
+                            onChange={(e) =>
+                              void toggleTaskDone(projectId, card._id, task._id, e.target.checked)
+                            }
+                            className="h-4 w-4 accent-emerald-500"
+                          />
+                          <span
+                            className={`truncate text-xs ${
+                              task.isDone ? 'text-mist-400 line-through' : 'text-mist-100'
+                            }`}
+                          >
+                            {task.title}
+                          </span>
+                        </label>
+
+                        <div className="flex shrink-0 items-center gap-2 text-[11px] text-mist-400">
+                          {task.assignee && (
+                            <span className="rounded bg-ink-800 px-2 py-0.5 text-mist-300">
+                              {task.assignee.displayName || task.assignee.username}
+                            </span>
+                          )}
+                          {(canManageCard ||
+                            (!!currentUserId && task.createdBy?._id === currentUserId)) && (
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => void removeTask(projectId, card._id, task._id)}
+                              className="text-rose-400 hover:underline"
+                            >
+                              Xóa
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+
+              {canCreateTask && (
+                <form onSubmit={handleAddTask} className="flex flex-wrap gap-2 pt-1">
+                  <input
+                    value={newTaskTitle}
+                    maxLength={200}
+                    onChange={(e) => setNewTaskTitle(e.target.value)}
+                    placeholder={
+                      canManageCard
+                        ? 'Tên task mới...'
+                        : 'Tên task mới (tự động gán cho bạn)...'
+                    }
+                    className="field h-9 min-w-44 flex-1 text-xs"
+                  />
+                  {canManageCard && (
+                    <select
+                      value={newTaskAssigneeId}
+                      onChange={(e) => setNewTaskAssigneeId(e.target.value)}
+                      className="field h-9 text-xs"
+                      aria-label="Gán task cho thành viên"
+                      disabled={taskAssigneeOptions.length === 0}
+                      title={
+                        taskAssigneeOptions.length === 0
+                          ? 'Hãy thêm thành viên vào thẻ và lưu trước'
+                          : undefined
+                      }
+                    >
+                      <option value="">Chưa gán ai</option>
+                      {taskAssigneeOptions.map((m) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.displayName || m.username}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={submitting || !newTaskTitle.trim()}
+                    className="btn btn-soft h-9 px-3 text-xs"
+                  >
+                    + Thêm task
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+
+          {/* CỘT PHẢI: Trao đổi / Comment trong thẻ */}
+          <div className="flex max-h-[68vh] flex-col rounded-xl border border-ink-700 bg-ink-900/50 p-4 lg:col-span-5">
+            <h3 className="text-sm font-semibold text-mist-100">
+              Trao đổi trong thẻ ({comments.length})
+            </h3>
+            <p className="mt-0.5 text-[11px] text-mist-400">
+              Dành cho thành viên trong thẻ, PM và Admin trao đổi.
+            </p>
+
+            <div className="scroll-dark mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
+              {loadingDetail ? (
+                <p className="text-xs text-mist-400">Đang tải trao đổi...</p>
+              ) : comments.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-ink-700 p-3 text-xs text-mist-400">
+                  Chưa có tin nhắn trao đổi nào.
+                </p>
+              ) : (
+                comments.map((item) => (
+                  <div
+                    key={item._id}
+                    className="rounded-xl border border-ink-700/80 bg-ink-800/80 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-mist-100">
+                          {item.author?.displayName || item.author?.username || 'Người dùng'}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            ROLE_BADGE[item.authorProjectRole]
+                          }`}
+                        >
+                          {item.authorProjectRole}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-mist-400">
+                        {new Date(item.createdAt).toLocaleString('vi-VN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          day: '2-digit',
+                          month: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-mist-200">
+                      {item.content}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {canComment ? (
+              <form
+                onSubmit={handleSubmitComment}
+                className="mt-3 flex gap-2 border-t border-ink-700 pt-3"
+              >
+                <textarea
+                  rows={2}
+                  maxLength={5000}
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder="Nhập nội dung trao đổi..."
+                  className="field min-h-14 flex-1 resize-none py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={submitting || !commentText.trim()}
+                  className="btn btn-primary self-end px-3.5 text-xs"
+                >
+                  Gửi
+                </button>
+              </form>
+            ) : (
+              <p className="mt-3 rounded-xl bg-ink-800/70 p-2.5 text-[11px] text-mist-400">
+                Bạn cần được gán vào thẻ (hoặc là PM/Admin) để tham gia trao đổi.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </FormModal>
+  )
+}

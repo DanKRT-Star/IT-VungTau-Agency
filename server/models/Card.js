@@ -1,0 +1,58 @@
+import mongoose from 'mongoose'
+
+const taskItemSchema = new mongoose.Schema(
+  {
+    title: { type: String, required: true, trim: true, maxlength: 200 },
+    isDone: { type: Boolean, default: false },
+    assigneeId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    completedAt: { type: Date, default: null },
+    // Người bấm hoàn thành (dùng cho KPI, vì mọi người được gán vào thẻ đều tick được task của nhau)
+    completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: true }
+)
+
+const cardSchema = new mongoose.Schema(
+  {
+    projectId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Project',
+      required: true,
+      index: true,
+    },
+    boardId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Board',
+      required: true,
+    },
+    columnId: {
+      type: mongoose.Schema.Types.ObjectId,
+      required: true,
+    },
+    title: { type: String, required: true, trim: true, maxlength: 200 },
+    // HTML do trình soạn thảo tạo ra (đã làm sạch ở backend); thẻ cũ là văn bản thuần
+    description: { type: String, default: '', maxlength: 50000 },
+    deadline: { type: Date, default: null },
+    // Ước lượng khối lượng (giờ) do admin / PM nhập, dùng để tính KPI có trọng số
+    estimate: { type: Number, default: null, min: 0, max: 1000 },
+    // Mốc hoàn thành: đặt khi thẻ vào cột isDone, xóa khi rời khỏi. completedAssignees là bản chụp
+    // những người được gán tại thời điểm xong, để KPI không đổi khi sau này đổi người trong thẻ
+    completedAt: { type: Date, default: null },
+    completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    completedAssignees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    order: { type: Number, required: true },
+    assignees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    tasks: { type: [taskItemSchema], default: [] },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  },
+  { timestamps: true }
+)
+
+cardSchema.index({ boardId: 1, columnId: 1, order: 1 })
+// Truy vấn KPI: thẻ hoàn thành của một người trong một kỳ
+cardSchema.index({ completedAssignees: 1, completedAt: -1 })
+
+const Card = mongoose.model('Card', cardSchema)
+
+export default Card

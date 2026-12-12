@@ -1,0 +1,55 @@
+import express from 'express'
+import cors from 'cors'
+import cookieParser from 'cookie-parser'
+import { StatusCodes } from 'http-status-codes'
+
+import authRoutes from '#routes/authRoutes.js'
+import customerRoutes from '#routes/customerRoutes.js'
+import supporterRoutes from '#routes/supporterRoutes.js'
+import vendorRoutes from '#routes/vendorRoutes.js'
+import serviceRoutes from '#routes/serviceRoutes.js'
+import projectRoutes from '#routes/projectRoutes.js'
+import auditRoutes from '#routes/auditRoutes.js'
+import statsRoutes from '#routes/statsRoutes.js'
+import invoiceRoutes from '#routes/invoiceRoutes.js'
+import workspaceRoutes from '#routes/workspaceRoute.js'
+import { protectedRoute } from '#middlewares/authMiddleWare.js'
+import { errorHandler } from '#middlewares/errorHandler.js'
+
+const app = express()
+
+if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1)
+
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    credentials: true,
+  })
+)
+app.use(express.json())
+app.use(cookieParser())
+
+app.get('/api/health', (req, res) => {
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    message: 'API đang hoạt động',
+  })
+})
+
+// Public: signin / refresh / signout (me và users tự có protectedRoute bên trong)
+app.use('/api/v1/auth', authRoutes)
+
+// Mọi route nghiệp vụ phải đăng nhập
+app.use('/api/v1/stats', protectedRoute, statsRoutes)
+app.use('/api/v1/customers', protectedRoute, customerRoutes)
+app.use('/api/v1/supporters', protectedRoute, supporterRoutes)
+app.use('/api/v1/vendors', protectedRoute, vendorRoutes)
+app.use('/api/v1/services', protectedRoute, serviceRoutes)
+app.use('/api/v1/projects', protectedRoute, projectRoutes)
+app.use('/api/v1/invoices', protectedRoute, invoiceRoutes)
+app.use('/api/v1/audit-logs', protectedRoute, auditRoutes)
+app.use('/api/v1/workspace', protectedRoute, workspaceRoutes)
+
+app.use(errorHandler)
+
+export default app

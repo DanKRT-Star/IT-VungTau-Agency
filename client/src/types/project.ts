@@ -1,0 +1,122 @@
+import type { AuthUser } from "./auth"
+import type { Customer } from "./customer"
+import type { ServiceCatalog } from "./service"
+import type { Vendor } from "./vendor"
+
+// Một lần gia hạn của một gói (giá được lưu lại tại thời điểm gia hạn)
+export interface ProjectRenewal {
+  _id?: string
+  duration: number
+  durationUnit: 'MONTH' | 'YEAR'
+  costPrice: number
+  sellingPrice: number
+  vatRate: number
+  renewedAt: string
+  previousEndDate?: string
+  newEndDate?: string
+}
+
+export type ProjectStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED'
+
+// Một lần đổi trạng thái dự án (chỉ admin / lead thấy)
+export interface ProjectStatusChange {
+  from: ProjectStatus
+  to: ProjectStatus
+  at: string
+  byName?: string
+  reason?: string
+}
+
+export interface ProjectMemberItem {
+  _id: string
+  role: 'MEMBER' | 'VIEWER'
+  createdAt?: string
+  user: Pick<AuthUser, '_id' | 'displayName' | 'username' | 'email' | 'role'> | string
+}
+
+// Một lần nhắc hạn đã gửi (mốc 30/15/7/3/1 ngày)
+export interface ProjectReminderLog {
+  milestone: number
+  sentAt: string
+  sentTo?: string
+}
+
+export interface ProjectServiceItem {
+  _id?: string
+  serviceId: ServiceCatalog | string
+  vendorId: Vendor | string
+  packageId?: string | null
+  packageName: string
+  duration: number
+  durationUnit: 'MONTH' | 'YEAR'
+  costPrice: number
+  sellingPrice: number
+  vatRate: number
+  startDate: string
+  endDate?: string
+  status?: 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'RENEWED' | 'CANCELLED'
+  reminder30SentAt?: string | null
+  reminders?: ProjectReminderLog[]
+  // Hủy gói: vẫn chạy đến hết hạn rồi chuyển CANCELLED
+  cancelAtEnd?: boolean
+  cancelRequestedAt?: string | null
+  cancelReason?: string
+  renewals?: ProjectRenewal[]
+}
+
+export interface ProjectFinancials {
+  serviceSellingTotal: number // doanh thu dịch vụ sau giảm giá, gồm VAT
+  serviceSellingExVat: number // doanh thu dịch vụ sau giảm giá, chưa VAT
+  serviceCostTotal: number // chưa VAT
+  vatAmount: number // VAT sau khi phân bổ giảm giá
+  discountExVat: number // phần giảm trừ doanh thu chưa VAT
+  discountVat: number // phần giảm VAT
+  grandTotal: number // khách phải trả (gồm VAT, đã trừ giảm giá)
+  estimatedProfit: number // chưa VAT, đã trừ chi phí web và giảm giá chưa VAT
+}
+
+export interface ProjectChange {
+  detail: string
+  reason?: string
+}
+
+export interface ProjectHistoryEntry {
+  _id?: string
+  updatedAt: string
+  updatedBy?: string
+  summary: string
+  changes?: ProjectChange[]
+}
+
+// Lưu ý: với thành viên dự án (không phải admin hoặc lead), backend chỉ trả tên, trạng thái,
+// khách hàng (fullName) và thông tin kỹ thuật của gói. Các trường giá, tài chính, lịch sử
+// KHÔNG có trong dữ liệu. Giao diện phải kiểm tra quyền (utils/projectPermissions.ts)
+// trước khi hiển thị các phần đó.
+export interface Project {
+  _id: string
+  customerId: Customer | string
+  // PM phụ trách dự án; null với dự án cũ chưa được gán
+  leadId?: AuthUser | string | null
+  members?: ProjectMemberItem[]
+  projectName: string
+  websiteDevCost?: number
+  websiteDevFee: number
+  discount: number
+  status: ProjectStatus
+  // Hạn bàn giao dự kiến (tùy chọn)
+  deadline?: string | null
+  // Thời điểm chuyển sang Hoàn thành
+  completedAt?: string | null
+  statusHistory?: ProjectStatusChange[]
+  // Dự án đang tạm dừng do hệ thống (có gói hết hạn); tự bật lại khi hết gói hết hạn
+  autoPaused?: boolean
+  serviceItems: ProjectServiceItem[]
+  financials?: ProjectFinancials
+  history?: ProjectHistoryEntry[]
+  createdAt?: string
+  updatedAt?: string
+}
+
+export type ProjectUpdatePayload = Partial<Omit<Project, '_id' | 'financials'>> & {
+  defaultReason?: string
+}

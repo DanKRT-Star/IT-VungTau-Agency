@@ -1,0 +1,191 @@
+import { useState, type FormEvent } from 'react'
+import { CollisionPriority } from '@dnd-kit/abstract'
+import { useSortable } from '@dnd-kit/react/sortable'
+import type { BoardColumn } from '../../types/board'
+import type { BoardCardItem as BoardCardData } from '../../types/card'
+import { BoardCardItem } from './BoardCardItem'
+
+interface Props {
+  column: BoardColumn
+  cards: BoardCardData[]
+  index: number
+  canManage: boolean
+  // Được tạo thẻ trong cột này (dev không được tạo ở cột hoàn thành)
+  canCreateCard: boolean
+  // Quyền kéo tính theo từng thẻ (dev chỉ kéo thẻ của mình, không kéo thẻ đã hoàn thành)
+  canDragCard: (card: BoardCardData) => boolean
+  saving: boolean
+  onRename: (name: string) => Promise<boolean>
+  onToggleDone: () => void
+  onDelete: () => void
+  onOpenCreateCard: (columnId: string) => void
+  onOpenCard: (cardId: string) => void
+}
+
+export function ColumnVisualContent({
+  column,
+  cards,
+  canManage,
+  canCreateCard,
+  canDragCard,
+  saving,
+  onRename,
+  onToggleDone,
+  onDelete,
+  onOpenCreateCard,
+  onOpenCard,
+  dragHandleRef,
+}: Omit<Props, 'index'> & {
+  dragHandleRef?: (element: Element | null) => void
+}) {
+  const [isRenaming, setIsRenaming] = useState(false)
+  const [name, setName] = useState(column.name)
+
+  const startRename = () => {
+    setName(column.name)
+    setIsRenaming(true)
+  }
+
+  const submitRename = async (e: FormEvent) => {
+    e.preventDefault()
+    const next = name.trim()
+    if (!next || next === column.name) {
+      setIsRenaming(false)
+      return
+    }
+    if (await onRename(next)) setIsRenaming(false)
+  }
+
+  return (
+    <>
+      <header className="space-y-2">
+        {isRenaming ? (
+          <form onSubmit={submitRename} className="flex gap-2">
+            <input
+              autoFocus
+              value={name}
+              maxLength={50}
+              onChange={(e) => setName(e.target.value)}
+              className="field h-9 min-w-0 flex-1"
+              aria-label="Tên cột"
+            />
+            <button type="submit" disabled={saving} className="btn btn-primary px-3">
+              Lưu
+            </button>
+            <button type="button" onClick={() => setIsRenaming(false)} className="btn btn-ghost px-3">
+              Hủy
+            </button>
+          </form>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <div
+              ref={dragHandleRef}
+              className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 ${
+                canManage ? 'cursor-grab active:cursor-grabbing' : ''
+              }`}
+            >
+              <span className="text-xs text-mist-400 select-none" aria-hidden="true">
+                ⋮⋮
+              </span>
+              <h3 className="truncate text-sm font-semibold text-mist-100">{column.name}</h3>
+              <span className="rounded-full bg-ink-700 px-2 py-0.5 text-xs text-mist-300">
+                {cards.length}
+              </span>
+            </div>
+
+            {column.isDone && (
+              <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                Hoàn thành
+              </span>
+            )}
+
+            {canManage && !isRenaming && (
+              <div
+                className="flex shrink-0 items-center gap-1 text-xs"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <button type="button" onClick={startRename} className="btn btn-ghost px-2 py-1">
+                  Đổi tên
+                </button>
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  disabled={saving}
+                  className="btn btn-danger px-2 py-1"
+                >
+                  Xóa
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {canManage && !isRenaming && (
+          <label className="flex items-center gap-2 text-xs text-mist-300">
+            <input type="checkbox" checked={column.isDone} disabled={saving} onChange={onToggleDone} />
+            Cột hoàn thành
+          </label>
+        )}
+      </header>
+
+      <div className="flex min-h-64 flex-1 flex-col gap-2.5">
+        {cards.length === 0 ? (
+          <div className="flex min-h-64 flex-1 items-center justify-center rounded-xl border border-dashed border-ink-600 text-xs text-mist-400">
+            Chưa có thẻ
+          </div>
+        ) : (
+          cards.map((card, cardIndex) => (
+            <BoardCardItem
+              key={card._id}
+              card={card}
+              index={cardIndex}
+              columnId={column._id}
+              canDragCard={canDragCard(card)}
+              onOpen={onOpenCard}
+            />
+          ))
+        )}
+      </div>
+
+      {canCreateCard && (
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => onOpenCreateCard(column._id)}
+            className="btn btn-soft w-full text-xs"
+          >
+            + Thêm thẻ
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function BoardColumnLane(props: Props) {
+  const { column, index, canManage } = props
+
+  const { ref, handleRef, isDragging, isDropTarget } = useSortable({
+    id: column._id,
+    index,
+    type: 'column',
+    accept: ['column', 'card'],
+    collisionPriority: CollisionPriority.Low,
+    disabled: !canManage,
+    data: { entityType: 'column', columnId: column._id },
+  })
+
+  return (
+    <section
+      ref={ref}
+      aria-label={`Cột ${column.name}`}
+      className={`flex w-80 shrink-0 flex-col gap-3 rounded-2xl p-3 transition-transform duration-150 ${
+        isDragging
+          ? 'min-h-64 border border-dashed border-rev/60 bg-ink-900/40 shadow-none'
+          : `surface ${isDropTarget ? 'ring-2 ring-rev/70' : ''}`
+      }`}
+    >
+      {!isDragging && <ColumnVisualContent {...props} dragHandleRef={handleRef} />}
+    </section>
+  )
+}

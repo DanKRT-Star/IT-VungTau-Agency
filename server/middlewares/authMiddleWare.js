@@ -1,0 +1,43 @@
+import jwt from 'jsonwebtoken'
+import { StatusCodes } from 'http-status-codes'
+import User from '#models/User.js'
+import { fail } from '#utils/response.js'
+
+export const protectedRoute = async (req, res, next) => {
+  try {
+    const token = req.headers.authorization?.split(' ')[1]
+    if (!token) {
+      return fail(res, StatusCodes.UNAUTHORIZED, 'Không tìm thấy access token')
+    }
+
+    let decoded
+    try {
+      decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET)
+    } catch {
+      return fail(res, StatusCodes.UNAUTHORIZED, 'Access token hết hạn hoặc không hợp lệ')
+    }
+
+    const user = await User.findById(decoded.userId).select('-hashedPassword')
+    if (!user) {
+      return fail(res, StatusCodes.UNAUTHORIZED, 'Người dùng không tồn tại')
+    }
+    if (!user.isActive) {
+      return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị vô hiệu hóa')
+    }
+
+    req.user = user
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const authorizeRole = (...allowedRoles) => (req, res, next) => {
+  if (!req.user) {
+    return fail(res, StatusCodes.UNAUTHORIZED, 'Chưa xác thực người dùng')
+  }
+  if (!allowedRoles.includes(req.user.role)) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền thực hiện thao tác này')
+  }
+  next()
+}

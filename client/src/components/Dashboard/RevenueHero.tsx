@@ -1,0 +1,33 @@
+import type { StatsGroupBy, StatsOverview } from '../../types/stats'
+import { RevenueSparkline } from '../charts/MetricCharts'
+import { CountUp, Reveal } from './animation'
+import { vndFmt } from './helpers'
+
+export function RevenueHero({
+  revenue,
+  timeline,
+  groupBy,
+}: {
+  revenue: number
+  timeline: StatsOverview['timeline']
+  groupBy: StatsGroupBy
+}) {
+  return (
+    <Reveal className="col-span-2 h-full">
+      <div className="surface flex h-full flex-col justify-between overflow-hidden p-5">
+        <div>
+          <div className="text-xs font-medium text-mist-100">Doanh thu thuần</div>
+          <div className="mt-1.5 text-4xl font-semibold tracking-tight text-rev tabular-nums">
+            <CountUp value={revenue} format={vndFmt} />
+          </div>
+        </div>
+        <div className="mt-5">
+          <RevenueSparkline
+            groupBy={groupBy}
+            data={timeline.map(({ key, revenue }) => ({ key, revenue }))}
+          />
+        </div>
+      </div>
+    </Reveal>
+  )
+}

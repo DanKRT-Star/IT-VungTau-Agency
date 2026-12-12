@@ -1,0 +1,51 @@
+import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
+import type { Invoice } from '../../types/invoice'
+import { InvoicePaper } from './InvoicePaper'
+
+interface Props {
+  invoice: Invoice
+  updatingPayment: boolean
+  canUpdatePayment: boolean
+  onClose: () => void
+  onPaymentStatusChange: (paymentStatus: Invoice['paymentStatus']) => Promise<void> | void
+}
+
+export function InvoiceDetailModal({
+  invoice,
+  updatingPayment,
+  canUpdatePayment,
+  onClose,
+  onPaymentStatusChange,
+}: Props) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !updatingPayment) onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose, updatingPayment])
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Hóa đơn ${invoice.invoiceNumber}`}
+      className="modal-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-950/80 p-4 backdrop-blur-sm"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !updatingPayment) onClose()
+      }}
+    >
+      <div className="modal-panel my-4 w-full max-w-3xl">
+        <InvoicePaper
+          invoice={invoice}
+          updatingPayment={updatingPayment}
+          canUpdatePayment={canUpdatePayment}
+          onClose={onClose}
+          onPaymentStatusChange={onPaymentStatusChange}
+        />
+      </div>
+    </div>,
+    document.body
+  )
+}

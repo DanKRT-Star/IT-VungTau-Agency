@@ -1,0 +1,99 @@
+import AuditLog from '../models/AuditLog.js'
+
+const SENSITIVE_KEY = /password|token|secret|authorization|cookie|credential/i
+
+const sanitize = (value) => {
+  if (typeof value === 'string') return value.slice(0, 1000)
+  if (Array.isArray(value)) return value.map(sanitize)
+  if (!value || typeof value !== 'object' || value instanceof Date) return value
+  if (typeof value.toHexString === 'function') return value.toHexString()
+
+  const source = typeof value.toObject === 'function' ? value.toObject() : value
+  return Object.fromEntries(
+    Object.entries(source).map(([key, entry]) => [
+      key,
+      SENSITIVE_KEY.test(key) ? '[REDACTED]' : sanitize(entry),
+    ])
+  )
+}
+
+const toAuditValue = (value) => {
+  if (value == null || typeof value !== 'object') return value ?? null
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value.toHexString === 'function') return value.toHexString()
+  if (Array.isArray(value)) return value.map(toAuditValue)
+
+  const source = typeof value.toObject === 'function' ? value.toObject() : value
+  return Object.fromEntries(
+    Object.entries(source)
+      .filter(([key]) => key !== '__v')
+      .map(([key, entry]) => [key, toAuditValue(entry)])
+  )
+}
+
+const comparableAuditValue = (value) => {
+  if (Array.isArray(value)) return value.map(comparableAuditValue)
+  if (!value || typeof value !== 'object') return value
+
+  if (
+    value._id &&
+    ['name', 'fullName', 'displayName'].some((key) => Object.hasOwn(value, key))
+  ) {
+    return value._id
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, comparableAuditValue(entry)])
+  )
+}
+
+export const getAuditChanges = (before, after, fields) =>
+  fields.flatMap((field) => {
+    const previousValue = toAuditValue(before?.[field])
+    const nextValue = toAuditValue(after?.[field])
+    if (
+      JSON.stringify(comparableAuditValue(previousValue)) ===
+      JSON.stringify(comparableAuditValue(nextValue))
+    ) {
+      return []
+    }
+
+    return [{ field, before: previousValue, after: nextValue }]
+  })
+
+export const recordAuditLog = async ({
+  req,
+  actorId = null,
+  action,
+  targetType,
+  targetId = null,
+  targetName,
+  outcome = 'success',
+  occurredAt = new Date(),
+  summary,
+  reason,
+  details,
+}) => {
+  try {
+    await AuditLog.create({
+      actorId: actorId || req?.user?._id || null,
+      action,
+      targetType,
+      targetId,
+      targetName: targetName ? String(targetName).slice(0, 300) : undefined,
+      outcome,
+      occurredAt,
+      summary: summary ? String(summary).slice(0, 500) : undefined,
+      reason: reason ? String(reason).slice(0, 1000) : undefined,
+      details: details == null ? null : sanitize(details),
+      request: req
+        ? {
+            ip: req.ip,
+            userAgent: req.get?.('user-agent')?.slice(0, 500),
+          }
+        : undefined,
+    })
+  } catch (error) {
+    console.error('[AuditLog] Không thể ghi nhật ký kiểm toán:', error.message)
+  }
+}

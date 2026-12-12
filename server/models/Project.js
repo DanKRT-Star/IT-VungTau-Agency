@@ -1,0 +1,159 @@
+import mongoose from 'mongoose'
+
+const changeItemSchema = new mongoose.Schema(
+  {
+    detail: { type: String, required: true, trim: true },
+    reason: { type: String, default: '', trim: true },
+  },
+  { _id: false }
+)
+
+const changeLogSchema = new mongoose.Schema(
+  {
+    updatedAt: { type: Date, default: Date.now },
+    updatedBy: { type: String, default: 'Hệ thống', trim: true },
+    summary: { type: String, required: true, trim: true },
+    changes: {
+      type: [changeItemSchema],
+      default: [],
+    },
+  },
+  { _id: true }
+)
+
+// Lịch sử các lần nhắc hạn của một gói: mỗi mốc (30/15/7/3/1 ngày) tối đa một bản ghi
+const reminderLogSchema = new mongoose.Schema(
+  {
+    milestone: { type: Number, required: true }, // số ngày còn lại của mốc nhắc
+    sentAt: { type: Date, required: true },
+    sentTo: { type: String, default: '' }, // email đã gửi tới
+  },
+  { _id: false }
+)
+
+// Mỗi lần gia hạn lưu lại giá tại thời điểm gia hạn để tính tiền chính xác về sau
+const renewalSchema = new mongoose.Schema({
+  duration: { type: Number, required: true, min: 1 }, // số tháng / năm gia hạn thêm
+  durationUnit: { type: String, enum: ['MONTH', 'YEAR'], required: true },
+  costPrice: { type: Number, required: true, min: 0 }, // giá vốn / 1 đơn vị chu kỳ
+  sellingPrice: { type: Number, required: true, min: 0 }, // giá bán / 1 đơn vị chu kỳ
+  vatRate: { type: Number, default: 8, min: 0 },
+  renewedAt: { type: Date, default: Date.now },
+  previousEndDate: { type: Date },
+  newEndDate: { type: Date },
+})
+
+const projectServiceItemSchema = new mongoose.Schema({
+  serviceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Service', required: true },
+  vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', required: true },
+  packageId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  packageName: { type: String, required: true, trim: true },
+  duration: { type: Number, required: true, min: 1 },
+  durationUnit: { type: String, enum: ['MONTH', 'YEAR'], required: true },
+  costPrice: { type: Number, required: true, min: 0 },
+  sellingPrice: { type: Number, required: true, min: 0 },
+  vatRate: { type: Number, default: 8, min: 0 },
+  startDate: { type: Date, required: true },
+  endDate: { type: Date, required: true },
+  status: {
+    type: String,
+    enum: ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'RENEWED', 'CANCELLED'],
+    default: 'ACTIVE',
+  },
+  // Giữ lại để tương thích dữ liệu cũ (mốc 30 ngày)
+  reminder30SentAt: { type: Date, default: null },
+  reminders: { type: [reminderLogSchema], default: [] },
+  // Hủy gói: vẫn chạy đến hết hạn, đến hạn thì chuyển CANCELLED (không nhắc hạn nữa)
+  cancelAtEnd: { type: Boolean, default: false },
+  cancelRequestedAt: { type: Date, default: null },
+  cancelReason: { type: String, default: '', trim: true },
+  // Các lần gia hạn (thời lượng gốc vẫn nằm ở `duration`)
+  renewals: { type: [renewalSchema], default: [] },
+})
+
+const financialEventLineSchema = new mongoose.Schema(
+  {
+    lineId: { type: String, required: true },
+    serviceItemId: { type: String, default: null },
+    kind: { type: String, enum: ['WEB', 'SERVICE'], required: true },
+    serviceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Service', default: null },
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    packageId: { type: String, default: null },
+    packageName: { type: String, default: '' },
+    grossRevenue: { type: Number, required: true },
+    revenue: { type: Number, required: true },
+    cost: { type: Number, required: true },
+    vatRate: { type: Number, default: 0 },
+    discountGross: { type: Number, default: 0 },
+    discountExVat: { type: Number, default: 0 },
+    discountVat: { type: Number, default: 0 },
+  },
+  { _id: false }
+)
+
+const financialEventSchema = new mongoose.Schema({
+  eventType: {
+    type: String,
+    enum: ['SALE', 'RENEWAL', 'ADJUSTMENT', 'CHURN'],
+    required: true,
+  },
+  isInitial: { type: Boolean, default: false },
+  occurredAt: { type: Date, required: true },
+  customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', default: null },
+  serviceItemId: { type: String, default: null },
+  previousEndDate: { type: Date, default: null },
+  serviceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Service', default: null },
+  vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+  packageName: { type: String, default: '' },
+  lines: { type: [financialEventLineSchema], default: [] },
+})
+
+// Lịch sử đổi trạng thái dự án (dùng cho KPI: hoàn thành / hủy / tạm dừng trong kỳ)
+const PROJECT_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']
+const statusChangeSchema = new mongoose.Schema(
+  {
+    from: { type: String, enum: PROJECT_STATUSES, required: true },
+    to: { type: String, enum: PROJECT_STATUSES, required: true },
+    at: { type: Date, default: Date.now },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    byName: { type: String, default: '', trim: true },
+    reason: { type: String, default: '', trim: true, maxlength: 500 },
+  },
+  { _id: false }
+)
+
+const projectSchema = new mongoose.Schema(
+  {
+    customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
+    projectName: { type: String, required: true, trim: true },
+    // PM phụ trách dự án. null với dự án cũ cho đến khi được gán (chỉ admin thấy)
+    leadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    websiteDevFee: { type: Number, required: true, min: 0 },
+    websiteDevCost: { type: Number, default: 0, min: 0 },
+    discount: { type: Number, default: 0, min: 0 },
+    status: {
+      type: String,
+      enum: ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED'],
+      default: 'ACTIVE',
+    },
+    // Hạn bàn giao dự kiến (tùy chọn), dùng tính tỷ lệ hoàn thành đúng hạn của PM
+    deadline: { type: Date, default: null },
+    // Thời điểm chuyển sang COMPLETED (xóa khi mở lại)
+    completedAt: { type: Date, default: null },
+    statusHistory: { type: [statusChangeSchema], default: [] },
+    // Dự án đang PAUSED do hệ thống (gói hết hạn), để biết có được tự bật lại không
+    autoPaused: { type: Boolean, default: false },
+    serviceItems: [projectServiceItemSchema],
+    financialEvents: { type: [financialEventSchema], default: [] },
+    archivedAt: { type: Date, default: null },
+    history: {
+      type: [changeLogSchema],
+      default: [],
+    },
+  },
+  { timestamps: true }
+)
+
+const Project = mongoose.model('Project', projectSchema)
+
+export default Project
