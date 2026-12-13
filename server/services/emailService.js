@@ -1,4 +1,4 @@
-import { sendMail } from '#services/mailSender'
+import { sendMail } from './mailSender.js'
 
 const formatVND = (amount) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount)
