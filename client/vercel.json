@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://TEN-BACKEND.onrender.com/api/:path*"
+      "destination": "https://it-vungtau-agency.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
