@@ -4,6 +4,7 @@
   "description": "",
   "main": "server.js",
   "type": "module",
+  "engines": { "node": ">=20" },
   "imports": {
     "#config/*": "./config/*",
     "#controllers/*": "./controllers/*",
