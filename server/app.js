@@ -20,12 +20,25 @@ const app = express()
 
 if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1)
 
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((item) => item.trim().replace(/\/+$/, ''))
+  .filter(Boolean)
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true)
+      const normalizedOrigin = origin.replace(/\/+$/, '')
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        return callback(null, true)
+      }
+      return callback(new Error(`Not allowed by CORS: ${origin}`))
+    },
     credentials: true,
   })
 )
+
 app.use(express.json())
 app.use(cookieParser())
 
