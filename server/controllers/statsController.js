@@ -125,9 +125,11 @@ const getOverview = async (req, res, next) => {
   try {
     const now = new Date()
     const to = req.query.to ? new Date(req.query.to) : now
+    // Mặc định: 12 tháng gần nhất, tính từ đầu tháng theo giờ Việt Nam
+    const vnNow = shift(now)
     const from = req.query.from
       ? new Date(req.query.from)
-      : new Date(now.getFullYear(), now.getMonth() - 11, 1)
+      : new Date(Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth() - 11, 1) - VN_OFFSET)
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Khoảng thời gian không hợp lệ')
     }
@@ -146,8 +148,12 @@ const getOverview = async (req, res, next) => {
       )
     }
 
+    // Admin xem toàn công ty; PM chỉ xem dự án mình làm lead (không thấy số liệu của PM khác)
+    const isAdmin = req.user.role === 'admin'
+    const projectFilter = isAdmin ? {} : { leadId: req.user._id }
+
     const [projects, services] = await Promise.all([
-      Project.find()
+      Project.find(projectFilter)
         .populate('customerId', 'fullName')
         .populate('serviceItems.serviceId', 'name code')
         .populate('serviceItems.vendorId', 'name')
@@ -481,6 +487,7 @@ const getOverview = async (req, res, next) => {
       success: true,
       data: {
         range: { from, to, groupBy },
+        scope: isAdmin ? 'ALL' : 'OWN_PROJECTS',
         note: 'Doanh thu thuần và giá vốn chưa VAT; giảm giá phân bổ theo tỷ trọng hóa đơn.',
         summary: {
           revenue: round(totalRevenue),
@@ -520,7 +527,8 @@ const getOverview = async (req, res, next) => {
         vendors: vendorRows,
         topCustomers: customerRows.slice(0, 10),
         topPackages,
-        deadPackages,
+        // "Gói không phát sinh giao dịch" là số liệu toàn danh mục, chỉ admin có
+        deadPackages: isAdmin ? deadPackages : [],
       },
     })
   } catch (error) {

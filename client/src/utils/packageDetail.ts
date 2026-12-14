@@ -1,7 +1,9 @@
 import type { Project, ProjectServiceItem } from '../types/project'
 import type { ServiceCatalog, ServicePackage } from '../types/service'
+import { MS_PER_DAY } from './date'
+import { refId } from './ref'
 
-export const MS_PER_DAY = 1000 * 60 * 60 * 24
+export { MS_PER_DAY }
 
 export type PackageUsageFilter = 'running' | 'all'
 
@@ -17,13 +19,6 @@ export interface UsageRow {
   cost: number
   isRunning: boolean
   daysRemaining: number | null
-}
-
-const refId = (ref: unknown): string => {
-  if (typeof ref === 'object' && ref !== null && '_id' in ref) {
-    return String((ref as { _id: string })._id)
-  }
-  return typeof ref === 'string' ? ref : ''
 }
 
 export const matchesPackage = (

@@ -1,32 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useInView } from '../../hooks/useInView'
 
-/* Nếu dự án đã có sẵn các hook/animation này ở file khác, xóa file này và đổi nội dung thành:
- *   export { CountUp, Reveal, InView } from '<đường dẫn file cũ>'
- * Các component Dashboard chỉ import CountUp và Reveal từ './animation'. */
-
-// Trả về seen = true khi phần tử đã cuộn vào màn hình (chỉ kích hoạt 1 lần)
-function useInView<T extends HTMLElement>(threshold = 0.15) {
-  const ref = useRef<T>(null)
-  const [seen, setSeen] = useState(false)
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setSeen(true)
-          io.disconnect()
-        }
-      },
-      { threshold, rootMargin: '0px 0px -6% 0px' }
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [threshold])
-
-  return [ref, seen] as const
-}
+export { Reveal } from '../Animation/Reveal'
 
 // Số chạy từ giá trị hiện tại tới target khi `active`
 function useCountUp(target: number, active: boolean, duration = 1000) {
@@ -65,29 +40,6 @@ export function CountUp({
   const [ref, seen] = useInView<HTMLSpanElement>(0.3)
   const shown = useCountUp(value ?? 0, seen && value != null)
   return <span ref={ref}>{value == null ? '—' : format(shown)}</span>
-}
-
-// Hiện ra khi cuộn tới. Các con có thể dùng .grow-y / .grow-x / .row-in / .draw
-export function Reveal({
-  children,
-  className = '',
-  delay = 0,
-}: {
-  children: ReactNode
-  className?: string
-  delay?: number
-}) {
-  const [ref, seen] = useInView<HTMLDivElement>()
-  return (
-    <div
-      ref={ref}
-      data-seen={seen}
-      className={`reveal ${className}`}
-      style={{ '--d': `${delay}ms` } as CSSProperties}
-    >
-      {children}
-    </div>
-  )
 }
 
 // Chỉ mount children khi đã cuộn tới => animation lúc mount của Recharts chạy đúng lúc người dùng nhìn thấy.

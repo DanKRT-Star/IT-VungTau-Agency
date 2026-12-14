@@ -5,6 +5,7 @@ import { useServiceStore } from '../../stores/useServiceStore'
 import { useVendorStore } from '../../stores/useVendorStore'
 import type { ServiceCatalog, ServicePackage } from '../../types/service'
 import { packageSchema } from '../../schemas/forms'
+import { FormModal } from '../ui/FormModal'
 import type { z } from 'zod'
 
 type PackageFormValues = z.infer<typeof packageSchema>
@@ -100,139 +101,110 @@ function ServicePackageModalContent({ service, initialPackageId, onClose }: Moda
   }
 
   return (
-    <div className="modal-backdrop fixed inset-0 z-20 flex items-center justify-center bg-ink-950/70 p-4 backdrop-blur-sm">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="service-package-title"
-        className="modal-panel w-full max-w-xl space-y-4 rounded-2xl border border-ink-700 bg-ink-800 p-5 shadow-2xl shadow-black/40"
+    <FormModal
+      title={`${isEditing ? 'Sửa gói dịch vụ' : 'Thêm gói dịch vụ'}: ${service.name}`}
+      onClose={onClose}
+      maxWidth="max-w-xl"
+    >
+      <form
+        onSubmit={handleSubmit(submitPackage)}
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-ink-700 pb-3">
-          <h3 id="service-package-title" className="font-semibold text-mist-100">
-            {isEditing ? 'Sửa gói dịch vụ' : 'Thêm gói dịch vụ'}: {service.name}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="shrink-0 text-sm text-mist-400 transition-colors hover:text-mist-100"
-          >
-            Đóng
-          </button>
+        {formError && (
+          <div role="alert" className="alert-error sm:col-span-2">
+            {formError}
+          </div>
+        )}
+        <div>
+          <label htmlFor="pkg-vendor" className="label">
+            Nhà cung cấp
+          </label>
+          <select id="pkg-vendor" required {...register('vendorId')} className="field">
+            <option value="">-- Chọn NCC --</option>
+            {vendors.map((v) => (
+              <option key={v._id} value={v._id}>
+                {v.name}
+              </option>
+            ))}
+          </select>
         </div>
 
-        <form onSubmit={handleSubmit(submitPackage)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {formError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300 sm:col-span-2"
-              >
-                {formError}
-              </div>
-          )}
-          <div>
-            <label htmlFor="pkg-vendor" className="label">
-              Nhà cung cấp
-            </label>
-            <select
-              id="pkg-vendor"
-              required
-              {...register('vendorId')}
-              className="field"
-            >
-              <option value="">-- Chọn NCC --</option>
-              {vendors.map((v) => (
-                <option key={v._id} value={v._id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div>
+          <label htmlFor="pkg-name" className="label">
+            Tên gói dịch vụ
+          </label>
+          <input
+            id="pkg-name"
+            required
+            placeholder="VD: Hosting 5GB"
+            {...register('packageName')}
+            className="field"
+          />
+        </div>
 
-          <div>
-            <label htmlFor="pkg-name" className="label">
-              Tên gói dịch vụ
-            </label>
-            <input
-              id="pkg-name"
-              required
-              placeholder="VD: Hosting 5GB"
-              {...register('packageName')}
-              className="field"
-            />
-          </div>
+        <div>
+          <label htmlFor="pkg-cost" className="label">
+            Giá vốn (VND)
+          </label>
+          <input
+            id="pkg-cost"
+            type="number"
+            min={0}
+            required
+            {...register('costPrice', { valueAsNumber: true })}
+            className="field tabular-nums"
+          />
+        </div>
 
-          <div>
-            <label htmlFor="pkg-cost" className="label">
-              Giá vốn (VND)
-            </label>
-            <input
-              id="pkg-cost"
-              type="number"
-              min={0}
-              required
-              {...register('costPrice', { valueAsNumber: true })}
-              className="field tabular-nums"
-            />
-          </div>
+        <div>
+          <label htmlFor="pkg-selling" className="label">
+            Giá bán (VND)
+          </label>
+          <input
+            id="pkg-selling"
+            type="number"
+            min={0}
+            required
+            {...register('sellingPrice', { valueAsNumber: true })}
+            className="field tabular-nums"
+          />
+        </div>
 
-          <div>
-            <label htmlFor="pkg-selling" className="label">
-              Giá bán (VND)
-            </label>
-            <input
-              id="pkg-selling"
-              type="number"
-              min={0}
-              required
-              {...register('sellingPrice', { valueAsNumber: true })}
-              className="field tabular-nums"
-            />
-          </div>
+        <div>
+          <label htmlFor="pkg-vat" className="label">
+            Thuế VAT (%)
+          </label>
+          <input
+            id="pkg-vat"
+            type="number"
+            min={0}
+            max={100}
+            required
+            {...register('vatRate', { valueAsNumber: true })}
+            className="field tabular-nums"
+          />
+        </div>
 
-          <div>
-            <label htmlFor="pkg-vat" className="label">
-              Thuế VAT (%)
-            </label>
-            <input
-              id="pkg-vat"
-              type="number"
-              min={0}
-              max={100}
-              required
-              {...register('vatRate', { valueAsNumber: true })}
-              className="field tabular-nums"
-            />
-          </div>
+        <div>
+          <label htmlFor="pkg-period" className="label">
+            Chu kỳ tính phí
+          </label>
+          <select id="pkg-period" {...register('unitPeriod')} className="field">
+            <option value="YEAR">Theo năm</option>
+            <option value="MONTH">Theo tháng</option>
+          </select>
+        </div>
 
-          <div>
-            <label htmlFor="pkg-period" className="label">
-              Chu kỳ tính phí
-            </label>
-            <select
-              id="pkg-period"
-              {...register('unitPeriod')}
-              className="field"
-            >
-              <option value="YEAR">Theo năm</option>
-              <option value="MONTH">Theo tháng</option>
-            </select>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
-            <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-              Hủy
-            </button>
-            <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-              {loading
-                ? 'Đang lưu...'
-                : isEditing
-                  ? 'Lưu cập nhật gói'
-                  : 'Thêm gói vào dịch vụ'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
+          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
+            Hủy
+          </button>
+          <button type="submit" disabled={loading} className="btn btn-primary text-sm">
+            {loading ? 'Đang lưu...' : isEditing ? 'Lưu cập nhật gói' : 'Thêm gói vào dịch vụ'}
+          </button>
+        </div>
+      </form>
+    </FormModal>
   )
 }
 

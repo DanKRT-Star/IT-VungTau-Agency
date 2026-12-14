@@ -28,10 +28,11 @@ import {
   ensureFinancialEvents,
 } from '#utils/financials.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
+import { APP_TIMEZONE, formatVnDateKey, parseDeadline } from '#utils/time.js'
 
 const formatVND = (amount) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount)
-const formatDate = (date) => new Date(date).toLocaleDateString('vi-VN')
+const formatDate = (date) => new Date(date).toLocaleDateString('vi-VN', { timeZone: APP_TIMEZONE })
 const unitLabel = (unit) => (unit === 'YEAR' ? 'năm' : 'tháng')
 
 // Chỉ cho phép client gửi các trường này.
@@ -46,8 +47,6 @@ const PROJECT_FIELDS = [
   'deadline',
 ]
 
-const isValidOptionalDate = (value) =>
-  value === null || value === '' || !Number.isNaN(new Date(value).getTime())
 const SERVICE_ITEM_FIELDS = [
   'serviceId',
   'vendorId',
@@ -242,10 +241,11 @@ const createProject = async (req, res, next) => {
     }
     const base = pick(req.body, PROJECT_FIELDS)
     if (Object.hasOwn(base, 'deadline')) {
-      if (!isValidOptionalDate(base.deadline)) {
+      const parsed = parseDeadline(base.deadline)
+      if (parsed.error) {
         return fail(res, StatusCodes.BAD_REQUEST, 'Hạn bàn giao không hợp lệ')
       }
-      if (base.deadline === '') base.deadline = null
+      base.deadline = parsed.value
     }
     const customer = mongoose.isValidObjectId(base.customerId)
       ? await Customer.findById(base.customerId)
@@ -403,10 +403,11 @@ const updateProject = async (req, res, next) => {
     const existingItemIds = new Set(current.serviceItems.map((item) => String(item._id)))
     const payload = pick(req.body, PROJECT_FIELDS)
     if (Object.hasOwn(payload, 'deadline')) {
-      if (!isValidOptionalDate(payload.deadline)) {
+      const parsed = parseDeadline(payload.deadline)
+      if (parsed.error) {
         return fail(res, StatusCodes.BAD_REQUEST, 'Hạn bàn giao không hợp lệ')
       }
-      if (payload.deadline === '') payload.deadline = null
+      payload.deadline = parsed.value
     }
     if (
       Object.prototype.hasOwnProperty.call(payload, 'customerId') &&
@@ -1248,12 +1249,11 @@ const updateProjectDeadline = async (req, res, next) => {
     if (!Object.hasOwn(req.body || {}, 'deadline')) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Thiếu hạn bàn giao')
     }
-    let deadline = req.body.deadline
-    if (deadline === '' || deadline === undefined) deadline = null
-    if (!isValidOptionalDate(deadline)) {
+    const parsed = parseDeadline(req.body.deadline)
+    if (parsed.error) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Hạn bàn giao không hợp lệ')
     }
-    const nextDeadline = deadline === null ? null : new Date(deadline)
+    const nextDeadline = parsed.value
 
     const current = await Project.findOne({
       _id: req.projectAccess.projectId,
@@ -1263,7 +1263,7 @@ const updateProjectDeadline = async (req, res, next) => {
       .lean()
     if (!current) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
 
-    const dayText = (value) => (value ? new Date(value).toISOString().slice(0, 10) : 'chưa đặt')
+    const dayText = (value) => (value ? formatVnDateKey(value, '-') : 'chưa đặt')
     if (dayText(current.deadline) === dayText(nextDeadline)) {
       return res.status(StatusCodes.OK).json({
         success: true,

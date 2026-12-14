@@ -10,6 +10,7 @@ import {
 } from '#controllers/authController.js'
 import { getMe, changePassword } from '#controllers/profileController.js'
 import { protectedRoute, authorizeRole } from '#middlewares/authMiddleWare.js'
+import { signInLimiter } from '#middlewares/rateLimiter.js'
 import {
   getStaffPresence,
   recordPresenceHeartbeat,
@@ -25,7 +26,7 @@ import {
 const router = Router()
 
 // Công khai
-router.post('/signin', signIn)
+router.post('/signin', signInLimiter, signIn)
 router.post('/signout', signOut)
 router.post('/refresh', refreshToken)
 

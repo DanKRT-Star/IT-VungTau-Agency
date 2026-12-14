@@ -5,6 +5,7 @@ import { RecurringTargetsTab } from '../components/Workspace/RecurringTargetsTab
 import { ListToolbar } from '../components/ui/ListToolbar'
 import { SegmentedTabs } from '../components/ui/SegmentedTabs'
 import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { useTargetStore } from '../stores/useTargetStore'
 import { useWorkspaceStore } from '../stores/useWorkspaceStore'
 import { matchesSearch } from '../utils/search'
@@ -15,14 +16,13 @@ type WorkspaceTab = 'BOARDS' | 'TARGETS'
 
 export function WorkspacePage() {
   const user = useAuthStore((s) => s.user)
+  const { isAdmin, canManageTargets } = usePermissions()
   const { boards, ownerId, loading, error, fetchWorkspace } = useWorkspaceStore()
   const { staffOptions, fetchStaff } = useTargetStore()
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('BOARDS')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'' | Project['status']>('')
-
-  const canManageTargets = user?.role === 'admin' || user?.role === 'pm'
 
   useEffect(() => {
     void fetchWorkspace()
@@ -54,8 +54,6 @@ export function WorkspacePage() {
       ),
     [myBoards, query, statusFilter]
   )
-
-  const isAdmin = user?.role === 'admin'
 
   const tabOptions = useMemo(
     () => [

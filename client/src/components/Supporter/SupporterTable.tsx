@@ -15,7 +15,6 @@ import {
   Tr,
 } from '../ui/DataTable'
 
-// supporterId của vendor có thể là object (populate) hoặc string
 const getSupporterId = (v: Vendor) =>
   typeof v.supporterId === 'object' && v.supporterId !== null
     ? v.supporterId._id
@@ -26,7 +25,7 @@ const COLUMNS = [
   { label: 'Phương thức liên lạc' },
   { label: 'Phụ trách NCC' },
   { label: 'Ghi chú' },
-  { label: 'Thao tác'},
+  { label: 'Thao tác' },
 ]
 
 export function SupporterTable({
@@ -49,53 +48,101 @@ export function SupporterTable({
 
   return (
     <>
-      <DataTable columns={COLUMNS}>
+      {/* Mobile Card View */}
+      <div className="space-y-3 md:hidden">
         {supporters.length === 0 ? (
-          loading ? (
-            <TableLoadingRow colSpan={5} label="Đang tải người hỗ trợ" />
-          ) : (
-            <TableEmptyRow colSpan={5}>{emptyMessage}</TableEmptyRow>
-          )
+          <div className="rounded-xl p-4 text-sm text-mist-400">
+            {loading ? 'Đang tải người hỗ trợ...' : emptyMessage}
+          </div>
         ) : (
-          supporters.map((s, i) => {
+          supporters.map((s) => {
             const managed = getManagedVendors(s)
             return (
-              <Tr key={s._id} index={i}>
-                <Td>
-                  <AvatarCell name={s.fullName} />
-                </Td>
-                <Td>
-                  <ContactCell phone={s.phone} email={s.email} />
-                </Td>
-                <Td>
-                  {managed.length === 0 ? (
-                    <span className="text-xs text-mist-400">Chưa có</span>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {managed.map((v) => (
-                        <Badge key={v._id} tone="brand">
-                          {v.name}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </Td>
-                <Td className="text-xs text-mist-300">{s.note || '—'}</Td>
-                <Td align="right">
-                  <RowActions>
-                    <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
-                      Sửa
-                    </RowButton>
-                    <RowButton kind="danger" onClick={() => handleDelete(s)}>
-                      Xóa
-                    </RowButton>
-                  </RowActions>
-                </Td>
-              </Tr>
+              <div
+                key={s._id}
+                className="space-y-2.5 rounded-xl surface p-3.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-mist-100">{s.fullName}</p>
+                  <p className="mt-0.5 text-xs text-mist-400 tabular-nums">
+                    {s.phone || 'Chưa có SĐT'}
+                  </p>
+                </div>
+
+                {managed.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {managed.map((v) => (
+                      <Badge key={v._id} tone="brand">
+                        {v.name}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
+                  <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
+                    Sửa
+                  </RowButton>
+                  <RowButton kind="danger" onClick={() => handleDelete(s)}>
+                    Xóa
+                  </RowButton>
+                </div>
+              </div>
             )
           })
         )}
-      </DataTable>
+      </div>
+
+      {/* Desktop Table View */}
+      <div className="hidden md:block">
+        <DataTable columns={COLUMNS}>
+          {supporters.length === 0 ? (
+            loading ? (
+              <TableLoadingRow colSpan={5} label="Đang tải người hỗ trợ" />
+            ) : (
+              <TableEmptyRow colSpan={5}>{emptyMessage}</TableEmptyRow>
+            )
+          ) : (
+            supporters.map((s, i) => {
+              const managed = getManagedVendors(s)
+              return (
+                <Tr key={s._id} index={i}>
+                  <Td>
+                    <AvatarCell name={s.fullName} />
+                  </Td>
+                  <Td>
+                    <ContactCell phone={s.phone} email={s.email} />
+                  </Td>
+                  <Td>
+                    {managed.length === 0 ? (
+                      <span className="text-xs text-mist-400">Chưa có</span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {managed.map((v) => (
+                          <Badge key={v._id} tone="brand">
+                            {v.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </Td>
+                  <Td className="text-xs text-mist-300">{s.note || '—'}</Td>
+                  <Td align="right">
+                    <RowActions>
+                      <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
+                        Sửa
+                      </RowButton>
+                      <RowButton kind="danger" onClick={() => handleDelete(s)}>
+                        Xóa
+                      </RowButton>
+                    </RowActions>
+                  </Td>
+                </Tr>
+              )
+            })
+          )}
+        </DataTable>
+      </div>
 
       <SupporterEditModal supporter={editingSupporter} onClose={() => setEditingSupporter(null)} />
     </>

@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import type { Project } from '../types/project'
 import type { WorkspaceRole } from '../types/workspace'
+import { PROJECT_STATUS } from './serviceItem'
 
 // Khớp MAX_COLUMNS ở backend (utils/Board.js)
 export const MAX_BOARD_COLUMNS = 12
@@ -20,19 +21,19 @@ export const ROLE_STYLE: Record<WorkspaceRole, string> = {
 }
 
 export const PROJECT_STATUS_LABEL: Record<Project['status'], string> = {
-  DRAFT: 'Nháp',
-  ACTIVE: 'Đang hoạt động',
-  PAUSED: 'Tạm dừng',
-  COMPLETED: 'Hoàn thành',
-  CANCELLED: 'Đã hủy',
+  DRAFT: PROJECT_STATUS.DRAFT.label,
+  ACTIVE: PROJECT_STATUS.ACTIVE.label,
+  PAUSED: PROJECT_STATUS.PAUSED.label,
+  COMPLETED: PROJECT_STATUS.COMPLETED.label,
+  CANCELLED: PROJECT_STATUS.CANCELLED.label,
 }
 
 export const PROJECT_STATUS_STYLE: Record<Project['status'], string> = {
-  DRAFT: 'bg-ink-700 text-mist-300',
-  ACTIVE: 'bg-emerald-500/15 text-emerald-300',
-  PAUSED: 'bg-amber-500/15 text-amber-300',
-  COMPLETED: 'bg-sky-500/15 text-sky-300',
-  CANCELLED: 'bg-red-500/15 text-red-300',
+  DRAFT: PROJECT_STATUS.DRAFT.className,
+  ACTIVE: PROJECT_STATUS.ACTIVE.className,
+  PAUSED: PROJECT_STATUS.PAUSED.className,
+  COMPLETED: PROJECT_STATUS.COMPLETED.className,
+  CANCELLED: PROJECT_STATUS.CANCELLED.className,
 }
 
 // Khớp STATUS_TRANSITIONS ở backend (projectController.updateProjectStatus).

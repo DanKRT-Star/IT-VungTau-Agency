@@ -1,10 +1,12 @@
-import { sendMail } from './mailSender.js'
+import transporter from '#config/mailer.js'
+import { APP_TIMEZONE } from '#utils/time.js'
 
 const formatVND = (amount) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount)
 
 const formatDate = (date) =>
   new Date(date).toLocaleDateString('vi-VN', {
+    timeZone: APP_TIMEZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -38,7 +40,8 @@ const sendExpirationEmail = async ({ customer, project, item, daysRemaining }) =
     </div>
   `
 
-  await sendMail({
+  await transporter.sendMail({
+    from: `"Quản lý Dịch vụ" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
     to: customer.email,
     subject: `[${urgency.label} - ${daysText}] ${item.packageName} - ${project.projectName}`,
     html,
@@ -63,7 +66,8 @@ const sendProjectPausedEmail = async ({ customer, project, expiredItems }) => {
     </div>
   `
 
-  await sendMail({
+  await transporter.sendMail({
+    from: `"Quản lý Dịch vụ" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
     to: customer.email,
     subject: `[Tạm dừng] Dự án ${project.projectName} có dịch vụ hết hạn`,
     html,

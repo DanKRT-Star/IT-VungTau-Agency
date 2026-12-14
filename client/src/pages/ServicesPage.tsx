@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useServiceStore } from '../stores/useServiceStore'
 import { useVendorStore } from '../stores/useVendorStore'
 import { useProjectStore } from '../stores/useProjectStore'
-import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { ServiceListSidebar } from '../components/Service/ServiceListSidebar'
 import { ServicePackageModal } from '../components/Service/ServicePackageModal'
 import { ServiceHeader } from '../components/Service/ServiceHeader'
@@ -33,9 +33,7 @@ export function ServicesPage() {
   // null = modal ở trạng thái tạo mới, có id = modal ở trạng thái cập nhật gói đó
   const [modalPackageId, setModalPackageId] = useState<string | null>(null)
 
-  const role = useAuthStore((s) => s.user?.role)
-  const canEdit = role === 'admin' || role === 'pm'
-  const canDelete = role === 'admin'
+  const { canEdit, canDelete } = usePermissions()
 
   useEffect(() => {
     fetchServices()

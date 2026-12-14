@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { useProjectStore } from '../stores/useProjectStore'
 import { useCustomerStore } from '../stores/useCustomerStore'
 import { useServiceStore } from '../stores/useServiceStore'
@@ -10,12 +10,6 @@ import { Reveal } from '../components/Animation/Reveal'
 import { ListToolbar } from '../components/ui/ListToolbar'
 import { PROJECT_STATUS } from '../utils/serviceItem'
 import { matchesSearch } from '../utils/search'
-import { projectFilterSchema } from '../schemas/forms'
-import { useForm, useWatch } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import type { z } from 'zod'
-
-type ProjectFilterValues = z.infer<typeof projectFilterSchema>
 
 export function ProjectsPage() {
   const {
@@ -26,21 +20,14 @@ export function ProjectsPage() {
     fetchProjects,
     runExpirationReminders,
   } = useProjectStore()
-  const role = useAuthStore((s) => s.user?.role)
-  // Chỉ admin/pm tạo được dự án; chỉ admin chạy được quét nhắc hạn (khớp với quyền ở backend)
-  const canCreate = role === 'admin' || role === 'pm'
-  const canRunReminders = role === 'admin'
+  const { canCreateProject: canCreate, canRunReminders } = usePermissions()
   const { fetchCustomers } = useCustomerStore()
   const { fetchServices } = useServiceStore()
   const { fetchVendorsAndSupporters } = useVendorStore()
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const { register, control } = useForm<ProjectFilterValues>({
-    resolver: zodResolver(projectFilterSchema),
-    defaultValues: { statusFilter: '' },
-  })
-  const statusFilter = useWatch({ control, name: 'statusFilter' })
+  const [statusFilter, setStatusFilter] = useState('')
 
   useEffect(() => {
     fetchProjects()
@@ -119,7 +106,8 @@ export function ProjectsPage() {
           <label className="grid gap-1.5 text-xs font-medium text-mist-300">
             Trạng thái
             <select
-              {...register('statusFilter')}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
               className="field h-10 min-w-44"
             >
               <option value="">Tất cả trạng thái</option>

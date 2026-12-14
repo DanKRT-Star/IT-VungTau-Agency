@@ -5,7 +5,7 @@ import { Reveal } from '../components/Animation/Reveal'
 import { VendorInfoCard } from '../components/Vendor/VendorInfoCard'
 import { VendorServicesSection } from '../components/Vendor/VendorServicesSection'
 import { vendorEditSchema } from '../schemas/forms'
-import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { useServiceStore } from '../stores/useServiceStore'
 import { useVendorStore } from '../stores/useVendorStore'
 
@@ -15,9 +15,7 @@ export function VendorDetailPage() {
   const { id: vendorId } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
-  const role = useAuthStore((s) => s.user?.role)
-  const canEdit = role === 'admin' || role === 'pm'
-  const canDelete = role === 'admin'
+  const { canEdit, canDelete } = usePermissions()
 
   const {
     vendors,

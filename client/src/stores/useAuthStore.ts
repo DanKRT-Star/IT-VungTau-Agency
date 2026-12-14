@@ -113,22 +113,6 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      createStaffAccount: async (payload) => {
-        const token = get().accessToken
-        if (!token) return false
-        set({ loading: true, error: null })
-        try {
-          await authService.createStaffAccount(payload, token)
-          set({ loading: false })
-          toast.success('Đã cấp tài khoản nhân viên')
-          return true
-        } catch (err) {
-          const message = getAuthErrorMessage(err, 'Không thể cấp tài khoản')
-          set({ loading: false, error: message })
-          toast.error(message)
-          return false
-        }
-      },
     }),
     {
       name: 'auth-storage',

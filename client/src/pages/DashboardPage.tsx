@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { getRangeKey, useStatsStore } from '../stores/useStatsStore'
 import type { StatsGroupBy, StatsQuery } from '../types/stats'
 import {
@@ -24,8 +24,7 @@ import {
 } from '../components/Dashboard'
 
 export function DashboardPage() {
-  const role = useAuthStore((s) => s.user?.role)
-  const allowed = role === 'admin' || role === 'pm'
+  const { canViewDashboard: allowed } = usePermissions()
 
   const [preset, setPreset] = useState<RangePreset>('12m')
   const [custom, setCustom] = useState<CustomRange>({ from: '', to: '' })
@@ -89,10 +88,10 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+    <div className="min-w-0 space-y-5 sm:space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Thống kê kinh doanh
           </h1>
           <p className="mt-1 max-w-xl text-sm">
@@ -130,7 +129,7 @@ export function DashboardPage() {
         // key đổi khi đổi khoảng thời gian hoặc cách nhóm => animation chạy lại với số liệu mới
         <div
           key={rangeKey}
-          className={`space-y-6 transition-opacity duration-300 ${loading ? 'opacity-50' : ''}`}
+          className={`space-y-5 transition-opacity duration-300 sm:space-y-6 ${loading ? 'opacity-50' : ''}`}
         >
           <KpiGrid data={data} />
 

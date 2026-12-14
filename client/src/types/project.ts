@@ -117,6 +117,24 @@ export interface Project {
   updatedAt?: string
 }
 
-export type ProjectUpdatePayload = Partial<Omit<Project, '_id' | 'financials'>> & {
+// Khớp PROJECT_FIELDS ở backend. KHÔNG có `status`: trạng thái chỉ đổi qua PATCH /projects/:id/status
+export interface ProjectCreatePayload {
+  customerId: string
+  // Chỉ admin gửi; PM tạo dự án thì backend tự gán chính PM đó
+  leadId?: string
+  projectName: string
+  websiteDevFee: number
+  websiteDevCost?: number
+  discount?: number
+  deadline?: string | null
+  serviceItems: ProjectServiceItem[]
+}
+
+export type ProjectUpdatePayload = Partial<
+  Pick<
+    Project,
+    'projectName' | 'websiteDevFee' | 'websiteDevCost' | 'discount' | 'deadline' | 'serviceItems'
+  >
+> & {
   defaultReason?: string
 }

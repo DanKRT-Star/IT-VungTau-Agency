@@ -1,4 +1,4 @@
-import type { StoreApi } from 'zustand'
+import type { StoreApi, UseBoundStore } from 'zustand'
 import { useAuditLogStore } from './useAuditLogStore'
 import { useBoardStore } from './useBoardStore'
 import { useCardStore } from './useCardStore'
@@ -11,6 +11,12 @@ import { useStatsStore } from './useStatsStore'
 import { useTargetStore } from './useTargetStore'
 import { useVendorStore } from './useVendorStore'
 import { useWorkspaceStore } from './useWorkspaceStore'
+
+type AnyStore = UseBoundStore<StoreApi<unknown>>
+
+const resetSingleStore = <T>(store: UseBoundStore<StoreApi<T>>) => {
+  store.setState(store.getInitialState(), true)
+}
 
 // Khóa localStorage cũ của các store từng dùng persist (chứa CCCD, MST, giá vốn)
 const LEGACY_STORAGE_KEYS = ['customer-storage', 'vendor-storage', 'service-storage']
@@ -26,7 +32,7 @@ export const purgeLegacyStorage = () => {
 // Đưa mọi store dữ liệu về trạng thái ban đầu (KHÔNG gồm useAuthStore).
 // Gọi khi đăng xuất để tài khoản sau không thấy dữ liệu của tài khoản trước.
 // Cần zustand >= 4.5 (getInitialState).
-const stores: ReadonlyArray<StoreApi<unknown>> = [
+const stores: AnyStore[] = [
   useAuditLogStore,
   useBoardStore,
   useCardStore,
@@ -42,12 +48,6 @@ const stores: ReadonlyArray<StoreApi<unknown>> = [
 ]
 
 export const resetAllStores = () => {
-  stores.forEach((store) => {
-    const setState = store.setState as (
-      nextState: unknown,
-      replace?: boolean
-    ) => void
-    setState(store.getInitialState(), true)
-  })
+  stores.forEach((store) => resetSingleStore(store))
   purgeLegacyStorage()
 }

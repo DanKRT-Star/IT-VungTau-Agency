@@ -1,6 +1,9 @@
 import type { ServiceCatalog } from '../types/service'
 import type { Project, ProjectServiceItem } from '../types/project'
 import type { Vendor } from '../types/vendor'
+import { refId } from './ref'
+
+export { refId }
 
 export interface ServiceProjectRow {
   key: string
@@ -22,12 +25,6 @@ export interface TldOption {
 export interface ServiceProjectData {
   rows: ServiceProjectRow[]
   tlds: TldOption[]
-}
-
-export const refId = (ref: unknown): string => {
-  if (typeof ref === 'object' && ref !== null && '_id' in ref)
-    return String((ref as { _id: string })._id)
-  return typeof ref === 'string' ? ref : ''
 }
 
 export const isDomainService = (service: ServiceCatalog) => {

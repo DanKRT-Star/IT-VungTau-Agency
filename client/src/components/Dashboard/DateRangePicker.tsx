@@ -1,7 +1,7 @@
 import { PRESETS, toDateInput, type CustomRange, type RangePreset } from './dateRange'
 
 const inputCls =
-  'rounded-lg border border-ink-700 bg-ink-800 px-3 py-1.5 text-xs text-mist-100 [color-scheme:dark] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning'
+  'w-full min-w-0 rounded-lg border border-ink-700 bg-ink-800 px-3 py-1.5 text-xs text-mist-100 [color-scheme:dark] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning sm:w-auto'
 
 export function DateRangePicker({
   preset,
@@ -18,11 +18,12 @@ export function DateRangePicker({
   const reversed = custom.from !== '' && custom.to !== '' && custom.from > custom.to
 
   return (
-    <div className="flex flex-col gap-2 sm:items-end">
+    <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:items-end">
+      {/* Điện thoại: một hàng chip vuốt ngang; từ sm: xuống dòng như cũ */}
       <div
         role="group"
         aria-label="Khoảng thời gian"
-        className="flex flex-wrap gap-1.5 sm:justify-end"
+        className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap sm:justify-end sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden"
       >
         {PRESETS.map((p) => {
           const on = p.id === preset
@@ -32,7 +33,7 @@ export function DateRangePicker({
               type="button"
               aria-pressed={on}
               onClick={() => onPresetChange(p.id)}
-              className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning ${
+              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning ${
                 on
                   ? 'border-warning bg-warning text-white'
                   : 'border-ink-700 bg-ink-800 text-mist-300 hover:border-warning hover:text-mist-100'
@@ -45,8 +46,8 @@ export function DateRangePicker({
       </div>
 
       {preset === 'custom' && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-mist-300">
-          <label className="flex items-center gap-2">
+        <div className="grid w-full grid-cols-2 gap-2 text-xs text-mist-300 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+          <label className="grid gap-1 sm:flex sm:items-center sm:gap-2">
             Từ ngày
             <input
               type="date"
@@ -56,8 +57,8 @@ export function DateRangePicker({
               className={inputCls}
             />
           </label>
-          <label className="flex items-center gap-2">
-            đến ngày
+          <label className="grid gap-1 sm:flex sm:items-center sm:gap-2">
+            Đến ngày
             <input
               type="date"
               value={custom.to}
@@ -68,7 +69,7 @@ export function DateRangePicker({
             />
           </label>
           {reversed && (
-            <span role="alert" className="text-danger">
+            <span role="alert" className="col-span-2 text-danger">
               Ngày bắt đầu phải trước ngày kết thúc.
             </span>
           )}

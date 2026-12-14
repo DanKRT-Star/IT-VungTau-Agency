@@ -1,17 +1,11 @@
 import { useState } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useVendorStore } from '../../stores/useVendorStore'
-import { packageFilterSchema } from '../../schemas/forms'
 import { matchesSearch } from '../../utils/search'
 import type { ServiceCatalog, ServicePackage } from '../../types/service'
 import { Reveal } from '../Animation/Reveal'
 import { EmptyState } from '../ui/EmptyState'
 import { ListToolbar } from '../ui/ListToolbar'
 import { ServicePackageCard } from './ServicePackageCard'
-import type { z } from 'zod'
-
-type PackageFilterValues = z.infer<typeof packageFilterSchema>
 
 interface Props {
   service: ServiceCatalog
@@ -33,12 +27,8 @@ export function ServicePackagesTab({
 }: Props) {
   const { vendors } = useVendorStore()
   const [query, setQuery] = useState('')
-  const { register, control } = useForm<PackageFilterValues>({
-    resolver: zodResolver(packageFilterSchema),
-    defaultValues: { vendorFilter: '', periodFilter: 'all' },
-  })
-  const vendorFilter = useWatch({ control, name: 'vendorFilter' })
-  const periodFilter = useWatch({ control, name: 'periodFilter' })
+  const [vendorFilter, setVendorFilter] = useState('')
+  const [periodFilter, setPeriodFilter] = useState('all')
 
   const getVendorName = (vendorId: ServicePackage['vendorId']) => {
     if (typeof vendorId === 'object' && vendorId !== null) return vendorId.name
@@ -84,7 +74,11 @@ export function ServicePackagesTab({
         >
           <label className="grid gap-1.5 text-xs font-medium text-mist-300">
             Nhà cung cấp
-            <select {...register('vendorFilter')} className="field h-10 min-w-44">
+            <select
+              value={vendorFilter}
+              onChange={(e) => setVendorFilter(e.target.value)}
+              className="field h-10 min-w-44"
+            >
               <option value="">Tất cả nhà cung cấp</option>
               {vendorOptions.map((vendor) => (
                 <option key={vendor.id} value={vendor.id}>
@@ -95,7 +89,11 @@ export function ServicePackagesTab({
           </label>
           <label className="grid gap-1.5 text-xs font-medium text-mist-300">
             Chu kỳ
-            <select {...register('periodFilter')} className="field h-10 min-w-36">
+            <select
+              value={periodFilter}
+              onChange={(e) => setPeriodFilter(e.target.value)}
+              className="field h-10 min-w-36"
+            >
               <option value="all">Tất cả chu kỳ</option>
               <option value="MONTH">Theo tháng</option>
               <option value="YEAR">Theo năm</option>
@@ -111,9 +109,8 @@ export function ServicePackagesTab({
           
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-3">
               {visiblePackages.map((pkg, i) => (
-                <Reveal delay={80}>
+                <Reveal key={pkg._id || i} delay={80}>
                   <ServicePackageCard
-                    key={pkg._id || i}
                     pkg={pkg}
                     serviceId={service._id}
                     vendorName={getVendorName(pkg.vendorId)}

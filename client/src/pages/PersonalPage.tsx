@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
 import { Reveal } from '../components/Animation/Reveal'
 import { StaffKpiSection } from '../components/Staff/StaffKpiSection'
+import { passwordSchema, type PasswordFormValues } from '../schemas/forms'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useStaffStore } from '../stores/useStaffStore'
 import { getKpiRange, type KpiPreset } from '../utils/staffKpi'
@@ -13,23 +13,6 @@ const ROLE_LABEL: Record<string, string> = {
   pm: 'Quản lý dự án (PM)',
   dev: 'Lập trình viên',
 }
-
-const passwordSchema = z
-  .object({
-    currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại'),
-    newPassword: z.string().min(8, 'Mật khẩu mới phải có ít nhất 8 ký tự'),
-    confirmPassword: z.string().min(1, 'Vui lòng nhập lại mật khẩu mới'),
-  })
-  .refine((data) => data.newPassword === data.confirmPassword, {
-    path: ['confirmPassword'],
-    message: 'Mật khẩu nhập lại không khớp',
-  })
-  .refine((data) => data.newPassword !== data.currentPassword, {
-    path: ['newPassword'],
-    message: 'Mật khẩu mới phải khác mật khẩu hiện tại',
-  })
-
-type PasswordFormValues = z.infer<typeof passwordSchema>
 
 function InfoItem({ label, value }: { label: string; value?: string }) {
   return (
@@ -85,12 +68,12 @@ export function PersonalPage() {
   }, [refreshProfile])
 
   const onSubmit = async (values: PasswordFormValues) => {
-  const ok = await changePassword({
-    currentPassword: values.currentPassword,
-    newPassword: values.newPassword,
-  })
-  if (ok) reset()
-}
+    const ok = await changePassword({
+      currentPassword: values.currentPassword,
+      newPassword: values.newPassword,
+    })
+    if (ok) reset()
+  }
 
   const name = user?.displayName || user?.username || ''
   const passwordType = showPasswords ? 'text' : 'password'

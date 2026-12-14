@@ -35,11 +35,13 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
       toast.success('Đã tạo loại dịch vụ')
       // Tải lại để có activeProjectCount cho dịch vụ mới
       await get().fetchServices()
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi createService:', error)
       const message = getApiErrorMessage(error, 'Lỗi tạo loại dịch vụ')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -52,11 +54,13 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
         loading: false,
       }))
       toast.success('Đã xóa loại dịch vụ')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi deleteService:', error)
       const message = getApiErrorMessage(error, 'Lỗi xóa loại dịch vụ')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -68,11 +72,13 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
       await serviceCatalogService.addPackage(serviceId, pkg)
       toast.success('Đã thêm gói dịch vụ')
       await get().fetchServices()
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi addPackage:', error)
       const message = getApiErrorMessage(error, 'Lỗi thêm gói dịch vụ')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -82,11 +88,13 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
       await serviceCatalogService.updatePackage(serviceId, packageId, pkg)
       toast.success('Đã cập nhật gói dịch vụ')
       await get().fetchServices()
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi updatePackage:', error)
       const message = getApiErrorMessage(error, 'Lỗi cập nhật gói dịch vụ')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -96,11 +104,13 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
       await serviceCatalogService.removePackage(serviceId, packageId)
       toast.success('Đã xóa gói dịch vụ')
       await get().fetchServices()
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi removePackage:', error)
       const message = getApiErrorMessage(error, 'Lỗi xóa gói dịch vụ')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 

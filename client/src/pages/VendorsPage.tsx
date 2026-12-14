@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useVendorStore } from '../stores/useVendorStore'
-import { VendorCreateModal } from '../components/Vendor/VenderCreateModal'
+import { VendorCreateModal } from '../components/Vendor/VendorCreateModal'
 import { SupporterCreateModal } from '../components/Supporter/SupporterCreateModal'
 import { VendorTable } from '../components/Vendor/VendorTable'
 import { SupporterTable } from '../components/Supporter/SupporterTable'
@@ -8,12 +8,7 @@ import { Reveal } from '../components/Animation/Reveal'
 import { ListToolbar } from '../components/ui/ListToolbar'
 import { SegmentedTabs } from '../components/ui/SegmentedTabs'
 import { matchesSearch } from '../utils/search'
-import { vendorAssignmentFilterSchema } from '../schemas/forms'
-import { useForm, useWatch } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import type { z } from 'zod'
 
-type AssignmentFilterValues = z.infer<typeof vendorAssignmentFilterSchema>
 type VendorTab = 'vendors' | 'supporters'
 
 export function VendorsPage() {
@@ -23,12 +18,8 @@ export function VendorsPage() {
   const [supporterQuery, setSupporterQuery] = useState('')
   const [showForm, setShowForm] = useState(false)
 
-  const { register, control } = useForm<AssignmentFilterValues>({
-    resolver: zodResolver(vendorAssignmentFilterSchema),
-    defaultValues: { vendorAssignment: 'all', supporterAssignment: 'all' },
-  })
-  const vendorAssignment = useWatch({ control, name: 'vendorAssignment' })
-  const supporterAssignment = useWatch({ control, name: 'supporterAssignment' })
+  const [vendorAssignment, setVendorAssignment] = useState('all')
+  const [supporterAssignment, setSupporterAssignment] = useState('all')
 
   useEffect(() => {
     fetchVendorsAndSupporters()
@@ -112,7 +103,11 @@ export function VendorsPage() {
                 >
                   <label className="grid gap-1.5 text-xs font-medium text-mist-300">
                     Người hỗ trợ
-                    <select {...register('vendorAssignment')} className="field h-10 min-w-44">
+                    <select
+                      value={vendorAssignment}
+                      onChange={(e) => setVendorAssignment(e.target.value)}
+                      className="field h-10 min-w-44"
+                    >
                       <option value="all">Tất cả</option>
                       <option value="assigned">Đã phân công</option>
                       <option value="unassigned">Chưa phân công</option>
@@ -146,7 +141,11 @@ export function VendorsPage() {
                 >
                   <label className="grid gap-1.5 text-xs font-medium text-mist-300">
                     Phân công
-                    <select {...register('supporterAssignment')} className="field h-10 min-w-44">
+                    <select
+                      value={supporterAssignment}
+                      onChange={(e) => setSupporterAssignment(e.target.value)}
+                      className="field h-10 min-w-44"
+                    >
                       <option value="all">Tất cả</option>
                       <option value="assigned">Đang phụ trách NCC</option>
                       <option value="unassigned">Chưa phụ trách NCC</option>

@@ -1,4 +1,5 @@
 import { Reveal } from '../Animation/Reveal'
+import { formatDate } from '../../utils/format'
 import { PROJECT_STATUS } from '../../utils/serviceItem'
 import type { Project, ProjectServiceItem } from '../../types/project'
 import { ProjectMembersSection } from './ProjectMembersSection'
@@ -10,9 +11,6 @@ const ITEM_STATUS_LABEL: Record<string, string> = {
   RENEWED: 'Đã gia hạn',
   CANCELLED: 'Đã hủy',
 }
-
-const formatDate = (value?: string) =>
-  value ? new Date(value).toLocaleDateString('vi-VN') : '-'
 
 const nameOf = (value: ProjectServiceItem['serviceId'] | ProjectServiceItem['vendorId']) =>
   typeof value === 'object' && value ? value.name : '-'

@@ -11,6 +11,8 @@ const initialPagination: AuditLogPagination = {
   totalPages: 0,
 }
 
+let latestRequestId = 0
+
 export const useAuditLogStore = create<AuditLogState>()((set) => ({
   auditLogs: [],
   pagination: initialPagination,
@@ -18,6 +20,7 @@ export const useAuditLogStore = create<AuditLogState>()((set) => ({
   error: null,
 
   reset: () => {
+    latestRequestId++
     set({
       auditLogs: [],
       pagination: initialPagination,
@@ -27,9 +30,11 @@ export const useAuditLogStore = create<AuditLogState>()((set) => ({
   },
 
   fetchAuditLogs: async (filters) => {
+    const requestId = ++latestRequestId
     try {
       set({ loading: true, error: null })
       const { data: auditLogs, pagination } = await auditLogService.fetchAuditLogs(filters)
+      if (requestId !== latestRequestId) return
       set({ auditLogs, pagination, loading: false })
     } catch (error) {
       console.error('Lỗi xảy ra khi fetchAuditLogs:', error)

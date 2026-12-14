@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useServiceStore } from '../stores/useServiceStore'
 import { useVendorStore } from '../stores/useVendorStore'
-import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { Reveal } from '../components/Animation/Reveal'
 // Đổi đường dẫn cho đúng vị trí DataTable.tsx trong dự án của bạn
 import { DataTable, type TableColumn } from '../components/ui/DataTable'
@@ -16,9 +16,7 @@ export function PriceListPage() {
   const { services, updatePackage, removePackage, fetchServices, error } = useServiceStore()
   const { vendors, fetchVendorsAndSupporters } = useVendorStore()
 
-  const role = useAuthStore((s) => s.user?.role)
-  const canEdit = role === 'admin' || role === 'pm'
-  const canDelete = role === 'admin'
+  const { canEdit, canDelete } = usePermissions()
   const showActions = canEdit || canDelete
 
   const [query, setQuery] = useState('')

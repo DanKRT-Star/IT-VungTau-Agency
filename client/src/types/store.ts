@@ -1,5 +1,10 @@
 import type { Customer } from "./customer"
-import type { Project, ProjectStatus, ProjectUpdatePayload } from "./project"
+import type {
+  Project,
+  ProjectCreatePayload,
+  ProjectStatus,
+  ProjectUpdatePayload,
+} from "./project"
 import type { ServiceCatalog, ServicePackage } from "./service"
 import type { Supporter, Vendor } from "./vendor"
 import type {
@@ -28,8 +33,8 @@ export interface CustomerState {
   fetchCustomers: () => Promise<void>
   fetchCustomerById: (id: string) => Promise<Customer | null>
   createCustomer: (payload: Omit<Customer, '_id'>) => Promise<Customer | null>
-  updateCustomer: (id: string, payload: Partial<Omit<Customer, '_id'>>) => Promise<void>
-  deleteCustomer: (id: string) => Promise<void>
+  updateCustomer: (id: string, payload: Partial<Omit<Customer, '_id'>>) => Promise<boolean>
+  deleteCustomer: (id: string) => Promise<boolean>
 }
 
 export interface VendorState {
@@ -45,7 +50,7 @@ export interface VendorState {
     taxCode: string
     address?: string
     supporterId?: string | null
-  }) => Promise<void>
+  }) => Promise<boolean>
   updateVendor: (
     id: string,
     payload: {
@@ -54,11 +59,11 @@ export interface VendorState {
       address?: string
       supporterId?: string | null
     }
-  ) => Promise<void>
-  deleteVendor: (id: string) => Promise<void>
-  createSupporter: (payload: Omit<Supporter, '_id'>) => Promise<void>
-  updateSupporter: (id: string, payload: Partial<Omit<Supporter, '_id'>>) => Promise<void>
-  deleteSupporter: (id: string) => Promise<void>
+  ) => Promise<boolean>
+  deleteVendor: (id: string) => Promise<boolean>
+  createSupporter: (payload: Omit<Supporter, '_id'>) => Promise<boolean>
+  updateSupporter: (id: string, payload: Partial<Omit<Supporter, '_id'>>) => Promise<boolean>
+  deleteSupporter: (id: string) => Promise<boolean>
 }
 
 export interface ServiceState {
@@ -67,15 +72,15 @@ export interface ServiceState {
   error: string | null
   reset: () => void
   fetchServices: () => Promise<void>
-  createService: (payload: Omit<ServiceCatalog, '_id'>) => Promise<void>
-  deleteService: (id: string) => Promise<void>
-  addPackage: (serviceId: string, pkg: ServicePackage) => Promise<void>
+  createService: (payload: Omit<ServiceCatalog, '_id'>) => Promise<boolean>
+  deleteService: (id: string) => Promise<boolean>
+  addPackage: (serviceId: string, pkg: ServicePackage) => Promise<boolean>
   updatePackage: (
     serviceId: string,
     packageId: string,
     pkg: Partial<ServicePackage>
-  ) => Promise<void>
-  removePackage: (serviceId: string, packageId: string) => Promise<void>
+  ) => Promise<boolean>
+  removePackage: (serviceId: string, packageId: string) => Promise<boolean>
 }
 
 export interface ProjectState {
@@ -87,9 +92,9 @@ export interface ProjectState {
   reset: () => void
   fetchProjects: () => Promise<void>
   fetchProjectById: (id: string) => Promise<Project | null>
-  createProject: (payload: Omit<Project, '_id' | 'financials'>) => Promise<Project | null>
+  createProject: (payload: ProjectCreatePayload) => Promise<Project | null>
   updateProject: (id: string, payload: ProjectUpdatePayload) => Promise<Project | null>
-  deleteProject: (id: string) => Promise<void>
+  deleteProject: (id: string) => Promise<boolean>
   runExpirationReminders: () => Promise<void>
   renewServiceItem: (
     projectId: string,
@@ -129,7 +134,6 @@ export interface AuthState {
   refreshSession: () => Promise<string | null>
   refreshProfile: () => Promise<AuthUser | null>
   changePassword: (payload: ChangePasswordPayload) => Promise<boolean>
-  createStaffAccount: (payload: CreateStaffPayload) => Promise<boolean>
   clearError: () => void
 }
 
@@ -189,8 +193,9 @@ export interface StaffState {
   fetchStaffKpi: (id: string, from: string, to: string) => Promise<void>
   fetchMyKpi: (from: string, to: string) => Promise<void>
   exportKpiReport: (scope: KpiReportScope, from: string, to: string) => Promise<void>
+  createStaffAccount: (payload: CreateStaffPayload) => Promise<boolean>
   updateStaffAccount: (id: string, payload: UpdateStaffPayload) => Promise<boolean>
-  deactivateStaffAccount: (id: string) => Promise<void>
+  deactivateStaffAccount: (id: string) => Promise<boolean>
 }
 
 export interface WorkspaceState {

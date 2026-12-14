@@ -2,9 +2,8 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { StatsOverview } from '../../types/stats'
 import { formatVND } from '../../utils/format'
-import { CountUp } from './animation'
-import { idx, rowCls, vndFmt } from './helpers'
-import { Card, Empty } from './ui'
+import { idx, rowCls } from './helpers'
+import { Card, Empty, Money } from './ui'
 
 type RenewalWindow = 'next30' | 'next60' | 'next90'
 
@@ -14,7 +13,7 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
 
   return (
     <Card title="Giá trị gói sắp đến hạn (chưa VAT)">
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {(
           [
             {
@@ -42,7 +41,7 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
               type="button"
               aria-pressed={selected}
               onClick={() => setRenewalWindow(key)}
-              className={`rounded-xl border p-3 text-left transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rev ${
+              className={`rounded-xl border p-2.5 text-left transition-all sm:p-3 duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rev ${
                 selected
                   ? '-translate-y-0.5 border-rev bg-rev/10'
                   : urgent
@@ -52,11 +51,11 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
             >
               <div className="text-[11px] text-mist-400">{label}</div>
               <div
-                className={`mt-1 text-sm font-semibold tabular-nums ${
+                className={`mt-1 text-[13px] font-semibold tabular-nums sm:text-sm ${
                   urgent ? 'text-warning' : 'text-mist-100'
                 }`}
               >
-                <CountUp value={value} format={vndFmt} />
+                <Money value={value} />
               </div>
             </button>
           )
@@ -75,14 +74,14 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
             {data.upcomingRenewals[renewalWindow].map((item, i) => (
               <li
                 key={`${item.projectId}-${item.serviceItemId}`}
-                className={`${rowCls} flex items-center justify-between gap-4 py-3`}
+                className={`${rowCls} flex flex-col gap-1.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4`}
                 style={idx(i)}
               >
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium text-mist-100">
                     {item.projectName}
                   </div>
-                  <div className="mt-1 truncate text-xs text-mist-400">
+                  <div className="mt-1 text-xs text-mist-400 sm:truncate">
                     {item.customerId ? (
                       <Link
                         to={`/customers/${encodeURIComponent(item.customerId)}`}
@@ -106,11 +105,11 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
                     )}
                   </div>
                 </div>
-                <div className="shrink-0 text-right">
+                <div className="flex shrink-0 items-baseline justify-between gap-3 sm:block sm:text-right">
                   <div className="text-sm font-semibold text-mist-100 tabular-nums">
                     {formatVND(item.value)}
                   </div>
-                  <div className="mt-1 text-xs text-mist-400">
+                  <div className="text-xs text-mist-400 sm:mt-1">
                     Hết hạn {new Date(item.endDate).toLocaleDateString('vi-VN')}
                   </div>
                 </div>

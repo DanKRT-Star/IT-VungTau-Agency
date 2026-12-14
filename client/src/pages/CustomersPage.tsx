@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { useCustomerStore } from '../stores/useCustomerStore'
 import { CreateCustomerModal } from '../components/Customer/CustomerCreateModal'
 import { CustomerEditModal } from '../components/Customer/CustomerEditModal'
@@ -9,28 +7,18 @@ import { CustomerTable } from '../components/Customer/CustomerTable'
 import { Reveal } from '../components/Animation/Reveal'
 import { ListToolbar } from '../components/ui/ListToolbar'
 import { matchesSearch } from '../utils/search'
-import { customerFilterSchema } from '../schemas/forms'
 import type { Customer } from '../types/customer'
-import type { z } from 'zod'
-
-type CustomerFilterValues = z.infer<typeof customerFilterSchema>
 
 export function CustomersPage() {
-  const role = useAuthStore((s) => s.user?.role)
-  const canEdit = role === 'admin' || role === 'pm'
-  const canDelete = role === 'admin'
+  const { canEdit, canDelete } = usePermissions()
 
   const { customers, loading, fetchCustomers, deleteCustomer, error } = useCustomerStore()
   const [query, setQuery] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
 
-  const { register, control } = useForm<CustomerFilterValues>({
-    resolver: zodResolver(customerFilterSchema),
-    defaultValues: { addressFilter: 'all', typeFilter: 'all' },
-  })
-  const addressFilter = useWatch({ control, name: 'addressFilter' })
-  const typeFilter = useWatch({ control, name: 'typeFilter' })
+  const [addressFilter, setAddressFilter] = useState('all')
+  const [typeFilter, setTypeFilter] = useState('all')
 
   useEffect(() => {
     fetchCustomers()
@@ -82,7 +70,11 @@ export function CustomersPage() {
             >
               <label className="grid gap-1.5 text-xs font-medium text-mist-300">
                 Loại khách hàng
-                <select {...register('typeFilter')} className="field h-10 min-w-44">
+                <select
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                  className="field h-10 min-w-44"
+                >
                   <option value="all">Tất cả</option>
                   <option value="individual">Cá nhân</option>
                   <option value="business">Doanh nghiệp</option>
@@ -90,7 +82,11 @@ export function CustomersPage() {
               </label>
               <label className="grid gap-1.5 text-xs font-medium text-mist-300">
                 Địa chỉ
-                <select {...register('addressFilter')} className="field h-10 min-w-44">
+                <select
+                  value={addressFilter}
+                  onChange={(e) => setAddressFilter(e.target.value)}
+                  className="field h-10 min-w-44"
+                >
                   <option value="all">Tất cả</option>
                   <option value="has-address">Đã có địa chỉ</option>
                   <option value="no-address">Chưa có địa chỉ</option>

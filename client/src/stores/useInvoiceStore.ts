@@ -6,7 +6,7 @@ import type { InvoiceState } from '../types/store'
 
 export const useInvoiceStore = create<InvoiceState>()((set) => ({
   invoices: [],
-  loading: true,
+  loading: false,
   updatingPayment: false,
   error: null,
 

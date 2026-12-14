@@ -1,5 +1,5 @@
 import { useSortable } from '@dnd-kit/react/sortable'
-import type { BoardCardItem} from '../../types/card'
+import type { BoardCardItem } from '../../types/card'
 import { Badge } from '../ui/Badge'
 
 interface Props {
@@ -45,7 +45,7 @@ export function CardVisualContent({ card }: { card: BoardCardItem }) {
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-mist-400">
         <div className="flex items-center gap-2">
           {deadlineLabel && (
-            <Badge tone='warning' className="rounded px-1.5 py-0.5">
+            <Badge tone="warning" rounded="sm" size="sm">
               Hạn {deadlineLabel}
             </Badge>
           )}
@@ -86,8 +86,8 @@ export function BoardCardItem({ card, index, columnId, canDragCard, onOpen }: Pr
         isDragging
           ? 'min-h-24 border border-dashed border-rev/60 bg-ink-900/40 shadow-none'
           : 'border border-ink-600/80 bg-ink-800 hover:border-rev/60'
-        } ${canDragCard ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
-      >
+      } ${canDragCard ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+    >
       {!isDragging && <CardVisualContent card={card} />}
     </div>
   )

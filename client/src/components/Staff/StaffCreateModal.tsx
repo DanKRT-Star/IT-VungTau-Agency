@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAuthStore } from '../../stores/useAuthStore'
+import { useStaffStore } from '@/stores/useStaffStore'
 import { staffCreateSchema } from '../../schemas/forms'
 import { FormModal } from '../ui/FormModal'
 import type { z } from 'zod'
@@ -14,7 +15,8 @@ interface Props {
 }
 
 export function StaffCreateModal({ onCreated, onClose }: Props) {
-  const { createStaffAccount, loading, error, clearError } = useAuthStore()
+  const { loading, error, clearError } = useAuthStore()
+  const { createStaffAccount } = useStaffStore()
 
   // Xóa lỗi cũ còn sót lại mỗi khi mở modal
   useEffect(() => {

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { type CSSProperties, type ReactNode } from 'react'
+import { useInView } from '../../hooks/useInView'
+
 
 // Đặt tại src/components/Reveal.tsx
 // Bọc một khối: khi cuộn tới nó hiện ra (dùng class .reveal trong index.css).
@@ -12,25 +14,7 @@ export function Reveal({
   className?: string
   delay?: number
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [seen, setSeen] = useState(false)
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setSeen(true)
-          io.disconnect()
-        }
-      },
-      { threshold: 0.1, rootMargin: '0px 0px -6% 0px' }
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [])
-
+  const [ref, seen] = useInView<HTMLDivElement>()
   return (
     <div
       ref={ref}

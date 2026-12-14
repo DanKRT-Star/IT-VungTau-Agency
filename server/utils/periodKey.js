@@ -1,7 +1,11 @@
+import { toVnShifted } from '#utils/time.js'
+
+// Tuần / tháng tính theo ngày Việt Nam, không phụ thuộc múi giờ của server
+
 // Trả về ISO week key dạng "2026-W50"
 export const getWeekPeriodKey = (inputDate = new Date()) => {
-  const date = new Date(inputDate)
-  const utcDate = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const date = toVnShifted(inputDate)
+  const utcDate = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
   const dayNum = utcDate.getUTCDay() || 7
   utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum)
   const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1))
@@ -11,9 +15,9 @@ export const getWeekPeriodKey = (inputDate = new Date()) => {
 
 // Trả về month key dạng "2026-12"
 export const getMonthPeriodKey = (inputDate = new Date()) => {
-  const date = new Date(inputDate)
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const date = toVnShifted(inputDate)
+  const y = date.getUTCFullYear()
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
   return `${y}-${m}`
 }
 

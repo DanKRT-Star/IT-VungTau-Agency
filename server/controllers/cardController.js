@@ -6,6 +6,7 @@ import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
 import { fail } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
+import { parseDeadline } from '#utils/time.js'
 import { ORDER_STEP, ensureBoard } from '#utils/board.js'
 import { serializeCard, serializeComment } from '#utils/card.js'
 import { sanitizeDescription } from '#utils/richText.js'
@@ -211,14 +212,11 @@ const createCard = handle(async (req, res) => {
     )
   }
 
-  let deadline = null
-  if (req.body?.deadline) {
-    const parsed = new Date(req.body.deadline)
-    if (Number.isNaN(parsed.getTime())) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Deadline không hợp lệ')
-    }
-    deadline = parsed
+  const parsedDeadline = parseDeadline(req.body?.deadline)
+  if (parsedDeadline.error) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Deadline không hợp lệ')
   }
+  const deadline = parsedDeadline.value
 
   // Ước lượng do PM / admin nhập; thành viên tạo thẻ thì bỏ qua
   const estimate = isManager ? parseEstimate(req.body?.estimate) : { value: null }
@@ -345,18 +343,13 @@ const updateCard = handle(async (req, res) => {
   }
 
   if (Object.hasOwn(body, 'deadline')) {
-    if (body.deadline === null || body.deadline === '') {
-      if (card.deadline !== null) {
-        changes.push('Xóa deadline')
-        card.deadline = null
-      }
-    } else {
-      const parsed = new Date(body.deadline)
-      if (Number.isNaN(parsed.getTime())) {
-        return fail(res, StatusCodes.BAD_REQUEST, 'Deadline không hợp lệ')
-      }
-      card.deadline = parsed
-      changes.push('Cập nhật deadline')
+    const parsed = parseDeadline(body.deadline)
+    if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, 'Deadline không hợp lệ')
+    const previousTime = card.deadline ? card.deadline.getTime() : null
+    const nextTime = parsed.value ? parsed.value.getTime() : null
+    if (previousTime !== nextTime) {
+      changes.push(parsed.value ? 'Cập nhật deadline' : 'Xóa deadline')
+      card.deadline = parsed.value
     }
   }
 

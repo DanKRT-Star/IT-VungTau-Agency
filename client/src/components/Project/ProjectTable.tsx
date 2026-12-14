@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import { ProjectEditModal } from './ProjectEditModal'
-import type { Project, ProjectServiceItem } from '../../types/project'
+import type { Project } from '../../types/project'
 import { PROJECT_STATUS } from '../../utils/serviceItem'
 import { getProjectPermissions } from '../../utils/projectPermissions'
+import { getRemainingDaysCeil } from '../../utils/date'
 import { Badge } from '../ui/Badge'
 import {
   DataTable,
@@ -16,25 +17,12 @@ import {
   Tr,
 } from '../ui/DataTable'
 
-const MS_PER_DAY = 1000 * 60 * 60 * 24
-
 const COLUMNS = [
   { label: 'Dự án / Khách hàng' },
   { label: 'Dịch vụ & Hạn còn lại' },
   { label: 'Trạng thái' },
   { label: 'Thao tác', align: 'right' as const },
 ]
-
-const formatRemainingDays = (item: ProjectServiceItem, nowMs: number) => {
-  if (!item.endDate) return 'Không có hạn'
-  const endMs = new Date(item.endDate).getTime()
-  if (Number.isNaN(endMs)) return 'Không có hạn'
-
-  const diffDays = Math.ceil((endMs - nowMs) / MS_PER_DAY)
-  if (diffDays > 0) return `Còn ${diffDays} ngày`
-  if (diffDays === 0) return 'Hết hạn hôm nay'
-  return `Quá hạn ${Math.abs(diffDays)} ngày`
-}
 
 export function ProjectTable({
   projects,
@@ -105,26 +93,12 @@ export function ProjectTable({
                   ) : (
                     <ul className="space-y-1.5 text-xs">
                       {p.serviceItems.map((item, itemIdx) => {
-                        const remainingText = formatRemainingDays(item, nowMs)
-                        const endMs = item.endDate ? new Date(item.endDate).getTime() : NaN
-                        const diffDays = Number.isNaN(endMs)
-                          ? null
-                          : Math.ceil((endMs - nowMs) / MS_PER_DAY)
-
-                        // quá hạn = đỏ, sắp hết (<= 30 ngày) = vàng, còn dài = xanh bạc hà
-                        const remainingClass =
-                          diffDays === null
-                            ? 'text-mist-400'
-                            : diffDays <= 0
-                              ? 'font-semibold text-danger'
-                              : diffDays <= 30
-                                ? 'font-semibold text-warning'
-                                : 'font-medium text-profit'
+                        const remaining = getRemainingDaysCeil(item.endDate, nowMs, { warnDays: 30 })
 
                         return (
                           <li key={item._id || itemIdx} className="flex justify-between gap-2">
                             <span className="font-medium text-mist-100">{item.packageName}</span>
-                            <span className={remainingClass}>{remainingText}</span>
+                            <span className={remaining.className}>{remaining.label}</span>
                           </li>
                         )
                       })}

@@ -24,7 +24,7 @@ export const ITEM_STATUS: Record<string, StatusStyle> = {
 
 export const PROJECT_STATUS: Record<string, StatusStyle> = {
   DRAFT: status('Nháp', 'neutral'),
-  ACTIVE: status('Đang chạy', 'success'),
+  ACTIVE: status('Đang hoạt động', 'success'),
   PAUSED: status('Tạm dừng', 'warning'),
   COMPLETED: status('Hoàn thành', 'brand'),
   CANCELLED: status('Đã hủy', 'danger'),

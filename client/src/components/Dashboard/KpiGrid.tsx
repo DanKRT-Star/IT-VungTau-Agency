@@ -10,7 +10,7 @@ import {
 import type { StatsOverview } from '../../types/stats'
 import { formatVND } from '../../utils/format'
 import { CountUp, Reveal } from './animation'
-import { pct, pctFmt, vndFmt } from './helpers'
+import { compact, pct, pctFmt, vndFmt } from './helpers'
 import { Kpi } from './ui'
 import { RevenueHero } from './RevenueHero'
 
@@ -28,6 +28,7 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           label="Lợi nhuận gộp"
           value={data.summary.grossProfit}
           format={vndFmt}
+          mobileFormat={compact}
           hint={`Biên ${pct(data.summary.marginPct)}`}
           icon={CircleDollarSign}
           iconGradient="from-profit to-profit-strong"
@@ -37,6 +38,7 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           label="MRR (thu định kỳ / tháng)"
           value={data.summary.mrr}
           format={vndFmt}
+          mobileFormat={compact}
           hint={`ARR ${formatVND(data.summary.arr)} · tính đến hôm nay`}
           icon={Repeat}
           iconGradient="from-sky-500 to-blue-700"
@@ -54,6 +56,7 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           label="Doanh thu web"
           value={data.summary.webRevenue}
           format={vndFmt}
+          mobileFormat={compact}
           hint={`Dịch vụ: ${formatVND(data.summary.serviceRevenue)} (${pct(data.summary.recurringSharePct)})`}
           icon={Globe}
           iconGradient="from-cyan-500 to-teal-700"

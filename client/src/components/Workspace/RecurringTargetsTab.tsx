@@ -148,8 +148,8 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 
           {items.map((item) => (
-            <Reveal>
-                <div key={item._id} className="surface flex flex-col justify-between gap-4 p-4">
+            <Reveal key={item._id}>
+                <div className="surface flex flex-col justify-between gap-4 p-4">
                 <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                     <div>

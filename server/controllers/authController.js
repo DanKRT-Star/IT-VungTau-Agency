@@ -1,6 +1,5 @@
 import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
-import crypto from 'crypto'
 import { StatusCodes } from 'http-status-codes'
 import User from '#models/User.js'
 import Session from '#models/Session.js'
@@ -8,12 +7,21 @@ import StaffPresence from '#models/StaffPresence.js'
 import { fail } from '#utils/response.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { closeOpenPresence } from '#utils/staffPresence.js'
+import {
+  REFRESH_GRACE_MS,
+  REFRESH_TOKEN_TTL,
+  generateRefreshToken,
+  hashRefreshToken,
+  sessionTokenFilter,
+} from '#utils/refreshToken.js'
 
 const ACCESS_TOKEN_TTL = '15m'
-const REFRESH_TOKEN_TTL = 14 * 24 * 60 * 60 * 1000
 const ALLOWED_STAFF_ROLES = ['pm', 'dev']
 const MIN_PASSWORD_LENGTH = 8
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// Hash giả để vẫn chạy bcrypt khi không tìm thấy tài khoản, tránh lộ username có tồn tại qua thời gian phản hồi
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('khong-phai-mat-khau-that', 10)
 
 const getRefreshCookieOptions = () => {
   const isProd = process.env.NODE_ENV === 'production'
@@ -319,6 +327,7 @@ const signIn = async (req, res, next) => {
     const normalizedUsername = String(username).trim().toLowerCase()
     const user = await User.findOne({ username: normalizedUsername })
     if (!user) {
+      await bcrypt.compare(String(password), DUMMY_PASSWORD_HASH)
       await recordAuditLog({
         req,
         action: 'AUTH_LOGIN',
@@ -364,11 +373,11 @@ const signIn = async (req, res, next) => {
     }
 
     const accessToken = signAccessToken(user)
-    const refreshToken = crypto.randomBytes(64).toString('hex')
+    const newRefreshToken = generateRefreshToken()
 
     const authSession = await Session.create({
       userId: user._id,
-      refreshToken,
+      refreshToken: hashRefreshToken(newRefreshToken), // DB chỉ lưu hash
       expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL),
     })
     if (ALLOWED_STAFF_ROLES.includes(user.role)) {
@@ -392,7 +401,7 @@ const signIn = async (req, res, next) => {
       details: { username: user.username, role: user.role },
     })
 
-    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions())
+    res.cookie('refreshToken', newRefreshToken, getRefreshCookieOptions())
 
     return res.status(StatusCodes.OK).json({
       success: true,
@@ -408,16 +417,28 @@ const signIn = async (req, res, next) => {
 const refreshToken = async (req, res, next) => {
   try {
     const token = req.cookies?.refreshToken
-    if (!token) {
+    if (typeof token !== 'string' || !token) {
       return fail(res, StatusCodes.UNAUTHORIZED, 'Không tìm thấy refresh token')
     }
 
-    const session = await Session.findOne({ refreshToken: token })
+    const now = new Date()
+    const tokenHash = hashRefreshToken(token)
+
+    let session = await Session.findOne({ refreshToken: tokenHash })
+    let alreadyRotated = false
     if (!session) {
-      return fail(res, StatusCodes.FORBIDDEN, 'Refresh token không hợp lệ')
+      // Token vừa bị request khác xoay (nhiều tab refresh cùng lúc): chấp nhận trong khoảng ân hạn ngắn
+      session = await Session.findOne({
+        previousRefreshToken: tokenHash,
+        rotatedAt: { $gt: new Date(now.getTime() - REFRESH_GRACE_MS) },
+      })
+      if (!session) {
+        return fail(res, StatusCodes.FORBIDDEN, 'Refresh token không hợp lệ')
+      }
+      alreadyRotated = true
     }
 
-    if (session.expiresAt <= new Date()) {
+    if (session.expiresAt <= now) {
       await Session.deleteOne({ _id: session._id })
       res.clearCookie('refreshToken', getRefreshCookieOptions())
       return fail(res, StatusCodes.FORBIDDEN, 'Refresh token đã hết hạn')
@@ -430,16 +451,33 @@ const refreshToken = async (req, res, next) => {
       return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản không khả dụng')
     }
 
-    // Xoay vòng refresh token để tăng bảo mật phiên làm việc
-    const nextRefreshToken = crypto.randomBytes(64).toString('hex')
-    session.refreshToken = nextRefreshToken
-    session.expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL)
-    await session.save()
+    if (!alreadyRotated) {
+      const nextToken = generateRefreshToken()
+      // Điều kiện refreshToken = hash cũ làm bước xoay nguyên tử: chỉ một request thắng.
+      // Request song song còn lại nhận null và chỉ lấy access token mới (cookie mới do request thắng đặt).
+      const rotated = await Session.findOneAndUpdate(
+        { _id: session._id, refreshToken: tokenHash },
+        {
+          $set: {
+            refreshToken: hashRefreshToken(nextToken),
+            previousRefreshToken: tokenHash,
+            rotatedAt: now,
+            expiresAt: new Date(now.getTime() + REFRESH_TOKEN_TTL),
+          },
+        }
+      )
+      if (rotated) {
+        res.cookie('refreshToken', nextToken, getRefreshCookieOptions())
+      } else if (!(await Session.exists({ _id: session._id, previousRefreshToken: tokenHash }))) {
+        // Không phải do xoay song song mà session đã bị xóa (vd đăng xuất ở tab khác)
+        return fail(res, StatusCodes.FORBIDDEN, 'Refresh token không hợp lệ')
+      }
+    }
 
-    const accessToken = signAccessToken(user)
-    res.cookie('refreshToken', nextRefreshToken, getRefreshCookieOptions())
-
-    return res.status(StatusCodes.OK).json({ success: true, accessToken })
+    return res.status(StatusCodes.OK).json({
+      success: true,
+      accessToken: signAccessToken(user),
+    })
   } catch (error) {
     next(error)
   }
@@ -449,8 +487,9 @@ const signOut = async (req, res, next) => {
   try {
     const token = req.cookies?.refreshToken
     let session = null
-    if (token) {
-      session = await Session.findOneAndDelete({ refreshToken: token })
+    if (typeof token === 'string' && token) {
+      // Cookie cũ vẫn hợp lệ trong khoảng ân hạn ngay sau khi xoay token
+      session = await Session.findOneAndDelete(sessionTokenFilter(token))
     }
     res.clearCookie('refreshToken', getRefreshCookieOptions())
 

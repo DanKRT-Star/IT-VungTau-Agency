@@ -55,11 +55,13 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       const created = await vendorService.createVendor(payload)
       set((state) => ({ vendors: [created, ...state.vendors], loading: false }))
       toast.success('Đã thêm nhà cung cấp')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi createVendor:', error)
       const message = getApiErrorMessage(error, 'Lỗi thêm nhà cung cấp')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -72,11 +74,13 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
         loading: false,
       }))
       toast.success('Đã cập nhật nhà cung cấp')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi updateVendor:', error)
       const message = getApiErrorMessage(error, 'Lỗi cập nhật nhà cung cấp')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -89,11 +93,13 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
         loading: false,
       }))
       toast.success('Đã xóa nhà cung cấp')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi deleteVendor:', error)
       const message = getApiErrorMessage(error, 'Lỗi xóa nhà cung cấp')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -103,11 +109,13 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       const created = await vendorService.createSupporter(payload)
       set((state) => ({ supporters: [created, ...state.supporters], loading: false }))
       toast.success('Đã thêm người hỗ trợ')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi createSupporter:', error)
       const message = getApiErrorMessage(error, 'Lỗi thêm người hỗ trợ')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -118,11 +126,13 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       // Tải lại cả vendors, vì vendor đang populate thông tin người hỗ trợ
       await get().fetchVendorsAndSupporters()
       toast.success('Đã cập nhật người hỗ trợ')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi updateSupporter:', error)
       const message = getApiErrorMessage(error, 'Lỗi cập nhật người hỗ trợ')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -135,11 +145,13 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
         loading: false,
       }))
       toast.success('Đã xóa người hỗ trợ')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi deleteSupporter:', error)
       const message = getApiErrorMessage(error, 'Lỗi xóa người hỗ trợ')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 

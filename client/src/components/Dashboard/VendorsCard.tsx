@@ -1,7 +1,7 @@
 import type { StatsOverview } from '../../types/stats'
 import { CountUp } from './animation'
-import { idx, pctFmt, rowCls, th, vndFmt } from './helpers'
-import { Card, Churn, Empty } from './ui'
+import { idx, pctFmt, rowCls, th } from './helpers'
+import { Card, Churn, Empty, Money } from './ui'
 
 export function VendorsCard({ data }: { data: StatsOverview }) {
   return (
@@ -21,14 +21,14 @@ export function VendorsCard({ data }: { data: StatsOverview }) {
           <tbody className="table-body">
             {data.vendors.map((v, i) => (
               <tr key={v.id} className={rowCls} style={idx(i)}>
-                <td className="py-2 font-medium text-mist-100">{v.name}</td>
-                <td className="py-2 text-right text-mist-300 tabular-nums">
-                  <CountUp value={v.revenue} format={vndFmt} />
+                <td className="w-full py-2 font-medium text-mist-100">{v.name}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap text-mist-300 tabular-nums">
+                  <Money value={v.revenue} />
                 </td>
-                <td className="py-2 text-right tabular-nums">
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
                   <CountUp value={v.marginPct} format={pctFmt} />
                 </td>
-                <td className="py-2 text-right tabular-nums">
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">
                   <Churn value={v.churnRatePct} />
                 </td>
               </tr>

@@ -1,9 +1,10 @@
 import { allocateInvoiceDiscount } from './financials.js'
+import { formatVnDateKey } from '#utils/time.js'
 
 const amount = (value) => Math.round(Number(value || 0))
 
 export const makeInvoiceNumber = (id, issuedAt) =>
-  `HD-${new Date(issuedAt).toISOString().slice(0, 10).replaceAll('-', '')}-${String(id).toUpperCase()}`
+  `HD-${formatVnDateKey(issuedAt)}-${String(id).toUpperCase()}`
 
 const buildInvoiceData = ({
   project,

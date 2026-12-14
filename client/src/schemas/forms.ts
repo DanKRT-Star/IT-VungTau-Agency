@@ -14,11 +14,6 @@ const customerBaseSchema = z.object({
 
 type CustomerBaseValues = z.infer<typeof customerBaseSchema>
 
-export const customerFilterSchema = z.object({
-  addressFilter: z.enum(['all', 'has-address', 'no-address']),
-  typeFilter: z.enum(['all', 'individual', 'business']),
-})
-
 // Trả về danh sách lỗi theo loại khách hàng; dùng chung cho form thêm/sửa/chi tiết
 const getCustomerTypeIssues = (v: CustomerBaseValues) => {
   const issues: { path: keyof CustomerBaseValues; message: string }[] = []
@@ -65,7 +60,7 @@ export const vendorSchema = z.object({
 
 export const vendorEditSchema = z.object({
   name: z.string().trim().min(1, 'Vui lòng nhập tên nhà cung cấp'),
-  taxCode: z.string(),
+  taxCode: z.string().trim().min(1, 'Vui lòng nhập mã số thuế'),
   address: z.string(),
   supporterId: z.string(),
 })
@@ -120,24 +115,6 @@ export const auditFilterSchema = z.object({
   outcome: z.enum(['', 'success', 'failure']),
 })
 
-export const assignmentFilterSchema = z.object({
-  assignment: z.enum(['all', 'assigned', 'unassigned']),
-})
-export const vendorAssignmentFilterSchema = z.object({
-  vendorAssignment: z.enum(['all', 'assigned', 'unassigned']),
-  supporterAssignment: z.enum(['all', 'assigned', 'unassigned']),
-})
-export const projectFilterSchema = z.object({
-  statusFilter: z.enum(['', 'DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']),
-})
-export const packageFilterSchema = z.object({
-  vendorFilter: z.string(),
-  periodFilter: z.enum(['all', 'MONTH', 'YEAR']),
-})
-export const invoiceFilterSchema = z.object({
-  statusFilter: z.enum(['', 'UNPAID', 'PAID']),
-})
-export const searchSchema = z.object({ query: z.string() })
 export const renewalSchema = z.object({
   duration: z.number().int().min(1).max(120),
   reason: z.string(),
@@ -148,36 +125,31 @@ export const selectedRenewalSchema = z.object({
   reason: z.string(),
 })
 
-export const projectCreateSchema = z.object({
-  customerId: z.string().min(1, 'Vui lòng chọn khách hàng'),
-  projectName: z.string().trim().min(1, 'Vui lòng nhập tên dự án'),
-  domainBaseName: z.string(),
-  domainDuration: z.number().int().min(1),
-  domainStartDate: z.string(),
-  domainKeyword: z.string(),
-  selectedServiceId: z.string(),
-  period: z.enum(['MONTH', 'YEAR']),
-  duration: z.number().int().min(1),
-  startDate: z.string(),
-  keyword: z.string(),
-  websiteDevFee: z.number().min(0),
-  websiteDevCost: z.number().min(0),
-  discount: z.number().min(0),
-}).passthrough()
-
-export const projectEditSchema = z.object({
-  projectName: z.string().trim().min(1, 'Vui lòng nhập tên dự án'),
-  status: z.enum(['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']),
-  websiteDevFee: z.number().min(0),
-  websiteDevCost: z.number().min(0),
-  discount: z.number().min(0),
-  defaultReason: z.string(),
-  selectedServiceId: z.string(),
-  period: z.enum(['MONTH', 'YEAR']),
-  duration: z.number().int().min(1),
-  startDate: z.string(),
-  keyword: z.string(),
-}).passthrough()
 export const selectedItemsSchema = z.object({
   selectedItemIds: z.array(z.string()),
 })
+
+// bcrypt chỉ dùng 72 byte đầu của mật khẩu; đếm theo byte UTF-8 (không phải số ký tự)
+const MAX_PASSWORD_BYTES = 72
+
+export const passwordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại'),
+    newPassword: z
+      .string()
+      .min(8, 'Mật khẩu mới phải có ít nhất 8 ký tự')
+      .refine((v) => new TextEncoder().encode(v).length <= MAX_PASSWORD_BYTES, {
+        message: `Mật khẩu mới tối đa ${MAX_PASSWORD_BYTES} byte (ký tự có dấu chiếm nhiều byte hơn)`,
+      }),
+    confirmPassword: z.string().min(1, 'Vui lòng nhập lại mật khẩu mới'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Mật khẩu nhập lại không khớp',
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    path: ['newPassword'],
+    message: 'Mật khẩu mới phải khác mật khẩu hiện tại',
+  })
+
+export type PasswordFormValues = z.infer<typeof passwordSchema>

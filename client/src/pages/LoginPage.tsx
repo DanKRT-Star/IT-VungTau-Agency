@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Reveal } from '../components/Animation/Reveal'
 import { useAuthStore } from '../stores/useAuthStore'
 import { loginSchema } from '../schemas/forms'
+import Logo from '../assets/Logo.png'
 import type { z } from 'zod'
 
 type LoginFormValues = z.infer<typeof loginSchema>
@@ -55,6 +56,10 @@ export function LoginPage() {
               {error}
             </div>
           )}
+
+          <div className='flex justify-center'>
+            <img src={Logo} className='w-1/2' alt="Logo" />
+          </div>
 
           <div>
             <label htmlFor="username" className="label">

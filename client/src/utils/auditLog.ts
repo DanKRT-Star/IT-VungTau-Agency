@@ -4,6 +4,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   USER_CREATE: 'Tạo tài khoản',
   USER_UPDATE: 'Cập nhật tài khoản',
   USER_DEACTIVATE: 'Vô hiệu hóa tài khoản',
+  USER_CHANGE_PASSWORD: 'Đổi mật khẩu',
   CUSTOMER_CREATE: 'Tạo khách hàng',
   CUSTOMER_UPDATE: 'Cập nhật khách hàng',
   CUSTOMER_DELETE: 'Xóa khách hàng',
@@ -37,9 +38,6 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   BOARD_CARD_UPDATE: 'Cập nhật thẻ công việc',
   BOARD_CARD_MOVE: 'Chuyển thẻ công việc',
   BOARD_CARD_DELETE: 'Xóa thẻ công việc',
-  TARGET_CREATE: 'Tạo chỉ tiêu',
-  TARGET_LOG_ADD: 'Nộp kết quả chỉ tiêu',
-  TARGET_ARCHIVE: 'Lưu trữ chỉ tiêu',
   INVOICE_PAYMENT_STATUS_UPDATE: 'Cập nhật thanh toán hóa đơn',
 }
 

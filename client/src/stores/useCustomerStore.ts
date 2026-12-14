@@ -73,11 +73,13 @@ export const useCustomerStore = create<CustomerState>()((set, get) => ({
         loading: false,
       }))
       toast.success('Đã cập nhật khách hàng')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi updateCustomer:', error)
       const message = getApiErrorMessage(error, 'Lỗi cập nhật khách hàng')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 
@@ -92,11 +94,13 @@ export const useCustomerStore = create<CustomerState>()((set, get) => ({
         loading: false,
       }))
       toast.success('Đã xóa khách hàng')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi deleteCustomer:', error)
       const message = getApiErrorMessage(error, 'Lỗi xóa khách hàng')
       set({ loading: false, error: message })
       toast.error(message)
+      return false
     }
   },
 

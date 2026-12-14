@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { cardService } from '../services/cardService'
 import { getApiErrorMessage } from '../utils/apiError'
 import type { BoardCardItem } from '../types/card'
-import type { CardStoreState } from '@/types/store'
+import type { CardStoreState } from '../types/store'
 
 const upsertCardInList = (list: BoardCardItem[], updated: BoardCardItem): BoardCardItem[] => {
   const exists = list.some((item) => item._id === updated._id)

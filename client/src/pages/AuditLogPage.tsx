@@ -33,6 +33,9 @@ export function AuditLogPage() {
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null)
   const closeDetailModal = useCallback(() => setSelectedLog(null), [])
 
+  const reset = useAuditLogStore((s) => s.reset)
+  useEffect(() => reset, [reset])
+
   useEffect(() => {
     void fetchAuditLogs({ page: 1, pageSize: AUDIT_PAGE_SIZE })
   }, [fetchAuditLogs])

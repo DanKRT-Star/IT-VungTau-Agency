@@ -14,14 +14,14 @@ export function RevenueHero({
 }) {
   return (
     <Reveal className="col-span-2 h-full">
-      <div className="surface flex h-full flex-col justify-between overflow-hidden p-5">
+      <div className="surface flex h-full flex-col justify-between overflow-hidden p-4 sm:p-5">
         <div>
           <div className="text-xs font-medium text-mist-100">Doanh thu thuần</div>
-          <div className="mt-1.5 text-4xl font-semibold tracking-tight text-rev tabular-nums">
+          <div className="mt-1.5 text-3xl font-semibold tracking-tight wrap-break-word text-rev tabular-nums sm:text-4xl">
             <CountUp value={revenue} format={vndFmt} />
           </div>
         </div>
-        <div className="mt-5">
+        <div className="mt-4 sm:mt-5">
           <RevenueSparkline
             groupBy={groupBy}
             data={timeline.map(({ key, revenue }) => ({ key, revenue }))}

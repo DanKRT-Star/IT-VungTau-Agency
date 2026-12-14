@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
-import { authService, getAuthErrorMessage } from '../services/authService'
+import { getAuthErrorMessage } from '../services/authService'
+import { staffService } from '../services/staffService'
 import { staffKpiService } from '../services/staffKpiService'
 import { kpiFileName } from '../utils/staffKpi'
 import { staffPresenceService } from '../services/staffPresenceService'
@@ -36,15 +37,9 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
   },
 
   fetchStaffAccounts: async () => {
-    const token = useAuthStore.getState().accessToken
-    if (!token) {
-      set({ loading: false, error: 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.' })
-      return
-    }
-
     try {
       set({ loading: true, error: null })
-      const staffAccounts = await authService.getStaffAccounts(token)
+      const staffAccounts = await staffService.getStaffAccounts()
       set({ staffAccounts, loading: false })
     } catch (error) {
       console.error('Lỗi xảy ra khi fetchStaffAccounts:', error)
@@ -148,16 +143,28 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
     }
   },
 
-  updateStaffAccount: async (id, payload) => {
-    const token = useAuthStore.getState().accessToken
-    if (!token) {
-      set({ error: 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.' })
-      return false
-    }
-
+  createStaffAccount: async (payload) => {
     try {
       set({ saving: true, error: null })
-      const updated = await authService.updateStaffAccount(id, payload, token)
+      await staffService.createStaffAccount(payload)
+      toast.success('Đã cấp tài khoản nhân viên')
+      // Tải lại để danh sách có tài khoản mới (kèm createdAt từ server)
+      await get().fetchStaffAccounts()
+      set({ saving: false })
+      return true
+    } catch (error) {
+      console.error('Lỗi xảy ra khi createStaffAccount:', error)
+      const message = getAuthErrorMessage(error, 'Không thể cấp tài khoản')
+      set({ saving: false, error: message })
+      toast.error(message)
+      return false
+    }
+  },
+
+  updateStaffAccount: async (id, payload) => {
+    try {
+      set({ saving: true, error: null })
+      const updated = await staffService.updateStaffAccount(id, payload)
       set((state) => ({
         staffAccounts: state.staffAccounts.map((staff) => (staff._id === id ? updated : staff)),
         selectedStaff: state.selectedStaff?._id === id ? updated : state.selectedStaff,
@@ -175,26 +182,22 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
   },
 
   deactivateStaffAccount: async (id) => {
-    const token = useAuthStore.getState().accessToken
-    if (!token) {
-      set({ error: 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.' })
-      return
-    }
-
     try {
       set({ busyUserId: id, error: null })
-      const updated = await authService.deactivateStaffAccount(id, token)
+      const updated = await staffService.deactivateStaffAccount(id)
       set((state) => ({
         staffAccounts: state.staffAccounts.map((staff) => (staff._id === id ? updated : staff)),
         selectedStaff: state.selectedStaff?._id === id ? updated : state.selectedStaff,
         busyUserId: null,
       }))
       toast.success('Đã vô hiệu hóa tài khoản')
+      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi deactivateStaffAccount:', error)
       const message = getAuthErrorMessage(error, 'Không thể vô hiệu hóa tài khoản.')
       set({ busyUserId: null, error: message })
       toast.error(message)
+      return false
     }
   },
 }))

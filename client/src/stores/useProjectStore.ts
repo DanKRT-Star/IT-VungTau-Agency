@@ -107,11 +107,13 @@ export const useProjectStore = create<ProjectState>()(
             loading: false,
           }))
           toast.success('Đã xóa dự án')
+          return true
         } catch (error) {
           console.error('Lỗi xảy ra khi deleteProject:', error)
           const message = getApiErrorMessage(error, 'Lỗi xóa dự án')
           set({ loading: false, error: message })
           toast.error(message)
+          return false
         }
       },
 

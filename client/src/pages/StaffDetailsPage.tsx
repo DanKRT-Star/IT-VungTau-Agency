@@ -56,6 +56,9 @@ export function StaffDetailsPage() {
   const kpiFrom = kpiRange.from
   const kpiTo = kpiRange.to
 
+  const reset = useAuditLogStore((s) => s.reset)
+  useEffect(() => reset, [reset])
+
   useEffect(() => {
     if (!token || !id || !kpiFrom || !kpiTo) return
     void fetchStaffKpi(id, kpiFrom, kpiTo)

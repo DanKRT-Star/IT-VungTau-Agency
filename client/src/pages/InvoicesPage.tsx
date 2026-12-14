@@ -1,22 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import type { z } from 'zod'
 import { InvoiceDetailModal } from '../components/Invoice/InvoiceDetailModal'
 import { InvoiceTable } from '../components/Invoice/InvoiceTable'
 import { ListToolbar } from '../components/ui/ListToolbar'
-import { invoiceFilterSchema } from '../schemas/forms'
-import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { useInvoiceStore } from '../stores/useInvoiceStore'
 import type { Invoice } from '../types/invoice'
 import { matchesSearch } from '../utils/search'
 import { Reveal } from '../components/Animation/Reveal'
 
-
-type InvoiceFilterValues = z.infer<typeof invoiceFilterSchema>
-
 export function InvoicesPage() {
-  const role = useAuthStore((state) => state.user?.role)
+  const { canUpdatePayment } = usePermissions()
   const {
     invoices,
     loading,
@@ -28,11 +21,7 @@ export function InvoicesPage() {
   } = useInvoiceStore()
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [query, setQuery] = useState('')
-  const { register, control } = useForm<InvoiceFilterValues>({
-    resolver: zodResolver(invoiceFilterSchema),
-    defaultValues: { statusFilter: '' },
-  })
-  const statusFilter = useWatch({ control, name: 'statusFilter' })
+  const [statusFilter, setStatusFilter] = useState('')
 
   useEffect(() => {
     void fetchInvoices()
@@ -65,7 +54,11 @@ export function InvoicesPage() {
         >
           <label className="grid gap-1.5 text-xs font-medium text-mist-300">
             Trạng thái thanh toán
-            <select {...register('statusFilter')} className="field h-10 min-w-44">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="field h-10 min-w-44"
+            >
               <option value="">Tất cả</option>
               <option value="UNPAID">Chưa thanh toán</option>
               <option value="PAID">Đã thanh toán</option>
@@ -96,7 +89,7 @@ export function InvoicesPage() {
         <InvoiceDetailModal
           invoice={selectedInvoice}
           updatingPayment={updatingPayment}
-          canUpdatePayment={role === 'admin' || role === 'pm'}
+          canUpdatePayment={canUpdatePayment}
           onClose={() => setSelectedInvoice(null)}
           onPaymentStatusChange={updatePaymentStatus}
         />

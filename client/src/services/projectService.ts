@@ -1,5 +1,10 @@
 import api from './axios'
-import type { Project, ProjectStatus, ProjectUpdatePayload } from '../types/project'
+import type {
+  Project,
+  ProjectCreatePayload,
+  ProjectStatus,
+  ProjectUpdatePayload,
+} from '../types/project'
 
 export const projectService = {
   fetchProjects: async (): Promise<Project[]> => {
@@ -12,7 +17,7 @@ export const projectService = {
     return res.data.data
   },
 
-  createProject: async (payload: Omit<Project, '_id' | 'financials'>): Promise<Project> => {
+  createProject: async (payload: ProjectCreatePayload): Promise<Project> => {
     const res = await api.post('/projects', payload)
     return res.data.data
   },

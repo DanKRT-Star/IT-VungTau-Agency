@@ -1,9 +1,8 @@
 import { Crown } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { StatsOverview } from '../../types/stats'
-import { CountUp } from './animation'
-import { idx, rowCls, th, vndFmt } from './helpers'
-import { Card, Empty } from './ui'
+import { idx, rowCls, th } from './helpers'
+import { Card, Empty, Money } from './ui'
 
 export function TopCustomersCard({ data }: { data: StatsOverview }) {
   return (
@@ -22,7 +21,7 @@ export function TopCustomersCard({ data }: { data: StatsOverview }) {
           <tbody className="table-body">
             {data.topCustomers.map((c, i) => (
               <tr key={c.id} className={rowCls} style={idx(i)}>
-                <td className="py-2 font-medium text-mist-100">
+                <td className="w-full max-w-0 py-2 font-medium text-mist-100">
                   <span className="flex min-w-0 items-center gap-2">
                     {i < 3 && (
                       <span className="flex shrink-0 items-center gap-1 text-rank">
@@ -42,11 +41,11 @@ export function TopCustomersCard({ data }: { data: StatsOverview }) {
                     )}
                   </span>
                 </td>
-                <td className="py-2 text-right text-mist-300 tabular-nums">
-                  <CountUp value={c.revenue} format={vndFmt} />
+                <td className="py-2 pl-3 text-right whitespace-nowrap text-mist-300 tabular-nums">
+                  <Money value={c.revenue} />
                 </td>
-                <td className="py-2 text-right text-profit tabular-nums">
-                  <CountUp value={c.profit} format={vndFmt} />
+                <td className="py-2 pl-3 text-right whitespace-nowrap text-profit tabular-nums">
+                  <Money value={c.profit} />
                 </td>
               </tr>
             ))}

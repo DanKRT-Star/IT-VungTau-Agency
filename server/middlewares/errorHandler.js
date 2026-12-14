@@ -40,9 +40,6 @@ export const errorHandler = (err, req, res, next) => {
     Number.isInteger(candidate) && candidate >= 400 && candidate < 600
       ? candidate
       : StatusCodes.INTERNAL_SERVER_ERROR
-  return sendError(
-    res,
-    status,
-    status >= 500 ? 'Lỗi máy chủ. Vui lòng thử lại sau.' : err.message
-  )
+  if (status >= 500) console.error(err)
+  return sendError(res, status, status >= 500 ? 'Lỗi máy chủ. Vui lòng thử lại sau.' : err.message)
 }

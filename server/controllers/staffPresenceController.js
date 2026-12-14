@@ -4,6 +4,7 @@ import Session from '#models/Session.js'
 import StaffPresence from '#models/StaffPresence.js'
 import User from '#models/User.js'
 import { fail } from '#utils/response.js'
+import { sessionTokenFilter } from '#utils/refreshToken.js'
 import {
   closeOpenPresence,
   resolvePresencePeriod,
@@ -24,12 +25,14 @@ const createPresencePeriod = async (data) => {
 const recordPresenceHeartbeat = async (req, res, next) => {
   try {
     const token = req.cookies?.refreshToken
-    if (!token) return fail(res, StatusCodes.UNAUTHORIZED, 'Không tìm thấy phiên đăng nhập.')
+    if (typeof token !== 'string' || !token) {
+      return fail(res, StatusCodes.UNAUTHORIZED, 'Không tìm thấy phiên đăng nhập.')
+    }
 
     const authSession = await Session.findOne({
       userId: req.user._id,
-      refreshToken: token,
       expiresAt: { $gt: new Date() },
+      ...sessionTokenFilter(token),
     })
     if (!authSession) {
       return fail(res, StatusCodes.UNAUTHORIZED, 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.')

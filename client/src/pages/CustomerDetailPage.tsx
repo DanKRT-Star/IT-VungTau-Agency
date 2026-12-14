@@ -3,12 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom'
 import type { z } from 'zod'
 import { Reveal } from '../components/Animation/Reveal'
 import { CustomerInfoCard } from '../components/Customer/CustomerInfoCard'
-import { CustomerProjectsSection } from '../components/Customer/CustomerProjectSection'
+import { CustomerProjectsSection } from '../components/Customer/CustomerProjectsSection'
 import { CustomerStatsCards } from '../components/Customer/CustomerStatsCards'
 import { CancelItemModal } from '../components/Project/CancelItemModal'
 import { RenewItemModal } from '../components/Project/RenewItemModal'
 import { customerDetailSchema } from '../schemas/forms'
-import { useAuthStore } from '../stores/useAuthStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { useCustomerStore } from '../stores/useCustomerStore'
 import { useProjectStore } from '../stores/useProjectStore'
 import type { Project, ProjectServiceItem } from '../types/project'
@@ -30,9 +30,7 @@ export function CustomerDetailPage() {
   const { id: customerId } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
-  const role = useAuthStore((s) => s.user?.role)
-  const canEdit = role === 'admin' || role === 'pm'
-  const canDelete = role === 'admin'
+  const { canEdit, canDelete } = usePermissions()
 
   const {
     customers,

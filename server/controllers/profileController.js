@@ -5,6 +5,7 @@ import Session from '#models/Session.js'
 import { fail } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { closeOpenPresence } from '#utils/staffPresence.js'
+import { hashRefreshToken } from '#utils/refreshToken.js'
 
 const MIN_PASSWORD_LENGTH = 8
 const MAX_PASSWORD_BYTES = 72 // bcrypt chỉ xử lý tối đa 72 byte
@@ -73,9 +74,15 @@ export const changePassword = async (req, res, next) => {
     // Đăng xuất các thiết bị khác, chỉ giữ phiên đang dùng.
     // Đóng presence của từng phiên bị xóa để thống kê thời gian online không bị sai.
     const currentRefreshToken = req.cookies?.refreshToken
+    const currentTokenHash =
+      typeof currentRefreshToken === 'string' && currentRefreshToken
+        ? hashRefreshToken(currentRefreshToken)
+        : null
     const otherSessions = await Session.find({
       userId: user._id,
-      ...(currentRefreshToken ? { refreshToken: { $ne: currentRefreshToken } } : {}),
+      ...(currentTokenHash
+        ? { refreshToken: { $ne: currentTokenHash }, previousRefreshToken: { $ne: currentTokenHash } }
+        : {}),
     })
       .select('_id')
       .lean()

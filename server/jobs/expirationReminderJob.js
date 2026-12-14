@@ -3,6 +3,7 @@ import Project from '#models/Project.js'
 import { sendExpirationEmail, sendProjectPausedEmail } from '#services/emailService.js'
 import { createChurnEvent, ensureFinancialEvents } from '#utils/financials.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
+import { APP_TIMEZONE } from '#utils/time.js'
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24
 
@@ -94,7 +95,7 @@ const processExpirationReminders = async () => {
             summary: `Gói ${item.packageName} đã hết hạn và được hủy`,
             changes: [
               {
-                detail: `Đến hạn ngày ${endDate.toLocaleDateString('vi-VN')}, gói chuyển sang trạng thái đã hủy theo yêu cầu`,
+                detail: `Đến hạn ngày ${endDate.toLocaleDateString('vi-VN', { timeZone: APP_TIMEZONE })}, gói chuyển sang trạng thái đã hủy theo yêu cầu`,
                 reason: item.cancelReason || '',
               },
             ],
@@ -192,22 +193,20 @@ const processExpirationReminders = async () => {
   return stats
 }
 
-const runScan = async (label) => {
-  try {
-    const stats = await processExpirationReminders()
-    console.log(`[${label}] Quét nhắc hạn xong:`, stats)
-  } catch (error) {
-    console.error(`[${label}] Lỗi quét nhắc hạn:`, error.message)
-  }
-}
-
 const startExpirationReminderJob = () => {
-  // 8:00 sáng giờ Việt Nam (server Render chạy giờ UTC nên phải khai báo múi giờ rõ ràng)
-  cron.schedule('0 8 * * *', () => void runScan('Cron'), { timezone: 'Asia/Ho_Chi_Minh' })
-
-  // Tùy chọn cho hosting tự ngủ (vd. Render gói free): quét bù mỗi lần server khởi động.
-  // An toàn khi chạy lặp vì mỗi mốc nhắc của mỗi gói chỉ gửi một lần.
-  if (process.env.RUN_REMINDER_ON_START === 'true') void runScan('Khởi động')
+  // 8h sáng giờ Việt Nam, bất kể server đặt múi giờ nào
+  cron.schedule(
+    '0 8 * * *',
+    async () => {
+      try {
+        const stats = await processExpirationReminders()
+        console.log('[Cron] Quét nhắc hạn xong:', stats)
+      } catch (error) {
+        console.error('[Cron] Lỗi quét nhắc hạn:', error.message)
+      }
+    },
+    { timezone: APP_TIMEZONE }
+  )
 }
 
 export {

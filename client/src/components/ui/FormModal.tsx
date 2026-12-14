@@ -13,6 +13,8 @@ interface Props {
   closeOnBackdrop?: boolean
   /** Hiển thị nút đóng chung trên header, mặc định true */
   showCloseButton?: boolean
+  /** Đang gửi dữ liệu: chặn Esc, bấm nền và nút Đóng để không mất kết quả giữa chừng */
+  busy?: boolean
 }
 
 export function FormModal({
@@ -23,22 +25,23 @@ export function FormModal({
   maxWidth = 'max-w-md',
   closeOnBackdrop = false,
   showCloseButton = true,
+  busy = false,
 }: Props) {
   const titleId = useId()
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !busy) onClose()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [onClose, busy])
 
 return createPortal(
     <div
       className="modal-backdrop modal-backdrop-animate fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink-950/70 p-4 backdrop-blur-sm"
       onMouseDown={(e) => {
-        if (closeOnBackdrop && e.target === e.currentTarget) onClose()
+        if (closeOnBackdrop && !busy && e.target === e.currentTarget) onClose()
       }}
     >
       <div
@@ -59,6 +62,7 @@ return createPortal(
             <button
               type="button"
               onClick={onClose}
+              disabled={busy}
               aria-label="Đóng modal"
               className="btn btn-ghost"
             >
