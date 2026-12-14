@@ -18,7 +18,7 @@ import {
   buildDevKpi,
   buildPmKpi,
   summarizeIntervals,
-} from '#utils/staffKPI.js'
+} from '#utils/staffKpi.js'
 
 const STAFF_ROLES = ['pm', 'dev']
 
