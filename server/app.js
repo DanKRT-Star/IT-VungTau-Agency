@@ -41,7 +41,6 @@ app.use(
 
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
-app.use('/api', (req, res) => fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy đường dẫn'))
 app.disable('x-powered-by')
 
 app.get('/api/health', (req, res) => {
@@ -65,6 +64,9 @@ app.use('/api/v1/invoices', protectedRoute, invoiceRoutes)
 app.use('/api/v1/audit-logs', protectedRoute, auditRoutes)
 app.use('/api/v1/workspace', protectedRoute, workspaceRoutes)
 
+
+app.use('/api', (req, res) => fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy đường dẫn'))
 app.use(errorHandler)
+
 
 export default app
