@@ -1,5 +1,6 @@
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
+import Project from '#models/Project.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 
 const CUSTOMER_AUDIT_FIELDS = [
@@ -110,13 +111,25 @@ const updateCustomer = async (req, res, next) => {
 
 const deleteCustomer = async (req, res, next) => {
   try {
-    const customer = await Customer.findByIdAndDelete(req.params.id)
+    const customer = await Customer.findById(req.params.id)
     if (!customer) {
       return res.status(StatusCodes.NOT_FOUND).json({
         success: false,
         message: 'Không tìm thấy khách hàng',
       })
     }
+
+    // Chỉ cho xóa khi khách hàng không còn dự án nào (kể cả dự án đã lưu trữ)
+    const projectCount = await Project.countDocuments({ customerId: customer._id })
+    if (projectCount > 0) {
+      return res.status(StatusCodes.CONFLICT).json({
+        success: false,
+        message: `Không thể xóa: khách hàng đang có ${projectCount} dự án. Hãy xóa hoặc chuyển các dự án này trước.`,
+      })
+    }
+
+    await customer.deleteOne()
+
     await recordAuditLog({
       req,
       action: 'CUSTOMER_DELETE',
