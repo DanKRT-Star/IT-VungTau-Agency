@@ -1,6 +1,10 @@
 import cron from 'node-cron'
 import Project from '#models/Project.js'
-import { sendExpirationEmail, sendProjectPausedEmail } from '#services/emailService.js'
+import {
+  sendCompanyExpiringSummaryEmail,
+  sendExpirationEmail,
+  sendProjectPausedEmail,
+} from '#services/emailService.js'
 import { createChurnEvent, ensureFinancialEvents } from '#utils/financials.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
 import { APP_TIMEZONE, VN_OFFSET_MS } from '#utils/time.js'
@@ -42,6 +46,9 @@ const hasSentMilestone = (item, milestone) =>
   // dữ liệu cũ: đã nhắc 30 ngày trước khi có mảng reminders
   (milestone === 30 && !!item.reminder30SentAt)
 
+const hasAnyReminderSent = (item) =>
+  (item.reminders || []).length > 0 || !!item.reminder30SentAt
+
 const processExpirationReminders = async () => {
   const now = new Date()
   const stats = {
@@ -61,6 +68,10 @@ const processExpirationReminders = async () => {
     pausedMailSkipped: 0, // mail báo tạm dừng bị bỏ qua vì lý do trên
     resumed: 0, // dự án được bật lại ACTIVE
     autoCancelled: 0, // dự án tự chuyển CANCELLED
+    companySummaryItems: 0, // số gói trong bảng tổng hợp gửi công ty
+    companySummarySent: 0, // 1 nếu gửi mail tổng hợp công ty thành công
+    companySummaryFailed: 0, // 1 nếu gửi mail tổng hợp công ty lỗi
+    companySummarySkipped: 0, // 1 nếu bỏ qua vì chưa có COMPANY_ALERT_EMAIL hoặc mail đang down
   }
 
   // Ngắt mạch: gửi lỗi liên tục (SMTP bị chặn, sai mật khẩu...) thì ngừng gửi mail trong lượt quét này,
@@ -74,6 +85,8 @@ const processExpirationReminders = async () => {
       console.error(`[Nhắc hạn] Gửi mail lỗi ${MAIL_FAILURE_LIMIT} lần liên tiếp, bỏ qua mail còn lại trong lượt quét này`)
     }
   }
+
+  const expiringForCompany = []
 
   const projects = await Project.find({
     archivedAt: null,
@@ -95,24 +108,33 @@ const processExpirationReminders = async () => {
     let changed = ensureFinancialEvents(project)
 
     for (const item of project.serviceItems) {
-      if (!['ACTIVE', 'EXPIRING_SOON'].includes(item.status)) continue
+      if (!['ACTIVE', 'EXPIRING_SOON', 'EXPIRED'].includes(item.status)) continue
 
       const endDate = item.endDate
         ? new Date(item.endDate)
         : calculateEndDate(item.startDate, item.duration, item.durationUnit)
       const daysRemaining = Math.ceil((endDate.getTime() - now.getTime()) / MS_PER_DAY)
-
-      // Đã quá hạn
-      // Dự án đã hủy: coi mọi gói như đã báo hủy
       const cancelling = item.cancelAtEnd || project.status === 'CANCELLED'
 
+      // Gói đã EXPIRED từ trước: vẫn gom vào bảng tổng hợp công ty nếu chưa hủy
+      if (item.status === 'EXPIRED') {
+        if (!cancelling) {
+          expiringForCompany.push({
+            project,
+            item,
+            daysRemaining,
+            dueMilestone: null,
+            alreadyNotified: hasAnyReminderSent(item),
+          })
+        }
+        continue
+      }
+
+      // Đã quá hạn lần đầu
       if (daysRemaining <= 0) {
         if (cancelling) {
-          // Đã báo hủy từ trước: đến hạn thì hủy hẳn thay vì chuyển hết hạn
           item.status = 'CANCELLED'
-          project.financialEvents.push(
-            createChurnEvent(item, project.customerId, endDate)
-          )
+          project.financialEvents.push(createChurnEvent(item, project.customerId, endDate))
           stats.cancelled++
           project.history.push({
             summary: `Gói ${item.packageName} đã hết hạn và được hủy`,
@@ -125,10 +147,15 @@ const processExpirationReminders = async () => {
           })
         } else {
           item.status = 'EXPIRED'
-          project.financialEvents.push(
-            createChurnEvent(item, project.customerId, endDate)
-          )
+          project.financialEvents.push(createChurnEvent(item, project.customerId, endDate))
           stats.expired++
+          expiringForCompany.push({
+            project,
+            item,
+            daysRemaining,
+            dueMilestone: null,
+            alreadyNotified: hasAnyReminderSent(item),
+          })
         }
         changed = true
         continue
@@ -141,55 +168,64 @@ const processExpirationReminders = async () => {
       }
 
       const dueMilestone = getDueMilestone(daysRemaining)
-      if (dueMilestone === null) {
+      const shouldIncludeInSummary = item.status === 'EXPIRING_SOON' || dueMilestone !== null
+
+      if (!shouldIncludeInSummary) {
         stats.notYet++
         continue
       }
 
-      // Vào cửa sổ nhắc thì đánh dấu sắp hết hạn
       if (item.status === 'ACTIVE') {
         item.status = 'EXPIRING_SOON'
         changed = true
       }
 
-      if (hasSentMilestone(item, dueMilestone)) {
-        stats.alreadySent++
-        continue
+      let alreadyNotified =
+        dueMilestone !== null ? hasSentMilestone(item, dueMilestone) : hasAnyReminderSent(item)
+      let sentInThisRun = false
+
+      if (dueMilestone !== null) {
+        if (alreadyNotified) {
+          stats.alreadySent++
+        } else if (!customerEmail) {
+          stats.noEmail++
+        } else if (mailIsDown()) {
+          stats.skippedMailDown++
+        } else {
+          try {
+            await sendExpirationEmail({
+              customer: project.customerId,
+              project,
+              item,
+              daysRemaining,
+            })
+            recordMailResult(true)
+            item.reminders.push({ milestone: dueMilestone, sentAt: now, sentTo: customerEmail })
+            if (dueMilestone === 30) item.reminder30SentAt = now
+            stats.sent++
+            changed = true
+            sentInThisRun = true
+            alreadyNotified = true
+          } catch (error) {
+            recordMailResult(false)
+            stats.failed++
+            console.error(
+              `[Nhắc hạn] Lỗi gửi mail (${project.projectName} - ${item.packageName}, mốc ${dueMilestone} ngày):`,
+              error.message
+            )
+          }
+        }
       }
 
-      if (!customerEmail) {
-        stats.noEmail++
-        continue
-      }
-      if (mailIsDown()) {
-        stats.skippedMailDown++
-        continue
-      }
-
-      // Lỗi ở một gói không làm hỏng cả lượt quét
-      try {
-        await sendExpirationEmail({
-          customer: project.customerId,
-          project,
-          item,
-          daysRemaining,
-        })
-        recordMailResult(true)
-        item.reminders.push({ milestone: dueMilestone, sentAt: now, sentTo: customerEmail })
-        if (dueMilestone === 30) item.reminder30SentAt = now
-        stats.sent++
-        changed = true
-      } catch (error) {
-        recordMailResult(false)
-        stats.failed++
-        console.error(
-          `[Nhắc hạn] Lỗi gửi mail (${project.projectName} - ${item.packageName}, mốc ${dueMilestone} ngày):`,
-          error.message
-        )
-      }
+      expiringForCompany.push({
+        project,
+        item,
+        daysRemaining,
+        dueMilestone,
+        alreadyNotified: alreadyNotified || sentInThisRun,
+      })
     }
 
-    // Tính lại trạng thái dự án từ các gói (tạm dừng / bật lại / hủy)
     const transition = applyAutoStatus(project, now)
     if (transition) changed = true
 
@@ -205,7 +241,6 @@ const processExpirationReminders = async () => {
       } else if (mailIsDown()) {
         stats.pausedMailSkipped++
       } else {
-        // Gửi sau khi save thành công để không báo khách khi dự án chưa thật sự bị tạm dừng
         try {
           await sendProjectPausedEmail({ customer: project.customerId, project, expiredItems })
           recordMailResult(true)
@@ -223,11 +258,31 @@ const processExpirationReminders = async () => {
     }
   }
 
+  stats.companySummaryItems = expiringForCompany.length
+  const companyEmail = process.env.COMPANY_ALERT_EMAIL?.trim()
+  if (expiringForCompany.length > 0 && companyEmail) {
+    if (mailIsDown()) {
+      stats.companySummarySkipped = 1
+    } else {
+      expiringForCompany.sort((a, b) => a.daysRemaining - b.daysRemaining)
+      try {
+        await sendCompanyExpiringSummaryEmail({ to: companyEmail, items: expiringForCompany })
+        recordMailResult(true)
+        stats.companySummarySent = 1
+      } catch (error) {
+        recordMailResult(false)
+        stats.companySummaryFailed = 1
+        console.error('[Tổng hợp công ty] Lỗi gửi mail:', error.message)
+      }
+    }
+  } else if (expiringForCompany.length > 0 && !companyEmail) {
+    stats.companySummarySkipped = 1
+  }
+
   return stats
 }
 
 const startExpirationReminderJob = () => {
-  // 8h sáng giờ Việt Nam, bất kể server đặt múi giờ nào
   cron.schedule(
     '0 8 * * *',
     async () => {

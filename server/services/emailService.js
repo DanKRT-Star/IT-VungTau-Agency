@@ -1,8 +1,6 @@
-import { sendMail } from '#services/mailSender.js'
+import { sendMail } from './mailSender.js'
 import { APP_TIMEZONE } from '#utils/time.js'
 
-// Tên khách hàng / dự án / gói do nhân viên nhập tay: phải escape trước khi đưa vào HTML,
-// nếu không ký tự như < > & có thể phá bố cục mail hoặc chèn liên kết lạ gửi tới khách.
 const escapeHtml = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -20,8 +18,8 @@ const formatDate = (date) =>
     year: 'numeric',
   })
 
-// Mốc càng gần thì giọng văn càng khẩn
 const getUrgency = (daysRemaining) => {
+  if (daysRemaining <= 0) return { label: 'Đã hết hạn', color: '#991b1b' }
   if (daysRemaining <= 3) return { label: 'KHẨN', color: '#dc2626' }
   if (daysRemaining <= 7) return { label: 'Sắp hết hạn', color: '#ea580c' }
   return { label: 'Nhắc hạn', color: '#1e293b' }
@@ -80,4 +78,75 @@ const sendProjectPausedEmail = async ({ customer, project, expiredItems }) => {
   })
 }
 
-export { sendExpirationEmail, sendProjectPausedEmail }
+const sendCompanyExpiringSummaryEmail = async ({ to, items }) => {
+  if (!to || !Array.isArray(items) || items.length === 0) return
+
+  const rowsHtml = items
+    .map(({ project, item, daysRemaining, dueMilestone, alreadyNotified }) => {
+      const urgency = getUrgency(daysRemaining)
+      const renewalGross = item.sellingPrice * (1 + item.vatRate / 100) * item.duration
+      const customerName = escapeHtml(project.customerId?.fullName || '-')
+      const projectName = escapeHtml(project.projectName)
+      const deadlineText =
+        daysRemaining <= 0
+          ? `Quá hạn ${Math.abs(daysRemaining)} ngày`
+          : dueMilestone
+            ? `Còn ${daysRemaining} ngày (mốc ${dueMilestone}d)`
+            : `Còn ${daysRemaining} ngày (EXPIRING_SOON)`
+
+      const statusBadge =
+        item.status === 'EXPIRED'
+          ? `<div style="color: #991b1b; font-weight: bold;">EXPIRED</div>`
+          : ''
+
+      const notifiedHtml = alreadyNotified
+        ? `<span style="color: #16a34a; font-weight: bold;">Đã nhắc</span>`
+        : `<span style="color: #ea580c; font-weight: bold;">Chưa nhắc</span>`
+
+      return `
+        <tr>
+          <td style="padding: 8px; border: 1px solid #e2e8f0;">
+            <div><strong>${projectName}</strong></div>
+            <div style="color: #64748b; font-size: 13px;">KH: ${customerName}</div>
+          </td>
+          <td style="padding: 8px; border: 1px solid #e2e8f0;">
+            <div>${escapeHtml(item.packageName)}</div>
+            ${statusBadge}
+          </td>
+          <td style="padding: 8px; border: 1px solid #e2e8f0;">
+            <div style="color: ${urgency.color}; font-weight: bold;">${deadlineText}</div>
+            <div style="color: #64748b; font-size: 13px;">Hết hạn: ${formatDate(item.endDate)}</div>
+          </td>
+          <td style="padding: 8px; border: 1px solid #e2e8f0;">${notifiedHtml}</td>
+          <td style="padding: 8px; border: 1px solid #e2e8f0;">${formatVND(renewalGross)}</td>
+        </tr>
+      `
+    })
+    .join('')
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b;">
+      <h2>Bảng tổng hợp gói dịch vụ sắp hết hạn &amp; đã hết hạn (${items.length} gói)</h2>
+      <table style="border-collapse: collapse; width: 100%; font-size: 14px;">
+        <thead>
+          <tr style="background: #f8fafc; text-align: left;">
+            <th style="padding: 8px; border: 1px solid #e2e8f0;">Dự án &amp; Khách hàng</th>
+            <th style="padding: 8px; border: 1px solid #e2e8f0;">Gói dịch vụ</th>
+            <th style="padding: 8px; border: 1px solid #e2e8f0;">Hạn &amp; Ngày hết hạn</th>
+            <th style="padding: 8px; border: 1px solid #e2e8f0;">Đã nhắc khách</th>
+            <th style="padding: 8px; border: 1px solid #e2e8f0;">Gia hạn dự kiến</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  `
+
+  await sendMail({
+    to,
+    subject: `[Tổng hợp hết hạn / sắp hết hạn] ${items.length} gói dịch vụ`,
+    html,
+  })
+}
+
+export { sendExpirationEmail, sendProjectPausedEmail, sendCompanyExpiringSummaryEmail }
