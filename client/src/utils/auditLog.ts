@@ -44,12 +44,12 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 export const formatAuditTimestamp = (value: string) => {
   const date = new Date(value)
   return {
-    date: date.toLocaleDateString('en-GB', {
+    date: date.toLocaleDateString('vi-VN', {
       day: '2-digit',
-      month: 'short',
+      month: '2-digit',
       year: 'numeric',
     }),
-    time: date.toLocaleTimeString('en-GB', {
+    time: date.toLocaleTimeString('vi-VN', {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',

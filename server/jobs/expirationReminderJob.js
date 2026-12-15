@@ -3,7 +3,7 @@ import Project from '#models/Project.js'
 import { sendExpirationEmail, sendProjectPausedEmail } from '#services/emailService.js'
 import { createChurnEvent, ensureFinancialEvents } from '#utils/financials.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
-import { APP_TIMEZONE } from '#utils/time.js'
+import { APP_TIMEZONE, VN_OFFSET_MS } from '#utils/time.js'
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24
 
@@ -11,15 +11,19 @@ const MS_PER_DAY = 1000 * 60 * 60 * 24
 const REMINDER_MILESTONES = [30, 15, 7, 3, 1]
 const MILESTONES_ASC = [...REMINDER_MILESTONES].sort((a, b) => a - b)
 
-// Cộng tháng nhưng không tràn sang tháng sau: 31/01 + 1 tháng = 28/02 (hoặc 29/02), không phải 03/03
+// Cộng tháng theo LỊCH VIỆT NAM, không phụ thuộc múi giờ của server (Render chạy UTC), nên
+// không lệch một ngày ở cuối tháng. Không tràn sang tháng sau: 31/01 + 1 tháng = 28/02 (hoặc 29/02).
 const addMonths = (date, months) => {
-  const result = new Date(date)
-  const day = result.getDate()
-  result.setDate(1)
-  result.setMonth(result.getMonth() + months)
-  const lastDayOfMonth = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate()
-  result.setDate(Math.min(day, lastDayOfMonth))
-  return result
+  // Dời +7 giờ để getUTC* đọc ra ngày giờ Việt Nam (xem utils/time.js), tính xong dời ngược lại
+  const shifted = new Date(new Date(date).getTime() + VN_OFFSET_MS)
+  const day = shifted.getUTCDate()
+  shifted.setUTCDate(1)
+  shifted.setUTCMonth(shifted.getUTCMonth() + months)
+  const lastDayOfMonth = new Date(
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 0)
+  ).getUTCDate()
+  shifted.setUTCDate(Math.min(day, lastDayOfMonth))
+  return new Date(shifted.getTime() - VN_OFFSET_MS)
 }
 
 const calculateEndDate = (startDate, duration, durationUnit) => {
@@ -53,15 +57,31 @@ const processExpirationReminders = async () => {
     pausedMailed: 0, // mail báo tạm dừng gửi thành công
     pausedNoEmail: 0, // dự án tạm dừng nhưng khách chưa có email
     pausedMailFailed: 0, // mail báo tạm dừng gửi lỗi
+    skippedMailDown: 0, // mail nhắc hạn bỏ qua vì dịch vụ mail đang lỗi liên tục (thử lại ở lần quét sau)
+    pausedMailSkipped: 0, // mail báo tạm dừng bị bỏ qua vì lý do trên
     resumed: 0, // dự án được bật lại ACTIVE
     autoCancelled: 0, // dự án tự chuyển CANCELLED
+  }
+
+  // Ngắt mạch: gửi lỗi liên tục (SMTP bị chặn, sai mật khẩu...) thì ngừng gửi mail trong lượt quét này,
+  // vẫn tiếp tục xử lý hết hạn / đổi trạng thái. Mốc nhắc chưa gửi sẽ được thử lại ở lần quét sau.
+  const MAIL_FAILURE_LIMIT = 3
+  let consecutiveMailFailures = 0
+  const mailIsDown = () => consecutiveMailFailures >= MAIL_FAILURE_LIMIT
+  const recordMailResult = (ok) => {
+    consecutiveMailFailures = ok ? 0 : consecutiveMailFailures + 1
+    if (consecutiveMailFailures === MAIL_FAILURE_LIMIT) {
+      console.error(`[Nhắc hạn] Gửi mail lỗi ${MAIL_FAILURE_LIMIT} lần liên tiếp, bỏ qua mail còn lại trong lượt quét này`)
+    }
   }
 
   const projects = await Project.find({
     archivedAt: null,
     $or: [
       {
-        status: 'ACTIVE',
+        // COMPLETED: web đã bàn giao nhưng tên miền / hosting vẫn còn hạn nên phải tiếp tục nhắc gia hạn.
+        // CANCELLED: các gói được xử lý như đã báo hủy (không nhắc, đến hạn thì chuyển CANCELLED).
+        status: { $in: ['ACTIVE', 'COMPLETED', 'CANCELLED'] },
         // EXPIRED có mặt để bắt dữ liệu cũ: dự án ACTIVE nhưng đã có gói hết hạn
         'serviceItems.status': { $in: ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED'] },
       },
@@ -83,8 +103,11 @@ const processExpirationReminders = async () => {
       const daysRemaining = Math.ceil((endDate.getTime() - now.getTime()) / MS_PER_DAY)
 
       // Đã quá hạn
+      // Dự án đã hủy: coi mọi gói như đã báo hủy
+      const cancelling = item.cancelAtEnd || project.status === 'CANCELLED'
+
       if (daysRemaining <= 0) {
-        if (item.cancelAtEnd) {
+        if (cancelling) {
           // Đã báo hủy từ trước: đến hạn thì hủy hẳn thay vì chuyển hết hạn
           item.status = 'CANCELLED'
           project.financialEvents.push(
@@ -112,7 +135,7 @@ const processExpirationReminders = async () => {
       }
 
       // Gói đã báo hủy thì chạy đến hạn, không nhắc gia hạn nữa
-      if (item.cancelAtEnd) {
+      if (cancelling) {
         stats.scheduledCancel++
         continue
       }
@@ -138,6 +161,10 @@ const processExpirationReminders = async () => {
         stats.noEmail++
         continue
       }
+      if (mailIsDown()) {
+        stats.skippedMailDown++
+        continue
+      }
 
       // Lỗi ở một gói không làm hỏng cả lượt quét
       try {
@@ -147,11 +174,13 @@ const processExpirationReminders = async () => {
           item,
           daysRemaining,
         })
+        recordMailResult(true)
         item.reminders.push({ milestone: dueMilestone, sentAt: now, sentTo: customerEmail })
         if (dueMilestone === 30) item.reminder30SentAt = now
         stats.sent++
         changed = true
       } catch (error) {
+        recordMailResult(false)
         stats.failed++
         console.error(
           `[Nhắc hạn] Lỗi gửi mail (${project.projectName} - ${item.packageName}, mốc ${dueMilestone} ngày):`,
@@ -173,12 +202,16 @@ const processExpirationReminders = async () => {
       const expiredItems = project.serviceItems.filter((i) => i.status === 'EXPIRED')
       if (!customerEmail) {
         stats.pausedNoEmail++
+      } else if (mailIsDown()) {
+        stats.pausedMailSkipped++
       } else {
         // Gửi sau khi save thành công để không báo khách khi dự án chưa thật sự bị tạm dừng
         try {
           await sendProjectPausedEmail({ customer: project.customerId, project, expiredItems })
+          recordMailResult(true)
           stats.pausedMailed++
         } catch (error) {
+          recordMailResult(false)
           stats.pausedMailFailed++
           console.error(`[Tạm dừng] Lỗi gửi mail (${project.projectName}):`, error.message)
         }

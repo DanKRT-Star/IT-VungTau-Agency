@@ -13,6 +13,7 @@ import { getProjectScope, roleFromScope, serializeProject } from '#utils/project
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { buildDefaultBoard } from '#utils/board.js'
 import {
+  buildAddedItemsInvoiceData,
   buildBatchRenewalInvoiceData,
   buildRenewalInvoiceData,
   buildSaleInvoiceData,
@@ -435,6 +436,20 @@ const updateProject = async (req, res, next) => {
 
         return { ...item, ...kept, startDate: start, endDate: end }
       })
+
+      // Gói đã phát sinh doanh thu và hóa đơn thì không được xóa khỏi dự án (số liệu thống kê sẽ lệch).
+      // Muốn dừng một gói thì dùng chức năng hủy gói.
+      const keptItemIds = new Set(
+        payload.serviceItems.filter((item) => item._id).map((item) => String(item._id))
+      )
+      const removedItem = current.serviceItems.find((item) => !keptItemIds.has(String(item._id)))
+      if (removedItem) {
+        return fail(
+          res,
+          StatusCodes.CONFLICT,
+          `Không thể xóa gói "${removedItem.packageName}" vì đã phát sinh doanh thu và hóa đơn. Hãy dùng chức năng hủy gói.`
+        )
+      }
     }
 
     const financialFieldsChanged =
@@ -502,7 +517,30 @@ const updateProject = async (req, res, next) => {
         changes: changes.map((change) => ({ ...change, reason })),
       })
     }
-    await current.save()
+
+    // Gói thêm mới cũng phải có hóa đơn (giống lúc tạo dự án và gia hạn), nếu không doanh thu không khớp hóa đơn
+    const addedItems = current.serviceItems.filter((item) => !existingItemIds.has(String(item._id)))
+    let addedInvoice = null
+    if (addedItems.length > 0) {
+      const invoiceCustomer = await Customer.findById(current.customerId)
+      if (!invoiceCustomer) {
+        return fail(res, StatusCodes.BAD_REQUEST, 'Không tìm thấy khách hàng của dự án')
+      }
+      const issuedAt = new Date()
+      addedInvoice = new Invoice(
+        buildAddedItemsInvoiceData(current, invoiceCustomer, addedItems, issuedAt)
+      )
+      addedInvoice.invoiceNumber = makeInvoiceNumber(addedInvoice._id, issuedAt)
+    }
+
+    if (addedInvoice) {
+      await mongoose.connection.transaction(async (session) => {
+        await current.save({ session })
+        await addedInvoice.save({ session })
+      })
+    } else {
+      await current.save()
+    }
 
     if (leadChange) {
       if (leadChange.nextLeadId) {
@@ -1141,6 +1179,45 @@ const REASON_REQUIRED_STATUSES = ['PAUSED', 'CANCELLED']
 // PATCH /projects/:id/status   body: { status, reason? }
 // Quyền: ADMIN hoặc LEAD. Hiện chỉ ghi nhận trạng thái và lịch sử, chưa kéo theo hành vi nào khác
 // (chưa khóa bảng, chưa ảnh hưởng gói dịch vụ / nhắc hạn).
+// Hủy dự án: các gói đang chạy được báo hủy (chạy đến hết hạn rồi chuyển CANCELLED, không nhắc gia hạn).
+// Mở lại dự án thì chỉ bỏ báo hủy của đúng những gói do việc hủy dự án tạo ra.
+const PROJECT_CANCEL_ITEM_REASON = 'Dự án bị hủy'
+const LIVE_ITEM_STATUSES = ['ACTIVE', 'EXPIRING_SOON']
+
+const markItemsCancelledWithProject = (projectId, now) =>
+  Project.updateOne(
+    { _id: projectId },
+    {
+      $set: {
+        'serviceItems.$[item].cancelAtEnd': true,
+        'serviceItems.$[item].cancelRequestedAt': now,
+        'serviceItems.$[item].cancelReason': PROJECT_CANCEL_ITEM_REASON,
+      },
+    },
+    { arrayFilters: [{ 'item.status': { $in: LIVE_ITEM_STATUSES }, 'item.cancelAtEnd': { $ne: true } }] }
+  )
+
+const restoreItemsCancelledWithProject = (projectId) =>
+  Project.updateOne(
+    { _id: projectId },
+    {
+      $set: {
+        'serviceItems.$[item].cancelAtEnd': false,
+        'serviceItems.$[item].cancelRequestedAt': null,
+        'serviceItems.$[item].cancelReason': '',
+      },
+    },
+    {
+      arrayFilters: [
+        {
+          'item.status': { $in: LIVE_ITEM_STATUSES },
+          'item.cancelAtEnd': true,
+          'item.cancelReason': PROJECT_CANCEL_ITEM_REASON,
+        },
+      ],
+    }
+  )
+
 const updateProjectStatus = async (req, res, next) => {
   try {
     const nextStatus = req.body?.status
@@ -1217,6 +1294,12 @@ const updateProjectStatus = async (req, res, next) => {
         StatusCodes.CONFLICT,
         'Trạng thái dự án vừa được người khác thay đổi, vui lòng tải lại'
       )
+    }
+
+    if (nextStatus === 'CANCELLED') {
+      await markItemsCancelledWithProject(current._id, now)
+    } else if (current.status === 'CANCELLED') {
+      await restoreItemsCancelledWithProject(current._id)
     }
 
     await recordAuditLog({

@@ -40,3 +40,19 @@ export const signInLimiter = [
     keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${accountKey(req)}`,
   }),
 ]
+
+// Chống dò / spam endpoint làm mới phiên. Chỉ đếm lần thất bại (thiếu cookie, token sai, hết hạn).
+export const refreshLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: 100,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  handler: (req, res) =>
+    fail(
+      res,
+      StatusCodes.TOO_MANY_REQUESTS,
+      'Quá nhiều yêu cầu làm mới phiên đăng nhập. Vui lòng thử lại sau.'
+    ),
+})

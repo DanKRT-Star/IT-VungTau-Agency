@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 import { StatusCodes } from 'http-status-codes'
 import User from '#models/User.js'
 import Session from '#models/Session.js'
+import Project from '#models/Project.js'
 import StaffPresence from '#models/StaffPresence.js'
 import { fail } from '#utils/response.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
@@ -18,6 +19,7 @@ import {
 const ACCESS_TOKEN_TTL = '15m'
 const ALLOWED_STAFF_ROLES = ['pm', 'dev']
 const MIN_PASSWORD_LENGTH = 8
+const MAX_PASSWORD_BYTES = 72 // bcrypt chỉ xử lý tối đa 72 byte
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // Hash giả để vẫn chạy bcrypt khi không tìm thấy tài khoản, tránh lộ username có tồn tại qua thời gian phản hồi
@@ -33,10 +35,14 @@ const getRefreshCookieOptions = () => {
   }
 }
 
-const signAccessToken = (user) =>
-  jwt.sign({ userId: user._id, role: user.role }, process.env.ACCESS_TOKEN_SECRET, {
-    expiresIn: ACCESS_TOKEN_TTL,
-  })
+// sid = _id của Session đang đăng nhập. Gắn vào access token để các API cần biết phiên hiện tại
+// (vd presence) không phải phụ thuộc cookie refresh token.
+const signAccessToken = (user, sessionId) =>
+  jwt.sign(
+    { userId: user._id, role: user.role, sid: String(sessionId) },
+    process.env.ACCESS_TOKEN_SECRET,
+    { expiresIn: ACCESS_TOKEN_TTL }
+  )
 
 const toPublicUser = (user) => ({
   _id: user._id,
@@ -52,6 +58,10 @@ const toStaffUser = (user) => ({
   phone: user.phone || '',
   createdAt: user.createdAt,
 })
+
+// Số dự án (chưa lưu trữ) mà PM này đang là người phụ trách
+const countManagedProjects = (userId) =>
+  Project.countDocuments({ leadId: userId, archivedAt: null })
 
 const getStaffAccounts = async (req, res, next) => {
   try {
@@ -91,6 +101,13 @@ const createStaffAccount = async (req, res, next) => {
       )
     }
 
+    if (Buffer.byteLength(String(password), 'utf8') > MAX_PASSWORD_BYTES) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Mật khẩu quá dài.')
+    }
+    if (!EMAIL_PATTERN.test(String(email).trim())) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Email không hợp lệ.')
+    }
+
     const normalizedUsername = String(username).trim().toLowerCase()
     const normalizedEmail = String(email).trim().toLowerCase()
     const normalizedPhone = phone ? String(phone).trim() || undefined : undefined
@@ -111,7 +128,7 @@ const createStaffAccount = async (req, res, next) => {
       )
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10)
+    const hashedPassword = await bcrypt.hash(String(password), 10)
 
     const userData = {
       username: normalizedUsername,
@@ -221,6 +238,19 @@ const updateStaffAccount = async (req, res, next) => {
     })
     if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
 
+    // PM đang phụ trách dự án thì không được đổi vai trò (dự án sẽ không còn ai quản lý).
+    // Admin cần chuyển người phụ trách sang PM khác trước.
+    if (set.role && set.role !== user.role && user.role === 'pm') {
+      const managedCount = await countManagedProjects(user._id)
+      if (managedCount > 0) {
+        return fail(
+          res,
+          StatusCodes.CONFLICT,
+          `Không thể đổi vai trò: PM này đang phụ trách ${managedCount} dự án. Hãy chuyển người phụ trách sang PM khác trước.`
+        )
+      }
+    }
+
     const duplicateConditions = []
     if (set.email) duplicateConditions.push({ email: set.email, _id: { $ne: user._id } })
     if (set.phone) duplicateConditions.push({ phone: set.phone, _id: { $ne: user._id } })
@@ -249,6 +279,12 @@ const updateStaffAccount = async (req, res, next) => {
     }
     if (!updated) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
 
+    // Vẫn cho vô hiệu hóa ngay (cắt quyền truy cập), nhưng báo để admin chuyển dự án cho PM khác
+    let managedProjectCount = 0
+    if (!updated.isActive && user.isActive && updated.role === 'pm') {
+      managedProjectCount = await countManagedProjects(updated._id)
+    }
+
     if (!updated.isActive) {
       const sessions = await Session.find({ userId: user._id }).select('_id').lean()
       const endedAt = new Date()
@@ -273,7 +309,11 @@ const updateStaffAccount = async (req, res, next) => {
 
     return res.status(StatusCodes.OK).json({
       success: true,
-      message: 'Cập nhật tài khoản thành công.',
+      message:
+        managedProjectCount > 0
+          ? `Cập nhật tài khoản thành công. Lưu ý: PM này còn phụ trách ${managedProjectCount} dự án, hãy chuyển người phụ trách sang PM khác.`
+          : 'Cập nhật tài khoản thành công.',
+      managedProjectCount,
       user: toStaffUser(updated),
     })
   } catch (error) {
@@ -289,7 +329,9 @@ const deactivateStaffAccount = async (req, res, next) => {
     })
     if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
 
+    let managedProjectCount = 0
     if (user.isActive) {
+      if (user.role === 'pm') managedProjectCount = await countManagedProjects(user._id)
       user.isActive = false
       await user.save()
       await recordAuditLog({
@@ -309,7 +351,11 @@ const deactivateStaffAccount = async (req, res, next) => {
 
     return res.status(StatusCodes.OK).json({
       success: true,
-      message: 'Đã vô hiệu hóa tài khoản.',
+      message:
+        managedProjectCount > 0
+          ? `Đã vô hiệu hóa tài khoản. Lưu ý: PM này còn phụ trách ${managedProjectCount} dự án, hãy chuyển người phụ trách sang PM khác.`
+          : 'Đã vô hiệu hóa tài khoản.',
+      managedProjectCount,
       user: toStaffUser(user),
     })
   } catch (error) {
@@ -372,7 +418,6 @@ const signIn = async (req, res, next) => {
       return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
     }
 
-    const accessToken = signAccessToken(user)
     const newRefreshToken = generateRefreshToken()
 
     const authSession = await Session.create({
@@ -380,6 +425,7 @@ const signIn = async (req, res, next) => {
       refreshToken: hashRefreshToken(newRefreshToken), // DB chỉ lưu hash
       expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL),
     })
+    const accessToken = signAccessToken(user, authSession._id)
     if (ALLOWED_STAFF_ROLES.includes(user.role)) {
       const now = new Date()
       await StaffPresence.create({
@@ -476,7 +522,7 @@ const refreshToken = async (req, res, next) => {
 
     return res.status(StatusCodes.OK).json({
       success: true,
-      accessToken: signAccessToken(user),
+      accessToken: signAccessToken(user, session._id),
     })
   } catch (error) {
     next(error)

@@ -22,18 +22,21 @@ const createPresencePeriod = async (data) => {
   }
 }
 
+// Ưu tiên sid trong access token (không phụ thuộc cookie, nên không bị lỗi khi cookie cross-site bị chặn).
+// Token cũ chưa có sid thì quay lại cách cũ: dựa vào cookie refresh token.
+const findCurrentAuthSession = async (req) => {
+  const base = { userId: req.user._id, expiresAt: { $gt: new Date() } }
+  if (req.auth?.sid && mongoose.isValidObjectId(req.auth.sid)) {
+    return Session.findOne({ ...base, _id: req.auth.sid })
+  }
+  const token = req.cookies?.refreshToken
+  if (typeof token !== 'string' || !token) return null
+  return Session.findOne({ ...base, ...sessionTokenFilter(token) })
+}
+
 const recordPresenceHeartbeat = async (req, res, next) => {
   try {
-    const token = req.cookies?.refreshToken
-    if (typeof token !== 'string' || !token) {
-      return fail(res, StatusCodes.UNAUTHORIZED, 'Không tìm thấy phiên đăng nhập.')
-    }
-
-    const authSession = await Session.findOne({
-      userId: req.user._id,
-      expiresAt: { $gt: new Date() },
-      ...sessionTokenFilter(token),
-    })
+    const authSession = await findCurrentAuthSession(req)
     if (!authSession) {
       return fail(res, StatusCodes.UNAUTHORIZED, 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.')
     }

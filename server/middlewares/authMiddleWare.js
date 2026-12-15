@@ -26,6 +26,8 @@ export const protectedRoute = async (req, res, next) => {
     }
 
     req.user = user
+    // sid có trong token mới; token cũ (trước khi thêm sid) sẽ là null
+    req.auth = { sid: decoded.sid ? String(decoded.sid) : null }
     next()
   } catch (error) {
     next(error)

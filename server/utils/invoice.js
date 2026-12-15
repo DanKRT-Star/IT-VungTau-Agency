@@ -52,6 +52,29 @@ const buildInvoiceData = ({
   }
 }
 
+const serviceItemLine = (item) => ({
+  description: item.packageName,
+  quantity: Number(item.duration),
+  unit: item.durationUnit === 'YEAR' ? 'năm' : 'tháng',
+  unitPrice: Number(item.sellingPrice),
+  revenue: Number(item.sellingPrice) * Number(item.duration),
+  cost: Number(item.costPrice) * Number(item.duration),
+  vatRate: Number(item.vatRate || 0),
+  periodStart: item.startDate,
+  periodEnd: item.endDate,
+})
+
+// Hóa đơn cho các gói được thêm vào dự án sau khi đã tạo (không gồm phí làm web, không giảm giá)
+export const buildAddedItemsInvoiceData = (project, customer, items, issuedAt = new Date()) =>
+  buildInvoiceData({
+    project,
+    customer,
+    sourceType: 'SALE',
+    issuedAt,
+    lines: items.map(serviceItemLine),
+    discount: 0,
+  })
+
 export const buildSaleInvoiceData = (project, customer, issuedAt = new Date()) => {
   const lines = []
   if (Number(project.websiteDevFee || 0) > 0) {
@@ -67,17 +90,7 @@ export const buildSaleInvoiceData = (project, customer, issuedAt = new Date()) =
   }
 
   for (const item of project.serviceItems || []) {
-    lines.push({
-      description: item.packageName,
-      quantity: Number(item.duration),
-      unit: item.durationUnit === 'YEAR' ? 'năm' : 'tháng',
-      unitPrice: Number(item.sellingPrice),
-      revenue: Number(item.sellingPrice) * Number(item.duration),
-      cost: Number(item.costPrice) * Number(item.duration),
-      vatRate: Number(item.vatRate || 0),
-      periodStart: item.startDate,
-      periodEnd: item.endDate,
-    })
+    lines.push(serviceItemLine(item))
   }
 
   return buildInvoiceData({

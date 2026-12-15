@@ -1,6 +1,7 @@
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
 import Project from '#models/Project.js'
+import { fail } from '#utils/response.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 
 const CUSTOMER_AUDIT_FIELDS = [
@@ -20,9 +21,26 @@ const pickCustomerPayload = (body) =>
     Object.entries(body).filter(([key]) => CUSTOMER_AUDIT_FIELDS.includes(key))
   )
 
+// CCCD (cá nhân) và mã số thuế (doanh nghiệp) xác định một khách hàng nên không được trùng
+const findDuplicateCustomerMessage = async (customer) => {
+  const rule =
+    customer.customerType === 'business'
+      ? { field: 'taxCode', label: 'Mã số thuế' }
+      : { field: 'cccd', label: 'Số CCCD' }
+  const value = customer[rule.field]
+  if (typeof value !== 'string' || !value.trim()) return null
+  const existing = await Customer.findOne({ [rule.field]: value.trim(), _id: { $ne: customer._id } })
+    .select('fullName')
+    .lean()
+  return existing ? `${rule.label} đã được dùng cho khách hàng "${existing.fullName}".` : null
+}
+
 const createCustomer = async (req, res, next) => {
   try {
-    const customer = await Customer.create(pickCustomerPayload(req.body))
+    const customer = new Customer(pickCustomerPayload(req.body))
+    const duplicateMessage = await findDuplicateCustomerMessage(customer)
+    if (duplicateMessage) return fail(res, StatusCodes.CONFLICT, duplicateMessage)
+    await customer.save()
     await recordAuditLog({
       req,
       action: 'CUSTOMER_CREATE',
@@ -85,6 +103,8 @@ const updateCustomer = async (req, res, next) => {
     const payload = pickCustomerPayload(req.body)
 
     customer.set(payload)
+    const duplicateMessage = await findDuplicateCustomerMessage(customer)
+    if (duplicateMessage) return fail(res, StatusCodes.CONFLICT, duplicateMessage)
     await customer.save() // chạy đầy đủ validator có điều kiện + pre('validate')
 
     // Đổi loại khách hàng thì so sánh toàn bộ field, vì field của loại cũ bị xóa

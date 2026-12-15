@@ -9,7 +9,8 @@ import { authorizeRole } from '#middlewares/authMiddleWare.js'
 
 const router = Router()
 
-router.get('/', getSupporters)
+// Thông tin liên hệ người hỗ trợ của nhà cung cấp: dev không được xem
+router.get('/', authorizeRole('admin', 'pm'), getSupporters)
 router.post('/', authorizeRole('admin', 'pm'), createSupporter)
 router.put('/:id', authorizeRole('admin', 'pm'), updateSupporter)
 router.delete('/:id', authorizeRole('admin'), deleteSupporter)

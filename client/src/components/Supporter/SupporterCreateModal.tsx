@@ -24,7 +24,10 @@ export function SupporterCreateModal({ onClose }: Props) {
   })
 
   const submitSupporter = async (form: SupporterFormValues) => {
-    await createSupporter(form)
+    await createSupporter({
+      ...form,
+      email: form.email?.trim() ?? '',
+    })
     if (!useVendorStore.getState().error) onClose()
   }
 
@@ -62,7 +65,6 @@ export function SupporterCreateModal({ onClose }: Props) {
           <div>
             <label className="label">Email</label>
             <input
-              required
               type="email"
               aria-label="Email"
               placeholder="Email"

@@ -390,8 +390,12 @@ const updateCard = handle(async (req, res) => {
         )
       }
     }
-    card.assignees = uniqueIds
-    changes.push(`Cập nhật thành viên (${uniqueIds.length} người)`)
+    const sameMembers =
+      uniqueIds.length === currentIds.size && uniqueIds.every((id) => currentIds.has(id))
+    if (!sameMembers) {
+      card.assignees = uniqueIds
+      changes.push(`Cập nhật thành viên (${uniqueIds.length} người)`)
+    }
   }
 
   if (changes.length > 0) {

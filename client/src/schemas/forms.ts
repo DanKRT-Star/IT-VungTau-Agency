@@ -68,7 +68,7 @@ export const vendorEditSchema = z.object({
 export const supporterSchema = z.object({
   fullName: z.string().trim().min(1, 'Vui lòng nhập họ tên'),
   phone: z.string().trim().min(1, 'Vui lòng nhập số điện thoại'),
-  email: z.string().trim().email('Email không hợp lệ'),
+  email: z.string().trim().email('Email không hợp lệ').optional().or(z.literal('')),
   note: z.string(),
 })
 

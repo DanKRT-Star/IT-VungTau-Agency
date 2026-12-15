@@ -19,7 +19,13 @@ import { fail } from '#utils/response.js'
 
 const app = express()
 
-if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1)
+// Số lớp proxy phía trước server: Render = 1; nếu đi qua Vercel rewrite thì thường là 2.
+// Chỉnh bằng biến môi trường TRUST_PROXY_HOPS. Sai số này thì mọi người dùng bị coi là cùng một IP
+// (rate limit chặn nhầm cả công ty, audit log ghi IP sai).
+const proxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS ?? '', 10)
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', Number.isInteger(proxyHops) && proxyHops >= 0 ? proxyHops : 1)
+}
 
 const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
   .split(',')

@@ -56,7 +56,6 @@ function SupporterEditForm({ supporter, onClose }: EditFormProps) {
           <div>
             <label className="label">Email</label>
             <input
-              required
               type="email"
               placeholder="Email"
               {...register('email')}

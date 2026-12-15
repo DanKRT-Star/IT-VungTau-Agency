@@ -1,5 +1,5 @@
 import type { Invoice } from '../../types/invoice'
-import { formatAuditTimestamp } from '../../utils/auditLog'
+import { formatTimestamp } from '../../utils/format'
 import { Badge } from '../ui/Badge'
 import {
   DataTable,
@@ -40,7 +40,7 @@ export function InvoiceTable({
           </div>
         ) : (
           invoices.map((invoice) => {
-            const timestamp = formatAuditTimestamp(invoice.issuedAt)
+            const timestamp = formatTimestamp(invoice.issuedAt)
             const isSelected = selectedInvoiceId === invoice._id
             return (
               <div
@@ -91,7 +91,7 @@ export function InvoiceTable({
             </TableEmptyRow>
           ) : (
             invoices.map((invoice, idx) => {
-              const timestamp = formatAuditTimestamp(invoice.issuedAt)
+              const timestamp = formatTimestamp(invoice.issuedAt)
               return (
                 <Tr
                   key={invoice._id}

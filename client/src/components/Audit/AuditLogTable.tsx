@@ -6,6 +6,8 @@ import {
   formatAuditTargetName,
   getAuditActionTone,
 } from '../../utils/auditLogFormat'
+import { formatTimestamp } from '../../utils/format'
+
 import { Badge } from '../ui/Badge'
 import {
   DataTable,
@@ -46,7 +48,7 @@ export function AuditLogTable({
           </div>
         ) : (
           logs.map((log) => {
-            const timestamp = formatAuditTimestamp(log.occurredAt)
+            const timestamp = formatTimestamp(log.occurredAt)
             const targetLabel = formatAuditTargetName(log)
             const targetType = TARGET_LABELS[log.targetType] || log.targetType
 

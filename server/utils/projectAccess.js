@@ -33,6 +33,10 @@ export const roleFromScope = (user, project) => {
   return 'MEMBER'
 }
 
+// Dự án ở các trạng thái này thì bảng công việc (cột, thẻ, task) chỉ được xem, không được sửa.
+// Admin mở lại dự án (PATCH /:id/status) để tiếp tục chỉnh sửa.
+export const LOCKED_PROJECT_STATUSES = ['COMPLETED', 'CANCELLED']
+
 // Middleware cho các route có :id là id dự án.
 // allowedRoles mặc định cho mọi người có liên quan; truyền ['ADMIN', 'LEAD'] cho thao tác ghi.
 export const requireProjectAccess =
@@ -43,7 +47,7 @@ export const requireProjectAccess =
         return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
       }
       const project = await Project.findOne({ _id: req.params.id, archivedAt: null }).select(
-        '_id leadId'
+        '_id leadId status'
       )
       if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
 
@@ -66,12 +70,26 @@ export const requireProjectAccess =
         return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền thực hiện thao tác này')
       }
 
-      req.projectAccess = { projectId: project._id, role }
+      req.projectAccess = { projectId: project._id, role, status: project.status }
       next()
     } catch (error) {
       next(error)
     }
   }
+
+// Đặt SAU requireProjectAccess trên các route ghi của bảng công việc
+export const requireProjectOpen = (req, res, next) => {
+  const status = req.projectAccess?.status
+  if (LOCKED_PROJECT_STATUSES.includes(status)) {
+    const label = status === 'COMPLETED' ? 'đã hoàn thành' : 'đã bị hủy'
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      `Dự án ${label} nên bảng công việc bị khóa. Admin có thể mở lại dự án để tiếp tục chỉnh sửa.`
+    )
+  }
+  next()
+}
 
 // Serializer theo vai trò, dùng danh sách trường được phép (allowlist) thay vì xóa từng trường nhạy cảm,
 // để thêm field mới vào model sau này không vô tình lộ ra cho member.

@@ -19,7 +19,8 @@ import {
 
 const COLUMNS = [
   { label: 'Dự án / Khách hàng' },
-  { label: 'Dịch vụ & Hạn còn lại' },
+  { label: 'Dịch vụ' },
+  { label: 'Hạn còn lại' },
   { label: 'Trạng thái' },
   { label: 'Thao tác', align: 'right' as const },
 ]
@@ -58,12 +59,14 @@ export function ProjectTable({
 
   return (
     <>
-      <DataTable columns={COLUMNS}>
+      {/* Mobile Card View */}
+      <div className="space-y-3 md:hidden">
         {projects.length === 0 ? (
-          <TableEmptyRow colSpan={5}>{emptyMessage}</TableEmptyRow>
+          <div className="rounded-xl  p-4 text-sm text-mist-400">
+            {emptyMessage}
+          </div>
         ) : (
-          projects.map((p, i) => {
-            // Chỉ admin/lead mới sửa được; chỉ admin mới xóa được (khớp quyền ở backend)
+          projects.map((p) => {
             const { canEdit, canDelete } = getProjectPermissions(p, user)
             const statusBadge = PROJECT_STATUS[p.status] || {
               label: p.status,
@@ -71,67 +74,157 @@ export function ProjectTable({
             }
 
             return (
-              <Tr key={p._id} index={i} className="align-top">
-                <Td>
-                  <Link
-                    to={`/projects/${p._id}`}
-                    className="font-medium text-mist-100 transition-colors hover:text-rev"
-                  >
-                    {p.projectName}
-                  </Link>
-                  <div className="mt-0.5 text-xs text-mist-400">
-                    KH: {getCustomerName(p.customerId)}
+              <div
+                key={p._id}
+                className="space-y-2.5 rounded-xl surface p-3.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link
+                      to={`/projects/${p._id}`}
+                      className="block truncate font-medium text-mist-100 transition-colors hover:text-rev"
+                    >
+                      {p.projectName}
+                    </Link>
+                    <p className="mt-0.5 truncate text-xs text-mist-400">
+                      KH: {getCustomerName(p.customerId)}
+                    </p>
                   </div>
-                  <div className="mt-0.5 text-xs text-mist-400">
-                    Quản lý dự án: {getLeadName(p.leadId)}
-                  </div>
-                </Td>
-
-                <Td>
-                  {!p.serviceItems || p.serviceItems.length === 0 ? (
-                    <span className="text-xs text-mist-400">Chưa có dịch vụ</span>
-                  ) : (
-                    <ul className="space-y-1.5 text-xs">
-                      {p.serviceItems.map((item, itemIdx) => {
-                        const remaining = getRemainingDaysCeil(item.endDate, nowMs, { warnDays: 30 })
-
-                        return (
-                          <li key={item._id || itemIdx} className="flex justify-between gap-2">
-                            <span className="font-medium text-mist-100">{item.packageName}</span>
-                            <span className={remaining.className}>{remaining.label}</span>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                </Td>
-
-                <Td>
                   <Badge className={statusBadge.className}>{statusBadge.label}</Badge>
-                </Td>
+                </div>
 
-                <Td align="right">
-                  <RowActions>
-                    <RowButton kind="detail" to={`/projects/${p._id}`}>
-                      Chi tiết
+                {p.serviceItems && p.serviceItems.length > 0 && (
+                  <ul className="space-y-1 border-tpt-2 text-xs">
+                    {p.serviceItems.map((item, itemIdx) => {
+                      const remaining = getRemainingDaysCeil(item.endDate, nowMs, {
+                        warnDays: 30,
+                      })
+                      return (
+                        <li key={item._id || itemIdx} className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium text-mist-200">
+                            {item.packageName}
+                          </span>
+                          <span className={`shrink-0 ${remaining.className}`}>
+                            {remaining.label}
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
+                  <RowButton kind="detail" to={`/projects/${p._id}`}>
+                    Chi tiết
+                  </RowButton>
+                  {canEdit && (
+                    <RowButton kind="edit" onClick={() => setEditingProject(p)}>
+                      Sửa
                     </RowButton>
-                    {canEdit && (
-                      <RowButton kind="edit" onClick={() => setEditingProject(p)}>
-                        Sửa
-                      </RowButton>
-                    )}
-                    {canDelete && (
-                      <RowButton kind="danger" onClick={() => handleDelete(p)}>
-                        Xóa
-                      </RowButton>
-                    )}
-                  </RowActions>
-                </Td>
-              </Tr>
+                  )}
+                  {canDelete && (
+                    <RowButton kind="danger" onClick={() => handleDelete(p)}>
+                      Xóa
+                    </RowButton>
+                  )}
+                </div>
+              </div>
             )
           })
         )}
-      </DataTable>
+      </div>
+
+      {/* Desktop Table View */}
+      <div className="hidden md:block">
+        <DataTable columns={COLUMNS}>
+          {projects.length === 0 ? (
+            <TableEmptyRow colSpan={5}>{emptyMessage}</TableEmptyRow>
+          ) : (
+            projects.map((p, i) => {
+              // Chỉ admin/lead mới sửa được; chỉ admin mới xóa được (khớp quyền ở backend)
+              const { canEdit, canDelete } = getProjectPermissions(p, user)
+              const statusBadge = PROJECT_STATUS[p.status] || {
+                label: p.status,
+                className: 'border-ink-600 bg-ink-700 text-mist-300',
+              }
+
+              return (
+                <Tr key={p._id} index={i} className="align-top">
+                  <Td>
+                    <Link
+                      to={`/projects/${p._id}`}
+                      className="font-medium text-mist-100 transition-colors hover:text-rev"
+                    >
+                      {p.projectName}
+                    </Link>
+                    <div className="mt-0.5 text-xs text-mist-400">
+                      KH: {getCustomerName(p.customerId)}
+                    </div>
+                    <div className="mt-0.5 text-xs text-mist-400">
+                      Quản lý dự án: {getLeadName(p.leadId)}
+                    </div>
+                  </Td>
+
+                  <Td>
+                    {!p.serviceItems || p.serviceItems.length === 0 ? (
+                      <span className="text-xs text-mist-400">Chưa có dịch vụ</span>
+                    ) : (
+                      <ul className="space-y-1.5 text-xs">
+                        {p.serviceItems.map((item, itemIdx) => (
+                          <li key={item._id || itemIdx} className="font-medium text-mist-100">
+                            {item.packageName}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </Td>
+
+                  <Td>
+                    {!p.serviceItems || p.serviceItems.length === 0 ? (
+                      <span className="text-xs text-mist-400">—</span>
+                    ) : (
+                      <ul className="space-y-1.5 text-xs tabular-nums">
+                        {p.serviceItems.map((item, itemIdx) => {
+                          const remaining = getRemainingDaysCeil(item.endDate, nowMs, {
+                            warnDays: 30,
+                          })
+                          return (
+                            <li key={item._id || itemIdx} className={remaining.className}>
+                              {remaining.label}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                  </Td>
+
+                  <Td>
+                    <Badge className={statusBadge.className}>{statusBadge.label}</Badge>
+                  </Td>
+
+                  <Td align="right">
+                    <RowActions>
+                      <RowButton kind="detail" to={`/projects/${p._id}`}>
+                        Chi tiết
+                      </RowButton>
+                      {canEdit && (
+                        <RowButton kind="edit" onClick={() => setEditingProject(p)}>
+                          Sửa
+                        </RowButton>
+                      )}
+                      {canDelete && (
+                        <RowButton kind="danger" onClick={() => handleDelete(p)}>
+                          Xóa
+                        </RowButton>
+                      )}
+                    </RowActions>
+                  </Td>
+                </Tr>
+              )
+            })
+          )}
+        </DataTable>
+      </div>
 
       {editingProject && (
         <ProjectEditModal project={editingProject} onClose={() => setEditingProject(null)} />

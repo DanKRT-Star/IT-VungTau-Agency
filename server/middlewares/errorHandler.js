@@ -19,6 +19,14 @@ export const errorHandler = (err, req, res, next) => {
   if (err.name === 'ValidationError') {
     return sendError(res, StatusCodes.BAD_REQUEST, getValidationMessage(err))
   }
+  // Hai người sửa cùng một tài liệu (mảng nhúng) cùng lúc
+  if (err.name === 'VersionError') {
+    return sendError(
+      res,
+      StatusCodes.CONFLICT,
+      'Dữ liệu vừa được người khác thay đổi, vui lòng tải lại trang'
+    )
+  }
   if (err.name === 'CastError') {
     return sendError(res, StatusCodes.BAD_REQUEST, 'Dữ liệu không hợp lệ')
   }
@@ -34,7 +42,6 @@ export const errorHandler = (err, req, res, next) => {
     return sendError(res, StatusCodes.REQUEST_TOO_LONG, 'Dữ liệu gửi lên quá lớn')
   }
 
-  console.error(err)
   const candidate = err.statusCode || err.status
   const status =
     Number.isInteger(candidate) && candidate >= 400 && candidate < 600

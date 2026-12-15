@@ -27,6 +27,8 @@ export function ServicePackageCard({
   onEdit,
   onRemove,
 }: Props) {
+  const finalPrice = pkg.sellingPrice * (1 + pkg.vatRate / 100)
+
   return (
     <div
       style={{ '--i': Math.min(index, 10) } as CSSProperties}
@@ -58,15 +60,15 @@ export function ServicePackageCard({
               {formatVND(pkg.costPrice)}
             </span>
           </div>
-          <div className="flex justify-between text-mist-100">
+          <div className="flex justify-between text-mist-300">
             <span>Giá bán ra</span>
-            <span className="font-semibold text-rev tabular-nums">
+            <span className="font-medium text-mist-100 tabular-nums">
               {formatVND(pkg.sellingPrice)}
             </span>
           </div>
-          <div className="flex justify-between text-mist-400">
-            <span>Thuế VAT</span>
-            <span className="tabular-nums">{pkg.vatRate}%</span>
+          <div className="flex items-center justify-between border-t border-ink-700/80 pt-1.5 font-semibold text-mist-100">
+            <span>Giá sau VAT ({pkg.vatRate}%)</span>
+            <span className="text-rev tabular-nums">{formatVND(finalPrice)}</span>
           </div>
         </div>
       </div>
