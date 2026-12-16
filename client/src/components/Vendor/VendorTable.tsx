@@ -1,3 +1,4 @@
+import { usePermissions } from '../../hooks/usePermissions'
 import { useVendorStore } from '../../stores/useVendorStore'
 import type { Vendor } from '../../types/vendor'
 import {
@@ -26,7 +27,14 @@ export function VendorTable({
   vendors: Vendor[]
   emptyMessage: string
 }) {
-  const { loading } = useVendorStore()
+  const { loading, deleteVendor } = useVendorStore()
+  const { canDelete } = usePermissions()
+
+  const handleDelete = (v: Vendor) => {
+    if (window.confirm(`Xóa nhà cung cấp "${v.name}"?`)) {
+      void deleteVendor(v._id)
+    }
+  }
 
   return (
     <>
@@ -55,10 +63,15 @@ export function VendorTable({
                   </p>
                 </div>
 
-                <div className="flex items-center justify-end border-t border-mist-800/60 pt-2.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
                   <RowButton kind="detail" to={`/vendors/${v._id}`}>
                     Chi tiết
                   </RowButton>
+                  {canDelete && (
+                    <RowButton kind="danger" disabled={loading} onClick={() => handleDelete(v)}>
+                      Xóa
+                    </RowButton>
+                  )}
                 </div>
               </div>
             )
@@ -102,6 +115,15 @@ export function VendorTable({
                       <RowButton kind="detail" to={`/vendors/${v._id}`}>
                         Chi tiết
                       </RowButton>
+                      {canDelete && (
+                        <RowButton
+                          kind="danger"
+                          disabled={loading}
+                          onClick={() => handleDelete(v)}
+                        >
+                          Xóa
+                        </RowButton>
+                      )}
                     </RowActions>
                   </Td>
                 </Tr>

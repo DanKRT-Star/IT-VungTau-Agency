@@ -19,6 +19,7 @@ import {
   validateDiscount,
 } from '../../utils/projectDraft'
 import { FormModal } from '../ui/FormModal'
+import { SearchableSelect } from '../ui/SearchAbleSelect'
 import { DraftItemsTable } from './draft/DraftItemsTable'
 import { PackagePicker } from './draft/PackagePicker'
 import { ProjectMoneyFields } from './draft/ProjectMoneyFields'
@@ -43,6 +44,27 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
     if (isAdmin) void fetchStaffAccounts()
   }, [isAdmin, fetchStaffAccounts])
 
+  const customerSelectOptions = useMemo(
+    () =>
+      customers.map((c) => ({
+        value: c._id,
+        label: c.fullName,
+        subLabel: c.phone
+      })),
+    [customers]
+  )
+
+  const pmSelectOptions = useMemo(
+    () =>
+      pmOptions.map((pm) => ({
+        value: pm._id,
+        label: pm.displayName,
+        subLabel: pm.email,
+        keywords: pm.username,
+      })),
+    [pmOptions]
+  )
+
   const { items, setItems, vendorOf, isAdded, addPackage, updateItem, removeItem } = useDraftItems()
 
   const [step, setStep] = useState(1)
@@ -64,6 +86,8 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
 
   // Bước 4
   const [money, setMoney] = useState({ websiteDevFee: 0, websiteDevCost: 0, discount: 0 })
+  const [createWorkspace, setCreateWorkspace] = useState(false)
+  const [workspaceName, setWorkspaceName] = useState('')
 
   const domainService = useMemo(() => services.find((s) => isDomain(s)) ?? null, [services])
   const otherServices = useMemo(() => services.filter((s) => !isDomain(s)), [services])
@@ -191,6 +215,12 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
       projectName: projectName.trim(),
       ...money,
       serviceItems: items.map(toServiceItemPayload),
+      ...(createWorkspace
+        ? {
+            createWorkspace: true,
+            ...(workspaceName.trim() ? { workspaceName: workspaceName.trim() } : {}),
+          }
+        : {}),
     })
     if (created) onClose()
     else setFormError(useProjectStore.getState().error || 'Không thể tạo dự án')
@@ -247,42 +277,32 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
             </div>
             <div>
               <label className="label">Khách hàng</label>
-              <select
-                required
+              <SearchableSelect
+                ariaLabel="Khách hàng"
+                placeholder="Tìm tên, SĐT hoặc email khách hàng..."
+                emptyOptionLabel="-- Chọn khách hàng --"
+                options={customerSelectOptions}
                 value={customerId}
-                onChange={(e) => {
-                  setCustomerId(e.target.value)
+                onChange={(val) => {
+                  setCustomerId(val)
                   clearError()
                 }}
-                className="field"
-              >
-                <option value="">-- Chọn khách hàng --</option>
-                {customers.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.fullName}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             {isAdmin && (
               <div>
                 <label className="label">PM phụ trách dự án</label>
-                <select
-                  required
+                <SearchableSelect
+                  ariaLabel="PM phụ trách dự án"
+                  placeholder="Tìm tên hoặc email PM..."
+                  emptyOptionLabel="-- Chọn PM phụ trách --"
+                  options={pmSelectOptions}
                   value={leadId}
-                  onChange={(e) => {
-                    setLeadId(e.target.value)
+                  onChange={(val) => {
+                    setLeadId(val)
                     clearError()
                   }}
-                  className="field"
-                >
-                  <option value="">-- Chọn PM phụ trách --</option>
-                  {pmOptions.map((pm) => (
-                    <option key={pm._id} value={pm._id}>
-                      {pm.displayName}
-                    </option>
-                  ))}
-                </select>
+                />
                 <p className="mt-1 text-xs text-mist-400">
                   PM này sẽ thấy và quản lý dự án, đồng thời mời được thành viên.
                 </p>
@@ -487,12 +507,6 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
 
         {step === LAST_STEP && (
           <section className="space-y-4">
-            <div>
-              <h4 className="text-sm font-semibold text-mist-100">Xem lại và xác nhận</h4>
-              <p className="mt-1 text-xs text-mist-400">
-                Kiểm tra thông tin và chi phí trước khi tạo dự án.
-              </p>
-            </div>
             <dl className="grid gap-3 rounded-xl border border-ink-700 bg-ink-900/60 p-4 sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-mist-400">Khách hàng</dt>
@@ -525,6 +539,28 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
               discount={money.discount}
               itemCount={items.length}
             />
+            <div className="space-y-3 rounded-xl border border-ink-700 bg-ink-900/40 p-4">
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-mist-100">
+                <input
+                  type="checkbox"
+                  checked={createWorkspace}
+                  onChange={(e) => setCreateWorkspace(e.target.checked)}
+                />
+                Tạo workspace làm việc liên kết với dự án này
+              </label>
+              {createWorkspace && (
+                <label className="grid gap-1 text-xs font-medium text-mist-300">
+                  Tên workspace (để trống sẽ lấy theo tên dự án)
+                  <input
+                    maxLength={100}
+                    value={workspaceName}
+                    onChange={(e) => setWorkspaceName(e.target.value)}
+                    placeholder={projectName || 'Tên workspace...'}
+                    className="field h-10 text-sm"
+                  />
+                </label>
+              )}
+            </div>
           </section>
         )}
 

@@ -5,10 +5,10 @@ import { getApiErrorMessage } from '../utils/apiError'
 import type { Board } from '../types/board'
 import type { BoardState } from '../types/store'
 
-// Các API ghi chỉ trả về cột; giữ lại members và project (quyền) đã tải từ GET /board
-const mergeBoard = (boards: Record<string, Board>, projectId: string, board: Board) => ({
+// Các API ghi chỉ trả về cột; giữ lại members và workspace (quyền) đã tải từ GET /board
+const mergeBoard = (boards: Record<string, Board>, workspaceId: string, board: Board) => ({
   ...boards,
-  [projectId]: { ...boards[projectId], ...board },
+  [workspaceId]: { ...boards[workspaceId], ...board },
 })
 
 export const useBoardStore = create<BoardState>()((set) => ({
@@ -19,35 +19,66 @@ export const useBoardStore = create<BoardState>()((set) => ({
 
   reset: () => set({ boards: {}, loading: false, saving: false, error: null }),
 
-  setProjectDeadline: (projectId, deadline) =>
+  setWorkspaceMeta: (workspaceId, meta) =>
     set((state) => {
-      const board = state.boards[projectId]
-      if (!board?.project) return state
+      const board = state.boards[workspaceId]
+      if (!board) return state
+      const { members, ...workspaceFields } = meta
       return {
         boards: {
           ...state.boards,
-          [projectId]: { ...board, project: { ...board.project, deadline } },
+          [workspaceId]: {
+            ...board,
+            workspace: { ...board.workspace, ...workspaceFields },
+            ...(members ? { members } : {}),
+          },
         },
       }
+    }),
+
+  setProjectDeadline: (projectId, deadline) =>
+    set((state) => {
+      const nextBoards = { ...state.boards }
+      let changed = false
+      for (const [workspaceId, board] of Object.entries(state.boards)) {
+        if (board.workspace?.project?._id === projectId) {
+          changed = true
+          nextBoards[workspaceId] = {
+            ...board,
+            workspace: {
+              ...board.workspace,
+              project: { ...board.workspace.project, deadline },
+            },
+          }
+        }
+      }
+      return changed ? { boards: nextBoards } : state
     }),
 
   setProjectStatus: (projectId, status) =>
     set((state) => {
-      const board = state.boards[projectId]
-      if (!board?.project) return state
-      return {
-        boards: {
-          ...state.boards,
-          [projectId]: { ...board, project: { ...board.project, projectStatus: status } },
-        },
+      const nextBoards = { ...state.boards }
+      let changed = false
+      for (const [workspaceId, board] of Object.entries(state.boards)) {
+        if (board.workspace?.project?._id === projectId) {
+          changed = true
+          nextBoards[workspaceId] = {
+            ...board,
+            workspace: {
+              ...board.workspace,
+              project: { ...board.workspace.project, status },
+            },
+          }
+        }
       }
+      return changed ? { boards: nextBoards } : state
     }),
 
-  fetchBoard: async (projectId) => {
+  fetchBoard: async (workspaceId) => {
     try {
       set({ loading: true, error: null })
-      const board = await boardService.fetchBoard(projectId)
-      set((state) => ({ boards: { ...state.boards, [projectId]: board }, loading: false }))
+      const board = await boardService.fetchBoard(workspaceId)
+      set((state) => ({ boards: { ...state.boards, [workspaceId]: board }, loading: false }))
       return board
     } catch (error) {
       console.error('Lỗi xảy ra khi fetchBoard:', error)
@@ -56,11 +87,11 @@ export const useBoardStore = create<BoardState>()((set) => ({
     }
   },
 
-  createColumn: async (projectId, payload) => {
+  createColumn: async (workspaceId, payload) => {
     try {
       set({ saving: true, error: null })
-      const board = await boardService.createColumn(projectId, payload)
-      set((state) => ({ boards: mergeBoard(state.boards, projectId, board), saving: false }))
+      const board = await boardService.createColumn(workspaceId, payload)
+      set((state) => ({ boards: mergeBoard(state.boards, workspaceId, board), saving: false }))
       toast.success('Đã thêm cột')
       return true
     } catch (error) {
@@ -72,11 +103,11 @@ export const useBoardStore = create<BoardState>()((set) => ({
     }
   },
 
-  updateColumn: async (projectId, columnId, payload) => {
+  updateColumn: async (workspaceId, columnId, payload) => {
     try {
       set({ saving: true, error: null })
-      const board = await boardService.updateColumn(projectId, columnId, payload)
-      set((state) => ({ boards: mergeBoard(state.boards, projectId, board), saving: false }))
+      const board = await boardService.updateColumn(workspaceId, columnId, payload)
+      set((state) => ({ boards: mergeBoard(state.boards, workspaceId, board), saving: false }))
       toast.success('Đã cập nhật cột')
       return true
     } catch (error) {
@@ -88,11 +119,11 @@ export const useBoardStore = create<BoardState>()((set) => ({
     }
   },
 
-  reorderColumns: async (projectId, columnIds) => {
+  reorderColumns: async (workspaceId, columnIds) => {
     try {
       set({ saving: true, error: null })
-      const board = await boardService.reorderColumns(projectId, columnIds)
-      set((state) => ({ boards: mergeBoard(state.boards, projectId, board), saving: false }))
+      const board = await boardService.reorderColumns(workspaceId, columnIds)
+      set((state) => ({ boards: mergeBoard(state.boards, workspaceId, board), saving: false }))
       return true
     } catch (error) {
       console.error('Lỗi xảy ra khi reorderColumns:', error)
@@ -103,11 +134,11 @@ export const useBoardStore = create<BoardState>()((set) => ({
     }
   },
 
-  deleteColumn: async (projectId, columnId) => {
+  deleteColumn: async (workspaceId, columnId) => {
     try {
       set({ saving: true, error: null })
-      const board = await boardService.deleteColumn(projectId, columnId)
-      set((state) => ({ boards: mergeBoard(state.boards, projectId, board), saving: false }))
+      const board = await boardService.deleteColumn(workspaceId, columnId)
+      set((state) => ({ boards: mergeBoard(state.boards, workspaceId, board), saving: false }))
       toast.success('Đã xóa cột')
       return true
     } catch (error) {

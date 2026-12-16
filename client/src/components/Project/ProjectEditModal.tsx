@@ -21,8 +21,6 @@ interface Props {
   onClose: () => void
 }
 
-const LOCK_REASON = 'Gói đã đăng ký: dùng "Hủy gói" ở trang chi tiết để giữ lịch sử'
-
 function ProjectEditModalBody({ project, onClose }: Props) {
   const { services } = useServiceStore()
   const { updateProject, loading } = useProjectStore()
@@ -168,7 +166,6 @@ function ProjectEditModalBody({ project, onClose }: Props) {
               items={displayItems}
               onUpdate={updateItem}
               onRemove={removeItem}
-              lockReason={(item) => (item.existingId ? LOCK_REASON : undefined)}
             />
           </div>
           <ProjectTotalsSummary

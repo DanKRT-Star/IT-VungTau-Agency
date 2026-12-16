@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { usePermissions } from '../../hooks/usePermissions'
 import { useVendorStore } from '../../stores/useVendorStore'
 import { SupporterEditModal } from './SupporterEditModal'
 import type { Supporter, Vendor } from '../../types/vendor'
@@ -36,6 +37,7 @@ export function SupporterTable({
   emptyMessage: string
 }) {
   const { vendors, deleteSupporter, loading } = useVendorStore()
+  const { canDelete } = usePermissions()
   const [editingSupporter, setEditingSupporter] = useState<Supporter | null>(null)
 
   const getManagedVendors = (s: Supporter) => vendors.filter((v) => getSupporterId(v) === s._id)
@@ -83,9 +85,11 @@ export function SupporterTable({
                   <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
                     Sửa
                   </RowButton>
-                  <RowButton kind="danger" onClick={() => handleDelete(s)}>
-                    Xóa
-                  </RowButton>
+                  {canDelete && (
+                    <RowButton kind="danger" disabled={loading} onClick={() => handleDelete(s)}>
+                      Xóa
+                    </RowButton>
+                  )}
                 </div>
               </div>
             )
@@ -132,9 +136,15 @@ export function SupporterTable({
                       <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
                         Sửa
                       </RowButton>
-                      <RowButton kind="danger" onClick={() => handleDelete(s)}>
-                        Xóa
-                      </RowButton>
+                      {canDelete && (
+                        <RowButton
+                          kind="danger"
+                          disabled={loading}
+                          onClick={() => handleDelete(s)}
+                        >
+                          Xóa
+                        </RowButton>
+                      )}
                     </RowActions>
                   </Td>
                 </Tr>

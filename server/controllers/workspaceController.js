@@ -1,92 +1,436 @@
+import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
-import ProjectMember from '#models/ProjectMember.js'
+import Workspace from '#models/Workspace.js'
+import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
-import { getProjectScope } from '#utils/projectAccess.js'
+import User from '#models/User.js'
+import { canManageProject } from '#utils/projectAccess.js'
+import {
+  getWorkspaceScope,
+  resolveWorkspaceRole,
+  canManageWorkspace,
+} from '#utils/workspaceAccess.js'
 import { ensureBoard, serializeBoard } from '#utils/board.js'
+import { sameId } from '#utils/ids.js'
+import { fail, ok } from '#utils/response.js'
+import { recordAuditLog } from '#utils/auditLogger.js'
+import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
+import { asyncHandler } from '#utils/asyncHandler.js'
+import {
+  createWorkspaceWithLead,
+  linkedProjectPopulate,
+  serializeLinkedProject,
+  loadWorkspaceMeta,
+} from '#services/workspaceService.js'
 
-const sameId = (a, b) => String(a?._id ?? a) === String(b?._id ?? b)
+const MAX_NAME_LENGTH = 100
+const MAX_DESCRIPTION_LENGTH = 1000
 
-// GET /workspace/boards
-// Danh sách bảng của các dự án mà người dùng được phép thấy (cùng phạm vi với GET /projects).
-// Chỉ lấy thông tin tối thiểu của dự án: KHÔNG có giá, tài chính, lịch sử.
-const listWorkspaceBoards = async (req, res, next) => {
-  try {
-    const { filter } = await getProjectScope(req.user)
+const normalizeName = (value) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''
 
-    const projects = await Project.find({ archivedAt: null, ...filter })
-      .select('projectName status customerId leadId createdAt')
-      .populate('customerId', 'fullName')
-      .populate('leadId', 'displayName username')
-      .sort({ createdAt: -1 })
-      .lean()
+const handle = (fn) =>
+  asyncHandler(fn, {
+    conflictMessage: 'Workspace vừa được người khác thay đổi, vui lòng tải lại trang',
+  })
 
-    const projectIds = projects.map((project) => project._id)
+const logWorkspaceAction = (req, action, workspace, summary, details) =>
+  recordAuditLog({
+    req,
+    action,
+    targetType: 'Workspace',
+    targetId: workspace._id,
+    targetName: workspace.name || '',
+    summary,
+    details,
+  })
 
-    const [boards, memberRows] = await Promise.all([
-      Board.find({ projectId: { $in: projectIds } }),
-      ProjectMember.find({ projectId: { $in: projectIds } })
-        .select('projectId userId role')
-        .lean(),
-    ])
-
-    const boardByProject = new Map(boards.map((board) => [String(board.projectId), board]))
-
-    // Dự án cũ chưa có bảng: tạo bảng mặc định (idempotent, giống GET /projects/:id/board)
-    const missing = projects.filter((project) => !boardByProject.has(String(project._id)))
-    const created = await Promise.all(
-      missing.map((project) => ensureBoard(project._id, req.user._id))
-    )
-    created.forEach((board) => board && boardByProject.set(String(board.projectId), board))
-
-    // Số thành viên (không tính trùng lead) và vai trò của chính người đang xem trong từng dự án
-    const leadOf = new Map(
-      projects.map((project) => [String(project._id), project.leadId ? String(project.leadId._id) : null])
-    )
-    const memberCount = new Map()
-    const myMemberRole = new Map()
-    for (const row of memberRows) {
-      const key = String(row.projectId)
-      if (String(row.userId) !== leadOf.get(key)) {
-        memberCount.set(key, (memberCount.get(key) || 0) + 1)
-      }
-      if (sameId(row.userId, req.user._id)) myMemberRole.set(key, row.role)
+// Ghi lịch sử vào dự án khi liên kết / gỡ liên kết (dùng $push để không phải validate lại cả dự án)
+const pushProjectHistory = (req, projectId, summary, detail) =>
+  Project.updateOne(
+    { _id: projectId },
+    {
+      $push: {
+        history: {
+          updatedBy: req.user?.displayName || SYSTEM_ACTOR_NAME,
+          summary,
+          changes: [{ detail }],
+        },
+      },
     }
+  )
 
-    const isAdmin = req.user.role === 'admin'
-
-    const data = projects.map((project) => {
-      const key = String(project._id)
-      const board = boardByProject.get(key)
-      const isLead = !!project.leadId && sameId(project.leadId, req.user._id)
-
-      return {
-        _id: board?._id ?? null,
-        projectId: project._id,
-        projectName: project.projectName,
-        projectStatus: project.status,
-        customerName: project.customerId?.fullName || '',
-        lead: project.leadId
-          ? {
-              _id: project.leadId._id,
-              displayName: project.leadId.displayName,
-              username: project.leadId.username,
-            }
-          : null,
-        // Lead không có bản ghi ProjectMember nên cộng thêm 1
-        memberCount: (memberCount.get(key) || 0) + (project.leadId ? 1 : 0),
-        myRole: isLead ? 'LEAD' : isAdmin ? 'ADMIN' : myMemberRole.get(key) || 'MEMBER',
-        // Khớp boardRoutes: authorizeRole('admin', 'pm') + (admin hoặc lead của dự án)
-        canManage: isAdmin || (isLead && req.user.role === 'pm'),
-        columns: board ? serializeBoard(board).columns : [],
-        updatedAt: board?.updatedAt ?? null,
-      }
-    })
-
-    return res.status(StatusCodes.OK).json({ success: true, data })
-  } catch (error) {
-    next(error)
+// Kiểm tra dự án có thể liên kết với workspace không (dùng chung cho tạo mới và liên kết sau)
+const assertLinkableProject = async (user, projectId, excludeWorkspaceId = null) => {
+  if (!mongoose.isValidObjectId(projectId)) {
+    return { status: StatusCodes.NOT_FOUND, error: 'Không tìm thấy dự án' }
   }
+  const project = await Project.findOne({ _id: projectId, archivedAt: null }).select(
+    'projectName leadId'
+  )
+  if (!project) return { status: StatusCodes.NOT_FOUND, error: 'Không tìm thấy dự án' }
+
+  const isLead = !!project.leadId && sameId(project.leadId, user._id)
+  if (!canManageProject(user, isLead)) {
+    return {
+      status: StatusCodes.FORBIDDEN,
+      error: 'Bạn chỉ được liên kết workspace với dự án do mình quản lý',
+    }
+  }
+
+  const taken = await Workspace.exists({
+    projectId: project._id,
+    archivedAt: null,
+    ...(excludeWorkspaceId ? { _id: { $ne: excludeWorkspaceId } } : {}),
+  })
+  if (taken) return { status: StatusCodes.CONFLICT, error: 'Dự án đã có workspace liên kết' }
+
+  return { project }
 }
 
-export { listWorkspaceBoards }
+const respondWithMeta = async (req, res, workspaceId, role, status = StatusCodes.OK) => {
+  const { members, ...meta } = await loadWorkspaceMeta(workspaceId, req.user, role)
+  return ok(res, { ...meta, members }, status)
+}
+
+// GET /workspace   (alias cũ: GET /workspace/boards)
+// Danh sách workspace người dùng được thấy, kèm các cột của bảng để vẽ thẻ tóm tắt.
+const listWorkspaces = handle(async (req, res) => {
+  const { filter } = await getWorkspaceScope(req.user)
+  const query = { archivedAt: null, ...filter }
+  if (req.query.projectId && mongoose.isValidObjectId(req.query.projectId)) {
+    query.projectId = req.query.projectId
+  }
+
+  const workspaces = await Workspace.find(query)
+    .populate(linkedProjectPopulate)
+    .sort({ createdAt: -1 })
+    .lean()
+
+  const workspaceIds = workspaces.map((workspace) => workspace._id)
+
+  const [boards, memberRows] = await Promise.all([
+    Board.find({ workspaceId: { $in: workspaceIds } }),
+    WorkspaceMember.find({ workspaceId: { $in: workspaceIds } })
+      .populate('userId', 'displayName username isActive')
+      .sort({ createdAt: 1 })
+      .lean(),
+  ])
+
+  const boardByWorkspace = new Map(boards.map((board) => [String(board.workspaceId), board]))
+
+  // Workspace chưa có bảng (dữ liệu cũ / tạo dở): tạo bảng mặc định (idempotent)
+  const missing = workspaces.filter((workspace) => !boardByWorkspace.has(String(workspace._id)))
+  const created = await Promise.all(
+    missing.map((workspace) => ensureBoard(workspace._id, req.user._id))
+  )
+  created.forEach((board) => board && boardByWorkspace.set(String(board.workspaceId), board))
+
+  const membersByWorkspace = new Map()
+  for (const row of memberRows) {
+    if (!row.userId || row.userId.isActive === false) continue
+    const key = String(row.workspaceId)
+    if (!membersByWorkspace.has(key)) membersByWorkspace.set(key, [])
+    membersByWorkspace.get(key).push(row)
+  }
+
+  const isAdmin = req.user.role === 'admin'
+
+  const data = workspaces.map((workspace) => {
+    const key = String(workspace._id)
+    const board = boardByWorkspace.get(key)
+    const members = membersByWorkspace.get(key) || []
+    const mine = members.find((row) => sameId(row.userId._id, req.user._id))
+    const myRole = isAdmin ? 'ADMIN' : mine?.role || null
+    const leadRow = members.find((row) => row.role === 'LEAD')
+
+    return {
+      _id: workspace._id,
+      boardId: board?._id ?? null,
+      name: workspace.name,
+      description: workspace.description || '',
+      project: serializeLinkedProject(workspace.projectId),
+      lead: leadRow
+        ? {
+            _id: leadRow.userId._id,
+            displayName: leadRow.userId.displayName,
+            username: leadRow.userId.username,
+          }
+        : null,
+      memberCount: members.length,
+      myRole,
+      canManage: canManageWorkspace(req.user, myRole),
+      columns: board ? serializeBoard(board).columns : [],
+      createdAt: workspace.createdAt,
+      updatedAt: board?.updatedAt ?? workspace.updatedAt,
+    }
+  })
+
+  return ok(res, data)
+})
+
+// GET /workspace/:id
+const getWorkspace = handle(async (req, res) => {
+  const { workspaceId, role } = req.workspaceAccess
+  return respondWithMeta(req, res, workspaceId, role)
+})
+
+// POST /workspace   body: { name, description?, projectId?, leadId? }
+// • Không có projectId: workspace độc lập
+// • Có projectId: liên kết với dự án đó (người gọi phải quản lý dự án)
+// • PM tạo workspace thì tự làm lead; admin tạo thì chọn leadId (PM) hoặc để trống
+const createWorkspace = handle(async (req, res) => {
+  const name = normalizeName(req.body?.name)
+  if (!name || name.length > MAX_NAME_LENGTH) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      `Tên workspace phải từ 1 đến ${MAX_NAME_LENGTH} ký tự`
+    )
+  }
+  const description = typeof req.body?.description === 'string' ? req.body.description.trim() : ''
+  if (description.length > MAX_DESCRIPTION_LENGTH) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      `Mô tả tối đa ${MAX_DESCRIPTION_LENGTH} ký tự`
+    )
+  }
+
+  let project = null
+  if (req.body?.projectId) {
+    const check = await assertLinkableProject(req.user, req.body.projectId)
+    if (check.error) return fail(res, check.status, check.error)
+    project = check.project
+  }
+
+  // Xác định lead
+  let leadId = null
+  if (req.user.role === 'pm') {
+    leadId = req.user._id
+  } else if (req.body?.leadId) {
+    if (!mongoose.isValidObjectId(req.body.leadId)) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'leadId không hợp lệ')
+    }
+    const lead = await User.findOne({ _id: req.body.leadId, isActive: true, role: 'pm' }).select(
+      '_id'
+    )
+    if (!lead) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Lead phải là tài khoản PM đang hoạt động')
+    }
+    leadId = lead._id
+  } else if (project?.leadId) {
+    // Admin tạo workspace cho dự án: mặc định lấy PM phụ trách dự án (nếu còn hoạt động)
+    const lead = await User.findOne({ _id: project.leadId, isActive: true, role: 'pm' }).select(
+      '_id'
+    )
+    leadId = lead?._id ?? null
+  }
+
+  let workspace
+  try {
+    workspace = await createWorkspaceWithLead({
+      name,
+      description,
+      projectId: project?._id ?? null,
+      leadId,
+      createdBy: req.user._id,
+    })
+  } catch (error) {
+    if (error?.code === 11000) {
+      return fail(res, StatusCodes.CONFLICT, 'Dự án đã có workspace liên kết')
+    }
+    throw error
+  }
+
+  if (project) {
+    await pushProjectHistory(
+      req,
+      project._id,
+      'Tạo workspace liên kết',
+      `Tạo workspace "${name}" liên kết với dự án`
+    )
+  }
+  await logWorkspaceAction(req, 'WORKSPACE_CREATE', workspace, `Tạo workspace "${name}"`, {
+    workspaceId: workspace._id,
+    projectId: project?._id ?? null,
+    leadId,
+  })
+
+  const role = await resolveWorkspaceRole(req.user, workspace._id)
+  return respondWithMeta(req, res, workspace._id, role, StatusCodes.CREATED)
+})
+
+// PATCH /workspace/:id   body: { name?, description? }
+const updateWorkspace = handle(async (req, res) => {
+  const { workspaceId, role } = req.workspaceAccess
+  const workspace = await Workspace.findById(workspaceId)
+  if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
+
+  const body = req.body || {}
+  const changes = []
+
+  if (Object.hasOwn(body, 'name')) {
+    const name = normalizeName(body.name)
+    if (!name || name.length > MAX_NAME_LENGTH) {
+      return fail(
+        res,
+        StatusCodes.BAD_REQUEST,
+        `Tên workspace phải từ 1 đến ${MAX_NAME_LENGTH} ký tự`
+      )
+    }
+    if (name !== workspace.name) {
+      changes.push(`Tên: ${workspace.name} → ${name}`)
+      workspace.name = name
+    }
+  }
+
+  if (Object.hasOwn(body, 'description')) {
+    if (typeof body.description !== 'string') {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Mô tả không hợp lệ')
+    }
+    const description = body.description.trim()
+    if (description.length > MAX_DESCRIPTION_LENGTH) {
+      return fail(
+        res,
+        StatusCodes.BAD_REQUEST,
+        `Mô tả tối đa ${MAX_DESCRIPTION_LENGTH} ký tự`
+      )
+    }
+    if (description !== workspace.description) {
+      changes.push('Cập nhật mô tả')
+      workspace.description = description
+    }
+  }
+
+  if (changes.length > 0) {
+    await workspace.save()
+    await logWorkspaceAction(
+      req,
+      'WORKSPACE_UPDATE',
+      workspace,
+      `Cập nhật workspace "${workspace.name}"`,
+      { workspaceId: workspace._id, changes }
+    )
+  }
+  return respondWithMeta(req, res, workspace._id, role)
+})
+
+// DELETE /workspace/:id
+// Lưu trữ (không xóa dữ liệu) và gỡ liên kết dự án để dự án có thể liên kết workspace khác.
+const archiveWorkspace = handle(async (req, res) => {
+  const { workspaceId } = req.workspaceAccess
+  const workspace = await Workspace.findById(workspaceId)
+  if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
+
+  const previousProjectId = workspace.projectId
+  workspace.archivedAt = new Date()
+  workspace.projectId = null
+  await workspace.save()
+
+  if (previousProjectId) {
+    await pushProjectHistory(
+      req,
+      previousProjectId,
+      'Lưu trữ workspace liên kết',
+      `Lưu trữ workspace "${workspace.name}"`
+    )
+  }
+  await logWorkspaceAction(
+    req,
+    'WORKSPACE_ARCHIVE',
+    workspace,
+    `Lưu trữ workspace "${workspace.name}"`,
+    { workspaceId: workspace._id, projectId: previousProjectId }
+  )
+  return ok(res, { _id: workspace._id })
+})
+
+// PUT /workspace/:id/project   body: { projectId }
+// Liên kết workspace với một dự án có sẵn (đổi sang dự án khác nếu đã liên kết)
+const linkProject = handle(async (req, res) => {
+  const { workspaceId, role } = req.workspaceAccess
+  const check = await assertLinkableProject(req.user, req.body?.projectId, workspaceId)
+  if (check.error) return fail(res, check.status, check.error)
+
+  const workspace = await Workspace.findById(workspaceId)
+  if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
+
+  if (sameId(workspace.projectId, check.project._id)) {
+    return respondWithMeta(req, res, workspaceId, role)
+  }
+
+  const previousProjectId = workspace.projectId
+  workspace.projectId = check.project._id
+  try {
+    await workspace.save()
+  } catch (error) {
+    if (error?.code === 11000) {
+      return fail(res, StatusCodes.CONFLICT, 'Dự án đã có workspace liên kết')
+    }
+    throw error
+  }
+
+  if (previousProjectId) {
+    await pushProjectHistory(
+      req,
+      previousProjectId,
+      'Gỡ liên kết workspace',
+      `Workspace "${workspace.name}" không còn liên kết với dự án`
+    )
+  }
+  await pushProjectHistory(
+    req,
+    check.project._id,
+    'Liên kết workspace',
+    `Liên kết với workspace "${workspace.name}"`
+  )
+  await logWorkspaceAction(
+    req,
+    'WORKSPACE_LINK_PROJECT',
+    workspace,
+    `Liên kết workspace "${workspace.name}" với dự án "${check.project.projectName}"`,
+    { workspaceId: workspace._id, projectId: check.project._id, previousProjectId }
+  )
+  return respondWithMeta(req, res, workspaceId, role)
+})
+
+// DELETE /workspace/:id/project
+// Gỡ liên kết: workspace trở thành độc lập, dữ liệu bảng giữ nguyên
+const unlinkProject = handle(async (req, res) => {
+  const { workspaceId, role } = req.workspaceAccess
+  const workspace = await Workspace.findById(workspaceId)
+  if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
+
+  if (workspace.projectId) {
+    const previousProjectId = workspace.projectId
+    workspace.projectId = null
+    await workspace.save()
+
+    await pushProjectHistory(
+      req,
+      previousProjectId,
+      'Gỡ liên kết workspace',
+      `Workspace "${workspace.name}" không còn liên kết với dự án`
+    )
+    await logWorkspaceAction(
+      req,
+      'WORKSPACE_UNLINK_PROJECT',
+      workspace,
+      `Gỡ liên kết workspace "${workspace.name}" khỏi dự án`,
+      { workspaceId: workspace._id, projectId: previousProjectId }
+    )
+  }
+  return respondWithMeta(req, res, workspaceId, role)
+})
+
+export {
+  listWorkspaces,
+  getWorkspace,
+  createWorkspace,
+  updateWorkspace,
+  archiveWorkspace,
+  linkProject,
+  unlinkProject,
+}

@@ -1,8 +1,11 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../stores/useAuthStore'
+import { useProjectStore } from '../../stores/useProjectStore'
 import { getProjectPermissions } from '../../utils/projectPermissions'
 import type { Project, ProjectMemberItem } from '../../types/project'
 import { AddProjectMemberModal } from './AddProjectMemberModal'
+import { WorkspaceCreateModal } from '../Workspace/WorkspaceCreateModal'
 import { Badge } from '../ui/Badge'
 import { Reveal } from '../Dashboard'
 
@@ -28,72 +31,131 @@ function ContactAvatar({ name, muted = false }: { name: string; muted?: boolean 
   )
 }
 
+const ROLE_BADGE_LABEL: Record<ProjectMemberItem['role'], string> = {
+  LEAD: 'Lead / PM',
+  MEMBER: 'Thành viên',
+  VIEWER: 'Chỉ xem',
+}
+
 export function ProjectMembersSection({
   project,
   onRemoveMember,
   removingMemberId = null,
 }: ProjectMembersSectionProps) {
   const user = useAuthStore((s) => s.user)
+  const fetchProjectById = useProjectStore((s) => s.fetchProjectById)
   const { isAdmin, isLead } = getProjectPermissions(project, user)
   const canManageMembers = isAdmin || isLead
   const [showAddModal, setShowAddModal] = useState(false)
+  const [showCreateWorkspaceModal, setShowCreateWorkspaceModal] = useState(false)
 
+  const workspace = project.workspace ?? null
   const lead = project.leadId && typeof project.leadId === 'object' ? project.leadId : null
   const members = project.members ?? []
-  const hasAnyRow = Boolean(lead) || members.length > 0
+
+  // WorkspaceMember đã chứa cả LEAD; chỉ hiển thị card fallback cho project.leadId nếu chưa có trong members
+  const leadAlreadyInMembers = Boolean(
+    lead &&
+      members.some((m) => {
+        const uid = typeof m.user === 'object' && m.user ? m.user._id : m.user
+        return uid === lead._id
+      })
+  )
+  const showFallbackLead = Boolean(lead) && !leadAlreadyInMembers
+  const hasAnyRow = showFallbackLead || members.length > 0
   const leadName = lead ? lead.displayName || lead.username : ''
   let cardIndex = 0
 
   return (
     <Reveal>
       <div className="min-w-0 space-y-3 surface p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-mist-100">Danh sách thành viên dự án</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-mist-100">
+              Thành viên & Workspace liên kết
+            </h2>
+            {workspace ? (
+              <p className="mt-0.5 text-xs text-mist-400">
+                Đang liên kết workspace:{' '}
+                <Link
+                  to={`/workspace/${workspace._id}`}
+                  className="font-medium text-rev hover:underline"
+                >
+                  {workspace.name} →
+                </Link>
+              </p>
+            ) : (
+              <p className="mt-0.5 text-xs text-mist-400">
+                Dự án chưa liên kết với workspace nào. Thành viên làm việc được quản lý theo
+                workspace.
+              </p>
+            )}
+          </div>
 
-          {canManageMembers && (
-            <button
-              type="button"
-              onClick={() => setShowAddModal(true)}
-              className="btn btn-soft shrink-0 px-3 py-1.5 text-xs"
-            >
-              + Thêm thành viên
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {workspace && (
+              <Link to={`/workspace/${workspace._id}`} className="btn btn-ghost shrink-0 text-xs">
+                Mở Workspace
+              </Link>
+            )}
+            {canManageMembers && workspace && (
+              <button
+                type="button"
+                onClick={() => setShowAddModal(true)}
+                className="btn btn-soft shrink-0 px-3 py-1.5 text-xs"
+              >
+                + Thêm thành viên
+              </button>
+            )}
+            {canManageMembers && !workspace && (
+              <button
+                type="button"
+                onClick={() => setShowCreateWorkspaceModal(true)}
+                className="btn btn-soft shrink-0 px-3 py-1.5 text-xs"
+              >
+                + Tạo workspace cho dự án
+              </button>
+            )}
+          </div>
         </div>
 
         {!hasAnyRow ? (
           <div className="rounded-xl p-4 text-center text-sm text-mist-400">
-            Dự án chưa có Project Manager hay thành viên nào.
+            {workspace
+              ? 'Workspace liên kết chưa có thành viên nào.'
+              : 'Chưa có workspace liên kết hay thành viên nào.'}
           </div>
         ) : (
           <div className="flex w-full min-w-0 flex-nowrap gap-3 overflow-x-auto pb-1">
-            {lead && (() => {
-              const idx = cardIndex++
-              return (
-                <div
-                  key={`lead-${lead._id || lead.username}`}
-                  data-index={idx}
-                  style={{ '--stagger-index': idx } as React.CSSProperties}
-                  className="relative flex aspect-3/4 w-40 shrink-0 flex-col justify-between rounded-xl surface p-3 text-center"
-                >
-                  <span className="absolute top-2.5 right-2.5 inline-flex items-center rounded-full border border-rev/40 bg-rev/15 px-2 py-0.5 text-[11px] font-medium text-rev">
-                    PM
-                  </span>
+            {showFallbackLead &&
+              lead &&
+              (() => {
+                const idx = cardIndex++
+                return (
+                  <div
+                    key={`lead-${lead._id || lead.username}`}
+                    data-index={idx}
+                    style={{ '--stagger-index': idx } as React.CSSProperties}
+                    className="relative flex aspect-3/4 w-40 shrink-0 flex-col justify-between rounded-xl surface p-3 text-center"
+                  >
+                    <span className="absolute top-2.5 right-2.5 inline-flex items-center rounded-full border border-rev/40 bg-rev/15 px-2 py-0.5 text-[11px] font-medium text-rev">
+                      PM dự án
+                    </span>
 
-                  <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2 pt-3">
-                    <ContactAvatar name={leadName} />
-                    <div className="w-full min-w-0">
-                      <p className="truncate text-sm font-medium text-mist-100">{leadName}</p>
-                      <p className="mt-0.5 truncate text-xs text-mist-400">
-                        {lead.email || `@${lead.username}`}
-                      </p>
+                    <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2 pt-3">
+                      <ContactAvatar name={leadName} />
+                      <div className="w-full min-w-0">
+                        <p className="truncate text-sm font-medium text-mist-100">{leadName}</p>
+                        <p className="mt-0.5 truncate text-xs text-mist-400">
+                          {lead.email || `@${lead.username}`}
+                        </p>
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="h-6 shrink-0" />
-                </div>
-              )
-            })()}
+                    <div className="h-6 shrink-0" />
+                  </div>
+                )
+              })()}
 
             {members.map((m) => {
               const idx = cardIndex++
@@ -103,7 +165,7 @@ export function ProjectMembersSection({
                 : 'Tài khoản không còn tồn tại'
               const contactSub =
                 memberUser?.email || (memberUser?.username ? `@${memberUser.username}` : '-')
-              const roleLabel = m.role === 'VIEWER' ? 'Chỉ xem' : 'Thành viên'
+              const roleLabel = ROLE_BADGE_LABEL[m.role] || m.role
               const isBusy = removingMemberId === m._id
 
               return (
@@ -114,7 +176,7 @@ export function ProjectMembersSection({
                   className="relative flex aspect-3/4 w-40 shrink-0 flex-col justify-between rounded-xl surface p-3 text-center"
                 >
                   <div className="absolute top-2.5 right-2.5">
-                    <Badge tone="neutral">{roleLabel}</Badge>
+                    <Badge tone={m.role === 'LEAD' ? 'success' : 'neutral'}>{roleLabel}</Badge>
                   </div>
 
                   <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2 pt-3">
@@ -125,7 +187,7 @@ export function ProjectMembersSection({
                     </div>
                   </div>
 
-                  {canManageMembers ? (
+                  {canManageMembers && workspace ? (
                     <button
                       type="button"
                       disabled={isBusy || !onRemoveMember}
@@ -143,8 +205,19 @@ export function ProjectMembersSection({
           </div>
         )}
 
-        {showAddModal && (
+        {showAddModal && workspace && (
           <AddProjectMemberModal project={project} onClose={() => setShowAddModal(false)} />
+        )}
+
+        {showCreateWorkspaceModal && (
+          <WorkspaceCreateModal
+            defaultProjectId={project._id}
+            defaultName={project.projectName.slice(0, 100)}
+            onCreated={() => {
+              void fetchProjectById(project._id)
+            }}
+            onClose={() => setShowCreateWorkspaceModal(false)}
+          />
         )}
       </div>
     </Reveal>

@@ -51,7 +51,8 @@ export function ProjectTable({
     return leadId || 'Chưa gán'
   }
 
-  const handleDelete = (p: Project) => {
+  const handleDelete = (p: Project, blockReason: string | null) => {
+    if (blockReason) return
     if (window.confirm(`Xóa dự án "${p.projectName}"?`)) {
       deleteProject(p._id)
     }
@@ -67,7 +68,7 @@ export function ProjectTable({
           </div>
         ) : (
           projects.map((p) => {
-            const { canEdit, canDelete } = getProjectPermissions(p, user)
+            const { canEdit, canDelete, deleteBlockReason } = getProjectPermissions(p, user, nowMs)
             const statusBadge = PROJECT_STATUS[p.status] || {
               label: p.status,
               className: 'border-ink-600 bg-ink-700 text-mist-300',
@@ -123,7 +124,12 @@ export function ProjectTable({
                     </RowButton>
                   )}
                   {canDelete && (
-                    <RowButton kind="danger" onClick={() => handleDelete(p)}>
+                    <RowButton
+                      kind="danger"
+                      disabled={Boolean(deleteBlockReason)}
+                      title={deleteBlockReason || undefined}
+                      onClick={() => handleDelete(p, deleteBlockReason)}
+                    >
                       Xóa
                     </RowButton>
                   )}
@@ -142,7 +148,7 @@ export function ProjectTable({
           ) : (
             projects.map((p, i) => {
               // Chỉ admin/lead mới sửa được; chỉ admin mới xóa được (khớp quyền ở backend)
-              const { canEdit, canDelete } = getProjectPermissions(p, user)
+              const { canEdit, canDelete, deleteBlockReason } = getProjectPermissions(p, user, nowMs)
               const statusBadge = PROJECT_STATUS[p.status] || {
                 label: p.status,
                 className: 'border-ink-600 bg-ink-700 text-mist-300',
@@ -213,7 +219,12 @@ export function ProjectTable({
                         </RowButton>
                       )}
                       {canDelete && (
-                        <RowButton kind="danger" onClick={() => handleDelete(p)}>
+                        <RowButton
+                          kind="danger"
+                          disabled={Boolean(deleteBlockReason)}
+                          title={deleteBlockReason || undefined}
+                          onClick={() => handleDelete(p, deleteBlockReason)}
+                        >
                           Xóa
                         </RowButton>
                       )}

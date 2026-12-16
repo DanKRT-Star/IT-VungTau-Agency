@@ -10,9 +10,9 @@ export const DEFAULT_COLUMNS = [
   { name: 'Xong', isDone: true },
 ]
 
-// Dữ liệu Board mặc định cho một dự án (4 cột)
-export const buildDefaultBoard = (projectId, createdBy = null) => ({
-  projectId,
+// Dữ liệu Board mặc định cho một workspace (4 cột)
+export const buildDefaultBoard = (workspaceId, createdBy = null) => ({
+  workspaceId,
   createdBy,
   columns: DEFAULT_COLUMNS.map((column, index) => ({
     name: column.name,
@@ -21,17 +21,17 @@ export const buildDefaultBoard = (projectId, createdBy = null) => ({
   })),
 })
 
-// Lấy Board của dự án; dự án cũ chưa có thì tạo luôn bảng mặc định.
-// Index unique trên projectId đảm bảo không bao giờ có hai Board cho một dự án.
-export const ensureBoard = async (projectId, userId = null) => {
-  const existing = await Board.findOne({ projectId })
+// Lấy Board của workspace; chưa có thì tạo luôn bảng mặc định.
+// Index unique trên workspaceId đảm bảo không bao giờ có hai Board cho một workspace.
+export const ensureBoard = async (workspaceId, userId = null) => {
+  const existing = await Board.findOne({ workspaceId })
   if (existing) return existing
 
   try {
-    return await Board.create(buildDefaultBoard(projectId, userId))
+    return await Board.create(buildDefaultBoard(workspaceId, userId))
   } catch (error) {
     // Có request khác vừa tạo xong: đọc lại bản đó
-    if (error?.code === 11000) return Board.findOne({ projectId })
+    if (error?.code === 11000) return Board.findOne({ workspaceId })
     throw error
   }
 }
@@ -40,7 +40,7 @@ export const serializeBoard = (board) => {
   const data = typeof board.toObject === 'function' ? board.toObject() : board
   return {
     _id: data._id,
-    projectId: data.projectId,
+    workspaceId: data.workspaceId,
     columns: [...data.columns]
       .sort((a, b) => a.order - b.order)
       .map((column) => ({
@@ -52,4 +52,4 @@ export const serializeBoard = (board) => {
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   }
-}
+}

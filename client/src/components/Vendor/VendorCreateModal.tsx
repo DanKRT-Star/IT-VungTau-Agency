@@ -1,8 +1,10 @@
-import { useForm } from 'react-hook-form'
+import { useMemo } from 'react'
+import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useVendorStore } from '../../stores/useVendorStore'
 import { vendorSchema } from '../../schemas/forms'
 import { FormModal } from '../ui/FormModal'
+import { SearchableSelect } from '../ui/SearchAbleSelect'
 import type { z } from 'zod'
 
 type VendorFormValues = z.infer<typeof vendorSchema>
@@ -13,7 +15,7 @@ interface Props {
 
 export function VendorCreateModal({ onClose }: Props) {
   const { supporters, createVendor, loading, error } = useVendorStore()
-  const { register, handleSubmit } = useForm<VendorFormValues>({
+  const { register, control, handleSubmit } = useForm<VendorFormValues>({
     resolver: zodResolver(vendorSchema),
     defaultValues: {
       name: '',
@@ -22,6 +24,16 @@ export function VendorCreateModal({ onClose }: Props) {
       supporterId: '',
     },
   })
+
+  const supporterOptions = useMemo(
+    () =>
+      supporters.map((s) => ({
+        value: s._id,
+        label: s.fullName,
+        subLabel: s.phone,
+      })),
+    [supporters]
+  )
 
   const submitVendor = async (form: VendorFormValues) => {
     await createVendor({
@@ -64,14 +76,20 @@ export function VendorCreateModal({ onClose }: Props) {
 
         <div>
           <label className="label">Người hỗ trợ phụ trách</label>
-          <select aria-label="Người hỗ trợ" {...register('supporterId')} className="field">
-            <option value="">-- Chọn Người hỗ trợ --</option>
-            {supporters.map((s) => (
-              <option key={s._id} value={s._id}>
-                {s.fullName} ({s.phone})
-              </option>
-            ))}
-          </select>
+          <Controller
+            name="supporterId"
+            control={control}
+            render={({ field }) => (
+              <SearchableSelect
+                ariaLabel="Người hỗ trợ"
+                placeholder="Nhập tên hoặc SĐT người hỗ trợ..."
+                emptyOptionLabel="-- Chọn Người hỗ trợ --"
+                options={supporterOptions}
+                value={field.value ?? ''}
+                onChange={field.onChange}
+              />
+            )}
+          />
         </div>
 
         <div>

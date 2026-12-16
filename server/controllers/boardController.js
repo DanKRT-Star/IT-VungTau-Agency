@@ -1,12 +1,12 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
-import Project from '#models/Project.js'
-import ProjectMember from '#models/ProjectMember.js'
+import Workspace from '#models/Workspace.js'
 import Card from '#models/Card.js'
 import { fail } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { MAX_COLUMNS, ORDER_STEP, ensureBoard, serializeBoard } from '#utils/board.js'
-
+import { asyncHandler } from '#utils/asyncHandler.js'
+import { loadWorkspaceMeta } from '#services/workspaceService.js'
 
 const MAX_NAME_LENGTH = 50
 
@@ -15,21 +15,19 @@ const normalizeName = (value) =>
 
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase()
 
-const loadBoard = (req) => ensureBoard(req.projectAccess.projectId, req.user?._id)
+const loadBoard = (req) => ensureBoard(req.workspaceAccess.workspaceId, req.user?._id)
 
 const respondWithBoard = (res, board, status = StatusCodes.OK) =>
   res.status(status).json({ success: true, data: serializeBoard(board) })
 
 const logColumnAction = async (req, action, summary, details) => {
-  const project = await Project.findById(req.projectAccess.projectId)
-    .select('projectName')
-    .lean()
+  const workspace = await Workspace.findById(req.workspaceAccess.workspaceId).select('name').lean()
   await recordAuditLog({
     req,
     action,
-    targetType: 'Project',
-    targetId: req.projectAccess.projectId,
-    targetName: project?.projectName || '',
+    targetType: 'Workspace',
+    targetId: req.workspaceAccess.workspaceId,
+    targetName: workspace?.name || '',
     summary,
     details,
   })
@@ -47,98 +45,29 @@ const syncColumnCompletion = (boardId, columnId, isDone, userId) =>
       )
 
 // Gói handler: bắt lỗi chung và lỗi ghi đồng thời (VersionError) khi hai người sửa bảng cùng lúc
-const handle = (fn) => async (req, res, next) => {
-  try {
-    await fn(req, res)
-  } catch (error) {
-    if (error?.name === 'VersionError') {
-      return fail(
-        res,
-        StatusCodes.CONFLICT,
-        'Bảng vừa được người khác thay đổi, vui lòng tải lại trang'
-      )
-    }
-    next(error)
-  }
-}
+const handle = (fn) =>
+  asyncHandler(fn, { conflictMessage: 'Bảng vừa được người khác thay đổi, vui lòng tải lại trang' })
 
-// GET /projects/:id/board
+// GET /workspace/:id/board
 const getBoard = handle(async (req, res) => {
+  const { workspaceId, role } = req.workspaceAccess
   const board = await loadBoard(req)
-  const memberRows = await ProjectMember.find({ projectId: req.projectAccess.projectId })
-    .populate('userId', 'displayName username role isActive')
-    .sort({ createdAt: 1 })
-    .lean()
 
-  const project = await Project.findById(req.projectAccess.projectId)
-    .select('projectName status deadline customerId leadId')
-    .populate('customerId', 'fullName')
-    .populate('leadId', 'displayName username role isActive')
-    .lean()
-
-  const members = []
-  if (project?.leadId && project.leadId.isActive !== false) {
-    members.push({
-      userId: String(project.leadId._id),
-      displayName: project.leadId.displayName,
-      username: project.leadId.username,
-      projectRole: 'LEAD',
-    })
-  }
-  for (const row of memberRows) {
-    if (!row.userId || row.userId.isActive === false) continue
-    const uid = String(row.userId._id)
-    if (members.some((m) => m.userId === uid)) continue
-    members.push({
-      userId: uid,
-      displayName: row.userId.displayName,
-      username: row.userId.username,
-      projectRole: row.role === 'VIEWER' ? 'VIEWER' : 'MEMBER',
-    })
-  }
-
-  // Thông tin dự án + quyền của người xem, để trang bảng không cần tải cả workspace
-  const role = req.projectAccess.role
-  const leadId = project?.leadId ? String(project.leadId._id) : null
-  const myRow = memberRows.find((row) => String(row.userId?._id) === String(req.user._id))
-  const projectMeta = {
-    projectName: project?.projectName || '',
-    projectStatus: project?.status,
-    deadline: project?.deadline ?? null,
-    customerName: project?.customerId?.fullName || '',
-    lead: project?.leadId
-      ? {
-          _id: project.leadId._id,
-          displayName: project.leadId.displayName,
-          username: project.leadId.username,
-        }
-      : null,
-    memberCount:
-      memberRows.filter((row) => String(row.userId?._id) !== leadId).length + (leadId ? 1 : 0),
-    myRole: role === 'MEMBER' ? myRow?.role || 'MEMBER' : role,
-    // Khớp boardRoutes: authorizeRole('admin', 'pm') + (admin hoặc lead của dự án)
-    canManage: role === 'ADMIN' || (role === 'LEAD' && req.user.role === 'pm'),
-  }
+  // Thông tin workspace + dự án liên kết (nếu có) + quyền của người xem,
+  // để trang bảng không cần tải cả danh sách workspace
+  const { members, ...workspace } = await loadWorkspaceMeta(workspaceId, req.user, role)
 
   return res.status(StatusCodes.OK).json({
     success: true,
-    data: {
-      ...serializeBoard(board),
-      members,
-      project: projectMeta,
-    },
+    data: { ...serializeBoard(board), members, workspace },
   })
 })
 
-// POST /projects/:id/board/columns   body: { name, isDone? }
+// POST /workspace/:id/board/columns   body: { name, isDone? }
 const createColumn = handle(async (req, res) => {
   const name = normalizeName(req.body?.name)
   if (!name || name.length > MAX_NAME_LENGTH) {
-    return fail(
-      res,
-      StatusCodes.BAD_REQUEST,
-      `Tên cột phải từ 1 đến ${MAX_NAME_LENGTH} ký tự`
-    )
+    return fail(res, StatusCodes.BAD_REQUEST, `Tên cột phải từ 1 đến ${MAX_NAME_LENGTH} ký tự`)
   }
 
   const board = await loadBoard(req)
@@ -161,7 +90,7 @@ const createColumn = handle(async (req, res) => {
   return respondWithBoard(res, board, StatusCodes.CREATED)
 })
 
-// PATCH /projects/:id/board/columns/:columnId   body: { name?, isDone? }
+// PATCH /workspace/:id/board/columns/:columnId   body: { name?, isDone? }
 const updateColumn = handle(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.columnId)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy cột')
@@ -177,11 +106,7 @@ const updateColumn = handle(async (req, res) => {
   if (Object.hasOwn(body, 'name')) {
     const name = normalizeName(body.name)
     if (!name || name.length > MAX_NAME_LENGTH) {
-      return fail(
-        res,
-        StatusCodes.BAD_REQUEST,
-        `Tên cột phải từ 1 đến ${MAX_NAME_LENGTH} ký tự`
-      )
+      return fail(res, StatusCodes.BAD_REQUEST, `Tên cột phải từ 1 đến ${MAX_NAME_LENGTH} ký tự`)
     }
     if (
       board.columns.some(
@@ -205,7 +130,9 @@ const updateColumn = handle(async (req, res) => {
       if (!body.isDone && column.isDone && doneCount <= 1) {
         return fail(res, StatusCodes.BAD_REQUEST, 'Bảng phải có ít nhất một cột hoàn thành')
       }
-      changes.push(`Cột hoàn thành: ${column.isDone ? 'có' : 'không'} → ${body.isDone ? 'có' : 'không'}`)
+      changes.push(
+        `Cột hoàn thành: ${column.isDone ? 'có' : 'không'} → ${body.isDone ? 'có' : 'không'}`
+      )
       column.isDone = body.isDone
       doneChanged = true
     }
@@ -224,7 +151,7 @@ const updateColumn = handle(async (req, res) => {
   return respondWithBoard(res, board)
 })
 
-// PATCH /projects/:id/board/columns/reorder   body: { columnIds: [...] } (đủ tất cả cột, theo thứ tự mới)
+// PATCH /workspace/:id/board/columns/reorder   body: { columnIds: [...] } (đủ tất cả cột, theo thứ tự mới)
 const reorderColumns = handle(async (req, res) => {
   const requested = req.body?.columnIds
   if (!Array.isArray(requested)) {
@@ -253,7 +180,7 @@ const reorderColumns = handle(async (req, res) => {
   return respondWithBoard(res, board)
 })
 
-// DELETE /projects/:id/board/columns/:columnId
+// DELETE /workspace/:id/board/columns/:columnId
 const deleteColumn = handle(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.columnId)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy cột')
@@ -289,4 +216,4 @@ const deleteColumn = handle(async (req, res) => {
   return respondWithBoard(res, board)
 })
 
-export { getBoard, createColumn, updateColumn, reorderColumns, deleteColumn }
+export { getBoard, createColumn, updateColumn, reorderColumns, deleteColumn }

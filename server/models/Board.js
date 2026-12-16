@@ -10,13 +10,13 @@ const columnSchema = new mongoose.Schema({
   isDone: { type: Boolean, default: false },
 })
 
-// Mỗi dự án có đúng một Board. Những thứ tăng không giới hạn (task, user story,
+// Mỗi workspace có đúng một Board. Những thứ tăng không giới hạn (task, user story,
 // lịch sử, comment) sẽ nằm ở collection riêng và tham chiếu về boardId.
 const boardSchema = new mongoose.Schema(
   {
-    projectId: {
+    workspaceId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'Project',
+      ref: 'Workspace',
       required: true,
       unique: true,
     },
@@ -28,4 +28,4 @@ const boardSchema = new mongoose.Schema(
 
 const Board = mongoose.model('Board', boardSchema)
 
-export default Board
+export default Board

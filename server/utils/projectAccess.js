@@ -1,95 +1,75 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
-import ProjectMember from '#models/ProjectMember.js'
 import { fail } from '#utils/response.js'
+import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { asyncHandler } from '#utils/asyncHandler.js'
+import { toIdString } from '#utils/ids.js'
 
 // Vai trò của một người trong một dự án:
 //   ADMIN  : admin hệ thống, thấy và làm mọi thứ
 //   LEAD   : PM phụ trách dự án (Project.leadId)
-//   MEMBER : được lead mời (ProjectMember.role = MEMBER hoặc VIEWER)
 //   null   : không liên quan đến dự án
+// Dự án không còn danh sách thành viên: thành viên nằm ở Workspace (xem utils/workspaceAccess.js).
 
-// Dùng cho danh sách: trả filter Mongo + tập id dự án mà user là member
+// Dùng cho danh sách: trả filter Mongo. Admin thấy hết, PM chỉ thấy dự án mình phụ trách,
+// các vai trò khác không thấy dự án nào (họ làm việc trong workspace).
 export const getProjectScope = async (user) => {
   if (user.role === 'admin') {
     return { filter: {}, memberProjectIds: new Set() }
   }
-  const rows = await ProjectMember.find({ userId: user._id }).select('projectId').lean()
-  const ids = rows.map((r) => r.projectId)
-  return {
-    filter: { $or: [{ leadId: user._id }, { _id: { $in: ids } }] },
-    memberProjectIds: new Set(ids.map(String)),
-  }
+  return { filter: { leadId: user._id }, memberProjectIds: new Set() }
 }
-
-// leadId có thể là ObjectId hoặc document đã populate (populate('leadId') trong projectController)
-const idOf = (value) => String(value?._id ?? value ?? '')
 
 // Vai trò trong từng dự án của danh sách (đã lọc bằng getProjectScope nên không có null)
 export const roleFromScope = (user, project) => {
   if (user.role === 'admin') return 'ADMIN'
-  if (project.leadId && idOf(project.leadId) === String(user._id)) return 'LEAD'
+  if (project.leadId && toIdString(project.leadId) === String(user._id)) return 'LEAD'
   return 'MEMBER'
 }
 
-// Dự án ở các trạng thái này thì bảng công việc (cột, thẻ, task) chỉ được xem, không được sửa.
-// Admin mở lại dự án (PATCH /:id/status) để tiếp tục chỉnh sửa.
-export const LOCKED_PROJECT_STATUSES = ['COMPLETED', 'CANCELLED']
-
 // Middleware cho các route có :id là id dự án.
 // allowedRoles mặc định cho mọi người có liên quan; truyền ['ADMIN', 'LEAD'] cho thao tác ghi.
-export const requireProjectAccess =
-  (allowedRoles = ['ADMIN', 'LEAD', 'MEMBER']) =>
-  async (req, res, next) => {
-    try {
-      if (!mongoose.isValidObjectId(req.params.id)) {
-        return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
-      }
-      const project = await Project.findOne({ _id: req.params.id, archivedAt: null }).select(
-        '_id leadId status'
-      )
-      if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
-
-      let role = null
-      if (req.user.role === 'admin') {
-        role = 'ADMIN'
-      } else if (project.leadId && String(project.leadId) === String(req.user._id)) {
-        role = 'LEAD'
-      } else {
-        const membership = await ProjectMember.exists({
-          projectId: project._id,
-          userId: req.user._id,
-        })
-        if (membership) role = 'MEMBER'
-      }
-
-      // Không liên quan: trả 404 để không lộ việc dự án có tồn tại
-      if (!role) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
-      if (!allowedRoles.includes(role)) {
-        return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền thực hiện thao tác này')
-      }
-
-      req.projectAccess = { projectId: project._id, role, status: project.status }
-      next()
-    } catch (error) {
-      next(error)
+export const requireProjectAccess = (allowedRoles = ['ADMIN', 'LEAD']) =>
+  asyncHandler(async (req, res, next) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
     }
-  }
-
-// Đặt SAU requireProjectAccess trên các route ghi của bảng công việc
-export const requireProjectOpen = (req, res, next) => {
-  const status = req.projectAccess?.status
-  if (LOCKED_PROJECT_STATUSES.includes(status)) {
-    const label = status === 'COMPLETED' ? 'đã hoàn thành' : 'đã bị hủy'
-    return fail(
-      res,
-      StatusCodes.CONFLICT,
-      `Dự án ${label} nên bảng công việc bị khóa. Admin có thể mở lại dự án để tiếp tục chỉnh sửa.`
+    const project = await Project.findOne({ _id: req.params.id, archivedAt: null }).select(
+      '_id leadId'
     )
-  }
-  next()
-}
+    if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+
+    let role = null
+    if (req.user.role === 'admin') {
+      role = 'ADMIN'
+    } else if (project.leadId && String(project.leadId) === String(req.user._id)) {
+      role = 'LEAD'
+    }
+
+    // Không liên quan: trả 404 để không lộ việc dự án có tồn tại
+    if (!role) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+    if (!allowedRoles.includes(role)) {
+      return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền thực hiện thao tác này')
+    }
+
+    req.projectAccess = { projectId: project._id, role }
+    next()
+  })
+
+// Thao tác ghi trên dự án: người dùng phải là admin / PM và (admin hoặc lead của dự án).
+// Dùng trực tiếp làm middleware: router.put('/:id', requireProjectManager, handler)
+export const requireProjectManager = [
+  authorizeRole('admin', 'pm'),
+  requireProjectAccess(['ADMIN', 'LEAD']),
+]
+
+// Vai trò trong dự án có quyền quản lý (xem toàn bộ, sửa, kéo thẻ tự do)
+export const isManagerRole = (projectRole) => projectRole === 'ADMIN' || projectRole === 'LEAD'
+
+// Có được quản lý bảng công việc của dự án không: admin, hoặc PM là lead của dự án
+export const canManageProject = (user, isLead) =>
+  user.role === 'admin' || (isLead && user.role === 'pm')
 
 // Serializer theo vai trò, dùng danh sách trường được phép (allowlist) thay vì xóa từng trường nhạy cảm,
 // để thêm field mới vào model sau này không vô tình lộ ra cho member.
@@ -131,3 +111,19 @@ export const serializeProject = (data, role) => {
     updatedAt: data.updatedAt,
   }
 }
+
+export const requireProjectOpen = asyncHandler(async (req, res, next) => {
+  const projectId = req.projectAccess?.projectId ?? req.params.id
+  const project = await Project.findById(projectId).select('status archivedAt').lean()
+  if (!project || project.archivedAt) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+  }
+  if (['COMPLETED', 'CANCELLED'].includes(project.status)) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      'Dự án đã hoàn thành hoặc hủy, không thể thực hiện thao tác chỉnh sửa'
+    )
+  }
+  next()
+})

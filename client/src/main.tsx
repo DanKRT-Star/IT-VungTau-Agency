@@ -58,7 +58,7 @@ const router = createBrowserRouter([
           },
           { path: 'personal', element: <PersonalPage /> },
           { path: 'workspace', element: <WorkspacePage/>},
-          { path: 'workspace/:projectId', element: <BoardDetailPage/>},
+          { path: 'workspace/:workspaceId', element: <BoardDetailPage/>},
           {
             path: 'audit-logs',
             element: <ProtectedRoute roles={['admin']} />,

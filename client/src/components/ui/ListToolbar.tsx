@@ -22,7 +22,7 @@ export function ListToolbar({
         event.preventDefault()
         onSubmit?.(event)
       }}
-      className="flex flex-wrap items-end gap-3"
+      className="flex flex-wrap items-end gap-3 w-full"
     >
       <label className="grid min-w-56 flex-1 gap-1.5 text-xs font-semibold text-mist-100">
         Tìm kiếm

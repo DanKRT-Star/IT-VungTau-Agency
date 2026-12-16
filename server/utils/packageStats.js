@@ -1,5 +1,4 @@
-const idOf = (value) =>
-  String(value && typeof value === 'object' && value._id ? value._id : value || '')
+import { toIdString } from '#utils/ids.js'
 
 export const addRecentPackageTransactions = (event, sixMonthsAgo, now, counts) => {
   const occurredAt = new Date(event.occurredAt)
@@ -11,7 +10,7 @@ export const addRecentPackageTransactions = (event, sixMonthsAgo, now, counts) =
   }
 
   for (const line of event.lines || []) {
-    const packageId = idOf(line.packageId)
+    const packageId = toIdString(line.packageId)
     if (line.kind !== 'SERVICE' || !packageId) continue
     counts.set(packageId, (counts.get(packageId) || 0) + 1)
   }

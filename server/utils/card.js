@@ -19,7 +19,7 @@ export const serializeCard = (card, commentCount = undefined) => {
 
   return {
     _id: data._id,
-    projectId: data.projectId,
+    workspaceId: data.workspaceId,
     boardId: data.boardId,
     columnId: data.columnId,
     title: data.title,

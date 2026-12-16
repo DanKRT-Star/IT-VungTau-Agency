@@ -64,3 +64,12 @@ export interface CreateTargetLogPayload {
   note?: string
   periodKey?: string
 }
+
+export interface UpdateRecurringTargetPayload {
+  title?: string
+  category?: TargetCategory
+  targetCount?: number
+  unitLabel?: string
+  assignees?: string[]
+  endDate?: string | null
+}

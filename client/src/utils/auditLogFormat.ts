@@ -59,6 +59,8 @@ export const TARGET_LABELS: Record<string, string> = {
   Supporter: 'Người hỗ trợ',
   Service: 'Dịch vụ',
   Project: 'Dự án',
+  Workspace: 'Workspace',
+  RecurringTarget: 'Chỉ tiêu định kỳ',
   Invoice: 'Hóa đơn',
 }
 

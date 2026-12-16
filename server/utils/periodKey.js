@@ -1,4 +1,4 @@
-import { toVnShifted } from '#utils/time.js'
+import { DAY_MS, toVnShifted } from '#utils/time.js'
 
 // Tuần / tháng tính theo ngày Việt Nam, không phụ thuộc múi giờ của server
 
@@ -9,7 +9,7 @@ export const getWeekPeriodKey = (inputDate = new Date()) => {
   const dayNum = utcDate.getUTCDay() || 7
   utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum)
   const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1))
-  const weekNo = Math.ceil(((utcDate - yearStart) / 86400000 + 1) / 7)
+  const weekNo = Math.ceil(((utcDate - yearStart) / DAY_MS + 1) / 7)
   return `${utcDate.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`
 }
 

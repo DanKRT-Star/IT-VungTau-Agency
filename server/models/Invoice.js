@@ -21,6 +21,8 @@ const invoiceSchema = new mongoose.Schema(
   {
     invoiceNumber: { type: String, required: true, unique: true },
     projectId: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
+    // PM phụ trách dự án tại thời điểm xuất hóa đơn (snapshot, dùng để phân quyền xem khi dự án đã bị xóa)
+    leadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
     sourceType: { type: String, enum: ['SALE', 'RENEWAL'], required: true },
     issuedAt: { type: Date, required: true, default: Date.now },
@@ -39,6 +41,14 @@ const invoiceSchema = new mongoose.Schema(
   },
   { timestamps: true }
 )
+
+// Hóa đơn bất biến: sau khi tạo chỉ cho đổi trạng thái thanh toán
+invoiceSchema.pre('save', function () {
+  if (this.isNew) return
+  const allowed = new Set(['paymentStatus', 'paidAt', 'updatedAt'])
+  const illegal = this.modifiedPaths().filter((p) => !allowed.has(p))
+  if (illegal.length) throw new Error(`Hóa đơn bất biến, không được sửa: ${illegal.join(', ')}`)
+})
 
 const Invoice = mongoose.model('Invoice', invoiceSchema)
 

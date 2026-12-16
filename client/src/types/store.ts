@@ -19,9 +19,24 @@ import type { AuditLog, AuditLogFilters, AuditLogPagination } from './auditLog'
 import type { Invoice } from './invoice'
 import type { StatsOverview } from './stats'
 import type { Board } from "./board"
-import type { WorkspaceBoard } from "./workspace"
+import type {
+  WorkspaceBoard,
+  WorkspaceCreatePayload,
+  WorkspaceMemberItem,
+  WorkspaceMemberRole,
+  WorkspaceMeta,
+  WorkspaceUpdatePayload,
+} from "./workspace"
 import type { BoardCardItem, CardCommentItem } from "./card"
 import type { KpiReportScope, StaffKpi } from "./kpi"
+import type {
+  CreateRecurringTargetPayload,
+  CreateTargetLogPayload,
+  RecurringTargetItem,
+  TargetAssigneeUser,
+  TargetFrequency,
+  UpdateRecurringTargetPayload,
+} from './target'
 
 export interface CustomerState {
   customers: Customer[]
@@ -111,11 +126,6 @@ export interface ProjectState {
     payload?: { reason?: string }
   ) => Promise<Project | null>
   undoCancelServiceItem: (projectId: string, itemId: string) => Promise<Project | null>
-  addProjectMember: (
-    projectId: string,
-    payload: { userId: string; role?: 'MEMBER' | 'VIEWER' }
-  ) => Promise<boolean>
-  removeProjectMember: (projectId: string, memberId: string) => Promise<boolean>
   updateProjectStatus: (
     projectId: string,
     payload: { status: ProjectStatus; reason?: string }
@@ -200,12 +210,31 @@ export interface StaffState {
 
 export interface WorkspaceState {
   boards: WorkspaceBoard[]
+  membersByWorkspace: Record<string, WorkspaceMemberItem[]>
   // Người dùng sở hữu dữ liệu đang lưu. Khác người đang đăng nhập thì coi như rỗng (tránh lộ dữ liệu giữa các tài khoản)
   ownerId: string | null
   loading: boolean
+  saving: boolean
+  loadingMembers: boolean
   error: string | null
   reset: () => void
-  fetchWorkspace: () => Promise<void>
+  fetchWorkspace: (projectId?: string) => Promise<void>
+  createWorkspace: (payload: WorkspaceCreatePayload) => Promise<WorkspaceMeta | null>
+  updateWorkspace: (workspaceId: string, payload: WorkspaceUpdatePayload) => Promise<WorkspaceMeta | null>
+  archiveWorkspace: (workspaceId: string) => Promise<boolean>
+  linkProject: (workspaceId: string, projectId: string) => Promise<WorkspaceMeta | null>
+  unlinkProject: (workspaceId: string) => Promise<WorkspaceMeta | null>
+  fetchMembers: (workspaceId: string) => Promise<WorkspaceMemberItem[]>
+  addMember: (
+    workspaceId: string,
+    payload: { userId: string; role?: WorkspaceMemberRole }
+  ) => Promise<boolean>
+  updateMemberRole: (
+    workspaceId: string,
+    memberId: string,
+    role: WorkspaceMemberRole
+  ) => Promise<boolean>
+  removeMember: (workspaceId: string, memberId: string) => Promise<boolean>
 }
 
 export interface BoardState {
@@ -214,25 +243,26 @@ export interface BoardState {
   saving: boolean
   error: string | null
   reset: () => void
-  fetchBoard: (projectId: string) => Promise<Board | null>
+  fetchBoard: (workspaceId: string) => Promise<Board | null>
   createColumn: (
-    projectId: string,
+    workspaceId: string,
     payload: { name: string; isDone?: boolean }
   ) => Promise<boolean>
   updateColumn: (
-    projectId: string,
+    workspaceId: string,
     columnId: string,
     payload: { name?: string; isDone?: boolean }
   ) => Promise<boolean>
-  reorderColumns: (projectId: string, columnIds: string[]) => Promise<boolean>
-  deleteColumn: (projectId: string, columnId: string) => Promise<boolean>
-  // Cập nhật trạng thái dự án hiển thị trên đầu trang bảng (sau khi đổi trạng thái thành công)
+  reorderColumns: (workspaceId: string, columnIds: string[]) => Promise<boolean>
+  deleteColumn: (workspaceId: string, columnId: string) => Promise<boolean>
+  setWorkspaceMeta: (workspaceId: string, meta: WorkspaceMeta) => void
+  // Cập nhật trạng thái / hạn bàn giao dự án liên kết hiển thị trên đầu trang bảng
   setProjectStatus: (projectId: string, status: ProjectStatus) => void
   setProjectDeadline: (projectId: string, deadline: string | null) => void
 }
 
 export interface CardStoreState {
-  cardsByProject: Record<string, BoardCardItem[]>
+  cardsByWorkspace: Record<string, BoardCardItem[]>
   loadingCards: boolean
   activeCardId: string | null
   comments: CardCommentItem[]
@@ -241,11 +271,11 @@ export interface CardStoreState {
   error: string | null
 
   reset: () => void
-  fetchCards: (projectId: string) => Promise<void>
-  openCardModal: (projectId: string, cardId: string) => Promise<void>
+  fetchCards: (workspaceId: string) => Promise<void>
+  openCardModal: (workspaceId: string, cardId: string) => Promise<void>
   closeCardModal: () => void
   createCard: (
-    projectId: string,
+    workspaceId: string,
     payload: {
       columnId: string
       title: string
@@ -256,7 +286,7 @@ export interface CardStoreState {
     }
   ) => Promise<boolean>
   updateCard: (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     payload: {
       title?: string
@@ -267,33 +297,25 @@ export interface CardStoreState {
     }
   ) => Promise<boolean>
   moveCard: (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     payload: { targetColumnId: string; targetIndex?: number }
   ) => Promise<boolean>
-  deleteCard: (projectId: string, cardId: string) => Promise<boolean>
+  deleteCard: (workspaceId: string, cardId: string) => Promise<boolean>
   addTask: (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     payload: { title: string; assigneeId?: string | null }
   ) => Promise<boolean>
   toggleTaskDone: (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     taskId: string,
     isDone: boolean
   ) => Promise<boolean>
-  removeTask: (projectId: string, cardId: string, taskId: string) => Promise<boolean>
-  addComment: (projectId: string, cardId: string, content: string) => Promise<boolean>
+  removeTask: (workspaceId: string, cardId: string, taskId: string) => Promise<boolean>
+  addComment: (workspaceId: string, cardId: string, content: string) => Promise<boolean>
 }
-
-import type {
-  CreateRecurringTargetPayload,
-  CreateTargetLogPayload,
-  RecurringTargetItem,
-  TargetAssigneeUser,
-  TargetFrequency,
-} from './target'
 
 export interface TargetStoreState {
   frequency: TargetFrequency
@@ -308,6 +330,8 @@ export interface TargetStoreState {
   fetchTargets: (frequency?: TargetFrequency, period?: string) => Promise<void>
   fetchStaff: () => Promise<void>
   createTarget: (payload: CreateRecurringTargetPayload) => Promise<boolean>
+  updateTarget: (targetId: string, payload: UpdateRecurringTargetPayload) => Promise<boolean>
   addTargetLog: (targetId: string, payload: CreateTargetLogPayload) => Promise<boolean>
+  deleteTargetLog: (targetId: string, logId: string) => Promise<boolean>
   archiveTarget: (targetId: string) => Promise<boolean>
 }

@@ -2,6 +2,7 @@ import type { AuthUser } from "./auth"
 import type { Customer } from "./customer"
 import type { ServiceCatalog } from "./service"
 import type { Vendor } from "./vendor"
+import type { WorkspaceMemberItem } from "./workspace"
 
 // Một lần gia hạn của một gói (giá được lưu lại tại thời điểm gia hạn)
 export interface ProjectRenewal {
@@ -27,11 +28,11 @@ export interface ProjectStatusChange {
   reason?: string
 }
 
-export interface ProjectMemberItem {
+export type ProjectMemberItem = WorkspaceMemberItem
+
+export interface ProjectLinkedWorkspace {
   _id: string
-  role: 'MEMBER' | 'VIEWER'
-  createdAt?: string
-  user: Pick<AuthUser, '_id' | 'displayName' | 'username' | 'email' | 'role'> | string
+  name: string
 }
 
 // Một lần nhắc hạn đã gửi (mốc 30/15/7/3/1 ngày)
@@ -97,7 +98,10 @@ export interface Project {
   customerId: Customer | string
   // PM phụ trách dự án; null với dự án cũ chưa được gán
   leadId?: AuthUser | string | null
+  // Thành viên của workspace đang liên kết (rỗng nếu chưa liên kết workspace)
   members?: ProjectMemberItem[]
+  // Workspace đang liên kết với dự án (chỉ có ở GET /projects/:id hoặc response chi tiết)
+  workspace?: ProjectLinkedWorkspace | null
   projectName: string
   websiteDevCost?: number
   websiteDevFee: number
@@ -128,6 +132,8 @@ export interface ProjectCreatePayload {
   discount?: number
   deadline?: string | null
   serviceItems: ProjectServiceItem[]
+  createWorkspace?: boolean
+  workspaceName?: string
 }
 
 export type ProjectUpdatePayload = Partial<

@@ -2,9 +2,9 @@ import mongoose from 'mongoose'
 
 const cardCommentSchema = new mongoose.Schema(
   {
-    projectId: {
+    workspaceId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'Project',
+      ref: 'Workspace',
       required: true,
       index: true,
     },
@@ -19,7 +19,7 @@ const cardCommentSchema = new mongoose.Schema(
       ref: 'User',
       required: true,
     },
-    // Lưu vai trò tại thời điểm gửi để hiển thị badge (Admin / PM / Thành viên)
+    // Lưu vai trò trong workspace tại thời điểm gửi để hiển thị badge (Admin / PM / Thành viên)
     authorProjectRole: {
       type: String,
       enum: ['ADMIN', 'LEAD', 'MEMBER'],
@@ -39,4 +39,4 @@ cardCommentSchema.index({ cardId: 1, createdAt: 1 })
 
 const CardComment = mongoose.model('CardComment', cardCommentSchema)
 
-export default CardComment
+export default CardComment

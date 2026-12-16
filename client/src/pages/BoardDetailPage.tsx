@@ -2,21 +2,23 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { DragDropProvider, DragOverlay } from '@dnd-kit/react'
 import { Reveal } from '../components/Animation/Reveal'
-import { AddProjectMemberModal } from '../components/Project/AddProjectMemberModal'
 import { SegmentedTabs } from '../components/ui/SegmentedTabs'
+import { AddWorkspaceMemberModal } from '../components/Workspace/AddWorkspaceMemberModal'
 import { BoardColumnLane, ColumnVisualContent } from '../components/Workspace/BoardColumnLane'
+import { CardVisualContent } from '../components/Workspace/BoardCardItem'
 import { CardDetailModal } from '../components/Workspace/CardDetailModal'
 import { CreateCardModal } from '../components/Workspace/CreateCardModal'
 import { ProjectDeadlineModal } from '../components/Workspace/ProjectDeadlineModal'
 import { ProjectStatusModal } from '../components/Workspace/ProjectStatusModal'
+import { WorkspaceSettingsModal } from '../components/Workspace/WorkspaceSettingsModal'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useBoardStore } from '../stores/useBoardStore'
 import { useCardStore } from '../stores/useCardStore'
 import { useProjectStore } from '../stores/useProjectStore'
+import { useWorkspaceStore } from '../stores/useWorkspaceStore'
 import type { BoardColumn } from '../types/board'
 import type { BoardCardItem, ProjectBoardRole, ProjectMemberOption } from '../types/card'
-import type { ProjectMemberItem } from '../types/project'
-import { getProjectPermissions } from '../utils/projectPermissions'
+import type { WorkspaceMemberItem, WorkspaceMemberRole } from '../types/workspace'
 import {
   MAX_BOARD_COLUMNS,
   PROJECT_STATUS_LABEL,
@@ -24,11 +26,16 @@ import {
   ROLE_LABEL,
   ROLE_STYLE,
 } from '../utils/workspace'
-import { CardVisualContent } from '@/components/Workspace/BoardCardItem'
 
 type WorkspaceTab = 'board' | 'members'
 
 const NO_COLUMNS: Set<string> = new Set()
+
+const MEMBER_ROLE_LABEL: Record<WorkspaceMemberRole, string> = {
+  LEAD: 'Phụ trách (PM)',
+  MEMBER: 'Thành viên',
+  VIEWER: 'Chỉ xem',
+}
 
 // Deadline lưu dạng ISO của 00:00 UTC ngày được chọn: lấy phần ngày, không đổi múi giờ
 const formatDeadlineDate = (iso: string) => {
@@ -110,22 +117,30 @@ const reorderColumnPreview = (
 }
 
 export function BoardDetailPage() {
-  const { projectId } = useParams<{ projectId: string }>()
+  const { workspaceId } = useParams<{ workspaceId: string }>()
+  const navigate = useNavigate()
+
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('board')
   const [creatingInColumnId, setCreatingInColumnId] = useState<string | null>(null)
   const [showStatusModal, setShowStatusModal] = useState(false)
   const [showDeadlineModal, setShowDeadlineModal] = useState(false)
+  const [showSettingsModal, setShowSettingsModal] = useState(false)
   const [showAddMemberModal, setShowAddMemberModal] = useState(false)
-  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
-
-  const projects = useProjectStore((s) => s.projects)
-  const fetchProjectById = useProjectStore((s) => s.fetchProjectById)
-  const updateProjectStatus = useProjectStore((s) => s.updateProjectStatus)
-  const updateProjectDeadline = useProjectStore((s) => s.updateProjectDeadline)
-  const removeProjectMember = useProjectStore((s) => s.removeProjectMember)
-  const navigate = useNavigate()
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null)
 
   const user = useAuthStore((s) => s.user)
+  const updateProjectStatus = useProjectStore((s) => s.updateProjectStatus)
+  const updateProjectDeadline = useProjectStore((s) => s.updateProjectDeadline)
+
+  const {
+    membersByWorkspace,
+    loadingMembers,
+    saving: workspaceSaving,
+    fetchMembers,
+    updateMemberRole,
+    removeMember,
+  } = useWorkspaceStore()
+
   const {
     boards,
     loading,
@@ -139,7 +154,7 @@ export function BoardDetailPage() {
   } = useBoardStore()
 
   const {
-    cardsByProject,
+    cardsByWorkspace,
     activeCardId,
     comments,
     loadingDetail,
@@ -154,13 +169,12 @@ export function BoardDetailPage() {
 
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null)
   const [draftCards, setDraftCards] = useState<BoardCardItem[] | null>(null)
-  // Bản sao đồng bộ của draftCards: onDragEnd luôn đọc đúng vị trí đang hiển thị lúc thả,
-  // không phụ thuộc vào việc `target` lúc thả là thẻ nào hay chính thẻ đang kéo
   const draftCardsRef = useRef<BoardCardItem[] | null>(null)
   const updateDraftCards = (next: BoardCardItem[] | null) => {
     draftCardsRef.current = next
     setDraftCards(next)
   }
+
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null)
   const [draftColumns, setDraftColumns] = useState<BoardColumn[] | null>(null)
   const draftColumnsRef = useRef<BoardColumn[] | null>(null)
@@ -168,38 +182,31 @@ export function BoardDetailPage() {
     draftColumnsRef.current = next
     setDraftColumns(next)
   }
+
   const [newName, setNewName] = useState('')
   const [newIsDone, setNewIsDone] = useState(false)
 
   useEffect(() => {
-    if (!projectId) return
-    void fetchBoard(projectId)
-    void fetchCards(projectId)
-  }, [projectId, fetchBoard, fetchCards])
+    if (!workspaceId) return
+    void fetchBoard(workspaceId)
+    void fetchCards(workspaceId)
+  }, [workspaceId, fetchBoard, fetchCards])
 
   useEffect(() => {
-    if (activeTab === 'members' && projectId) {
-      void fetchProjectById(projectId)
+    if (activeTab === 'members' && workspaceId) {
+      void fetchMembers(workspaceId)
     }
-  }, [activeTab, projectId, fetchProjectById])
+  }, [activeTab, workspaceId, fetchMembers])
 
-  const board = projectId ? boards[projectId] : undefined
-  const project = useMemo(
-    () => projects.find((p) => p._id === projectId),
-    [projects, projectId]
-  )
-
-  // Thông tin dự án và quyền của người xem đi kèm GET /board, không cần tải cả workspace
-  const meta = board?.project
+  const board = workspaceId ? boards[workspaceId] : undefined
+  const meta = board?.workspace
+  const linkedProject = meta?.project ?? null
   const canManage = !!meta?.canManage
 
-  const canManageMembers = useMemo(() => {
-    if (project) {
-      const perms = getProjectPermissions(project, user)
-      return perms.isAdmin || perms.isLead
-    }
-    return canManage
-  }, [project, user, canManage])
+  // Dự án liên kết đã hoàn thành / hủy -> bảng công việc ở chế độ chỉ xem (bình luận vẫn mở)
+  const isBoardLocked =
+    !!linkedProject && ['COMPLETED', 'CANCELLED'].includes(linkedProject.status)
+  const canEditBoard = canManage && !isBoardLocked
 
   const projectRole: ProjectBoardRole = useMemo(() => {
     if (user?.role === 'admin' || meta?.myRole === 'ADMIN') return 'ADMIN'
@@ -207,23 +214,25 @@ export function BoardDetailPage() {
     return 'MEMBER'
   }, [user?.role, meta?.myRole])
 
-  // Admin / PM phụ trách: toàn quyền với thẻ. Thành viên (dev): tạo thẻ (tự gán cho mình)
-  // và kéo thẻ của mình giữa các cột không phải cột hoàn thành. Người chỉ xem: không làm được gì.
   const isManagerRole = projectRole === 'ADMIN' || projectRole === 'LEAD'
   const isMemberRole = meta?.myRole === 'MEMBER'
+  const isViewer = meta?.myRole === 'VIEWER'
+
   const doneColumnIds = useMemo(
     () => new Set((board?.columns ?? []).filter((col) => col.isDone).map((col) => col._id)),
     [board?.columns]
   )
   const canDragCardItem = (card: BoardCardItem) => {
+    if (isBoardLocked || isViewer) return false
     if (isManagerRole) return true
     if (!isMemberRole || !user?._id) return false
     return !doneColumnIds.has(card.columnId) && card.assignees.some((a) => a._id === user._id)
   }
   const blockedDropColumnIds = isManagerRole ? NO_COLUMNS : doneColumnIds
+
   const boardCards = useMemo(
-    () => (projectId ? cardsByProject[projectId] || [] : []),
-    [projectId, cardsByProject]
+    () => (workspaceId ? cardsByWorkspace[workspaceId] || [] : []),
+    [workspaceId, cardsByWorkspace]
   )
   const displayedCards = draftCards ?? boardCards
 
@@ -239,9 +248,14 @@ export function BoardDetailPage() {
 
   const boardMembers = board?.members
 
-  const projectMembers: ProjectMemberOption[] = useMemo(() => {
+  const workspaceMembers: ProjectMemberOption[] = useMemo(() => {
     if (boardMembers && boardMembers.length > 0) {
-      return boardMembers
+      return boardMembers.map((m) => ({
+        userId: m.userId,
+        displayName: m.displayName,
+        username: m.username,
+        role: m.role,
+      }))
     }
 
     const map = new Map<string, ProjectMemberOption>()
@@ -250,7 +264,7 @@ export function BoardDetailPage() {
         userId: meta.lead._id,
         displayName: meta.lead.displayName,
         username: meta.lead.username,
-        projectRole: 'LEAD',
+        role: 'LEAD',
       })
     }
     for (const c of boardCards) {
@@ -260,7 +274,7 @@ export function BoardDetailPage() {
             userId: u._id,
             displayName: u.displayName,
             username: u.username,
-            projectRole: 'MEMBER',
+            role: 'MEMBER',
           })
         }
       }
@@ -270,9 +284,24 @@ export function BoardDetailPage() {
 
   // VIEWER chỉ xem: backend không cho gán vào thẻ / task
   const assignableMembers = useMemo(
-    () => projectMembers.filter((m) => m.projectRole !== 'VIEWER'),
-    [projectMembers]
+    () => workspaceMembers.filter((m) => m.role !== 'VIEWER'),
+    [workspaceMembers]
   )
+
+  const detailedMembers: WorkspaceMemberItem[] = useMemo(
+    () => (workspaceId ? membersByWorkspace[workspaceId] || [] : []),
+    [workspaceId, membersByWorkspace]
+  )
+
+  const existingMemberUserIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const m of workspaceMembers) ids.add(m.userId)
+    for (const m of detailedMembers) {
+      const uid = typeof m.user === 'object' && m.user ? m.user._id : m.user
+      if (uid) ids.add(String(uid))
+    }
+    return Array.from(ids)
+  }, [workspaceMembers, detailedMembers])
 
   const columns = useMemo(() => board?.columns ?? [], [board?.columns])
   const displayedColumns = draftColumns ?? columns
@@ -292,7 +321,7 @@ export function BoardDetailPage() {
     }
     return (
       <div className="surface p-8 text-center">
-        <p className="text-sm text-mist-300">{error || 'Không tìm thấy bảng công việc.'}</p>
+        <p className="text-sm text-mist-300">{error || 'Không tìm thấy workspace.'}</p>
         <button
           type="button"
           onClick={() => navigate('/workspace')}
@@ -304,44 +333,59 @@ export function BoardDetailPage() {
     )
   }
 
-  const canAddColumn = canManage && columns.length < MAX_BOARD_COLUMNS
+  const canAddColumn = canEditBoard && columns.length < MAX_BOARD_COLUMNS
+  const totalMemberCount =
+    detailedMembers.length > 0
+      ? detailedMembers.length
+      : (meta?.memberCount ?? workspaceMembers.length)
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault()
     const name = newName.trim()
-    if (!name || !projectId) return
-    if (await createColumn(projectId, { name, isDone: newIsDone })) {
+    if (!name || !workspaceId || !canEditBoard) return
+    if (await createColumn(workspaceId, { name, isDone: newIsDone })) {
       setNewName('')
       setNewIsDone(false)
     }
   }
 
   const handleDelete = (columnId: string, name: string) => {
-    if (!projectId) return
+    if (!workspaceId || !canEditBoard) return
     if (!window.confirm(`Xóa cột "${name}"?`)) return
-    void deleteColumn(projectId, columnId)
+    void deleteColumn(workspaceId, columnId)
   }
 
-  const handleRemoveMember = async (member: ProjectMemberItem) => {
-    if (!projectId || !project) return
-    const memberUser = typeof member.user === 'object' && member.user ? member.user : null
-    const name = memberUser ? memberUser.displayName || memberUser.username : 'thành viên này'
-    if (!window.confirm(`Xóa "${name}" khỏi dự án "${project.projectName}"?`)) return
-
-    setRemovingMemberId(member._id)
+  const handleChangeMemberRole = async (
+    member: WorkspaceMemberItem,
+    nextRole: WorkspaceMemberRole
+  ) => {
+    if (!workspaceId || member.role === nextRole) return
+    setBusyMemberId(member._id)
     try {
-      await removeProjectMember(projectId, member._id)
-      void fetchBoard(projectId)
+      const ok = await updateMemberRole(workspaceId, member._id, nextRole)
+      if (ok) void fetchBoard(workspaceId)
     } finally {
-      setRemovingMemberId(null)
+      setBusyMemberId(null)
     }
   }
 
-  const leadUser =
-    project?.leadId && typeof project.leadId === 'object' ? project.leadId : null
-  const memberItems = project?.members ?? []
-  const totalMemberCount =
-    project ? (leadUser ? 1 : 0) + memberItems.length : (meta?.memberCount ?? projectMembers.length)
+  const handleRemoveMember = async (member: WorkspaceMemberItem) => {
+    if (!workspaceId || !meta) return
+    const memberUser = typeof member.user === 'object' && member.user ? member.user : null
+    const name = memberUser ? memberUser.displayName || memberUser.username : 'thành viên này'
+    if (!window.confirm(`Xóa "${name}" khỏi workspace "${meta.name}"?`)) return
+
+    setBusyMemberId(member._id)
+    try {
+      const ok = await removeMember(workspaceId, member._id)
+      if (ok) {
+        void fetchBoard(workspaceId)
+        void fetchCards(workspaceId)
+      }
+    } finally {
+      setBusyMemberId(null)
+    }
+  }
 
   return (
     <div className="min-w-0 space-y-5">
@@ -354,11 +398,22 @@ export function BoardDetailPage() {
           >
             ← Quay lại Workspace
           </button>
-          {projectId && (
-            <Link to={`/projects/${projectId}`} className="btn btn-ghost">
-              Thông tin dự án
-            </Link>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {linkedProject && user?.role !== 'dev' && (
+              <Link to={`/projects/${linkedProject._id}`} className="btn btn-ghost">
+                Thông tin dự án
+              </Link>
+            )}
+            {canManage && meta && (
+              <button
+                type="button"
+                onClick={() => setShowSettingsModal(true)}
+                className="btn btn-soft px-3 py-1.5 text-xs"
+              >
+                Cài đặt workspace
+              </button>
+            )}
+          </div>
         </div>
       </Reveal>
 
@@ -366,54 +421,81 @@ export function BoardDetailPage() {
         <div className="surface p-5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-lg font-semibold tracking-tight text-mist-100">
-              {meta?.projectName || 'Bảng công việc'}
+              {meta?.name || 'Bảng công việc'}
             </h1>
             {meta && (
               <>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${PROJECT_STATUS_STYLE[meta.projectStatus]}`}
-                >
-                  {PROJECT_STATUS_LABEL[meta.projectStatus]}
-                </span>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${ROLE_STYLE[meta.myRole]}`}
                 >
                   {ROLE_LABEL[meta.myRole]}
                 </span>
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => setShowStatusModal(true)}
-                    className="btn btn-ghost px-2.5 py-1 text-xs"
+                {linkedProject ? (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${PROJECT_STATUS_STYLE[linkedProject.status]}`}
                   >
-                    Đổi trạng thái
-                  </button>
+                    {PROJECT_STATUS_LABEL[linkedProject.status]}
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-ink-600 bg-ink-800 px-2.5 py-0.5 text-xs font-medium text-mist-300">
+                    Workspace độc lập
+                  </span>
                 )}
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => setShowDeadlineModal(true)}
-                    className="btn btn-ghost px-2.5 py-1 text-xs"
-                  >
-                    Hạn bàn giao
-                  </button>
+                {canManage && linkedProject && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowStatusModal(true)}
+                      className="btn btn-ghost px-2.5 py-1 text-xs"
+                    >
+                      Đổi trạng thái
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowDeadlineModal(true)}
+                      className="btn btn-ghost px-2.5 py-1 text-xs"
+                    >
+                      Hạn bàn giao
+                    </button>
+                  </>
                 )}
               </>
             )}
           </div>
+
+          {meta?.description && (
+            <p className="mt-1.5 text-sm text-mist-300">{meta.description}</p>
+          )}
+
           {meta && (
-            <p className="mt-1 text-sm text-mist-400">
-              {meta.customerName || 'Chưa có khách hàng'}
-              {' · '}
-              {meta.lead ? `PM: ${meta.lead.displayName || meta.lead.username}` : 'Chưa gán PM'}
+            <p className="mt-1.5 text-sm text-mist-400">
+              {linkedProject ? (
+                <>
+                  Dự án: <span className="text-mist-200">{linkedProject.projectName}</span>
+                  {' · '}
+                  {linkedProject.customerName || 'Chưa có khách hàng'}
+                  {' · '}
+                  Hạn bàn giao:{' '}
+                  {linkedProject.deadline ? formatDeadlineDate(linkedProject.deadline) : 'chưa đặt'}
+                  {' · '}
+                </>
+              ) : null}
+              {meta.lead
+                ? `Lead: ${meta.lead.displayName || meta.lead.username}`
+                : 'Chưa gán Lead'}
               {' · '}
               {totalMemberCount} thành viên
-              {' · '}
-              Hạn bàn giao: {meta.deadline ? formatDeadlineDate(meta.deadline) : 'chưa đặt'}
             </p>
           )}
         </div>
       </Reveal>
+
+      {isBoardLocked && (
+        <div role="status" className="alert-warning">
+          Dự án liên kết đã hoàn thành hoặc hủy — bảng công việc đang ở chế độ chỉ xem (bạn vẫn có
+          thể bình luận trong thẻ).
+        </div>
+      )}
 
       {(error || cardError) && (
         <div role="alert" className="alert-error">
@@ -438,12 +520,13 @@ export function BoardDetailPage() {
           <Reveal delay={80}>
             <DragDropProvider
               onDragStart={(event) => {
+                if (isBoardLocked) return
                 const source = event.operation.source
                 const id = source?.id ? String(source.id) : null
                 const entityType = source?.data?.entityType
 
                 if (entityType === 'column') {
-                  if (!canManage) return
+                  if (!canEditBoard) return
                   setDraggingColumnId(id)
                   updateDraftColumns(columns)
                   return
@@ -455,6 +538,7 @@ export function BoardDetailPage() {
                 updateDraftCards(boardCards)
               }}
               onDragOver={(event) => {
+                if (isBoardLocked) return
                 const source = event.operation.source
                 const target = event.operation.target
                 const sourceId = source?.id ? String(source.id) : ''
@@ -462,7 +546,7 @@ export function BoardDetailPage() {
                 if (!sourceId || !targetId || sourceId === targetId) return
 
                 if (source?.data?.entityType === 'column') {
-                  if (!canManage) return
+                  if (!canEditBoard) return
                   updateDraftColumns(
                     reorderColumnPreview(
                       draftColumnsRef.current ?? columns,
@@ -493,12 +577,11 @@ export function BoardDetailPage() {
                   ? String(source.id)
                   : draggingColumnId || draggingCardId || ''
                 if (source?.data?.entityType === 'column' || draggingColumnId) {
-                  // Thứ tự cuối cùng chính là bản xem trước đang hiển thị lúc thả
                   const finalCols = event.canceled ? null : draftColumnsRef.current
 
                   setDraggingColumnId(null)
 
-                  if (!projectId || !canManage || !finalCols) {
+                  if (!workspaceId || !canEditBoard || !finalCols) {
                     updateDraftColumns(null)
                     return
                   }
@@ -509,12 +592,12 @@ export function BoardDetailPage() {
                     return
                   }
 
-                  // Giữ thứ tự mới đến khi server xác nhận, tránh cột nhảy về chỗ cũ rồi mới nhảy lại
-                  void reorderColumns(projectId, nextIds).finally(() => updateDraftColumns(null))
+                  void reorderColumns(workspaceId, nextIds).finally(() =>
+                    updateDraftColumns(null)
+                  )
                   return
                 }
 
-                // Vị trí cuối cùng chính là bản xem trước đang hiển thị
                 const finalList = event.canceled || !sourceId ? null : draftCardsRef.current
 
                 setDraggingCardId(null)
@@ -522,7 +605,8 @@ export function BoardDetailPage() {
                 const movedCard = finalList?.find((c) => c._id === sourceId)
                 const sourceCard = boardCards.find((c) => c._id === sourceId)
                 if (
-                  !projectId ||
+                  !workspaceId ||
+                  isBoardLocked ||
                   !sourceCard ||
                   !canDragCardItem(sourceCard) ||
                   !finalList ||
@@ -544,8 +628,7 @@ export function BoardDetailPage() {
                   return
                 }
 
-                // Giữ thẻ ở vị trí mới cho đến khi server xác nhận, tránh nhảy về chỗ cũ rồi mới nhảy lại
-                void moveCard(projectId, sourceId, {
+                void moveCard(workspaceId, sourceId, {
                   targetColumnId: movedCard.columnId,
                   targetIndex: targetIndex >= 0 ? targetIndex : 0,
                 }).finally(() => updateDraftCards(null))
@@ -558,22 +641,25 @@ export function BoardDetailPage() {
                     column={column}
                     cards={displayedCards.filter((c) => c.columnId === column._id)}
                     index={index}
-                    canManage={canManage}
-                    canCreateCard={isManagerRole || (isMemberRole && !column.isDone)}
+                    canManage={canEditBoard}
+                    canCreateCard={
+                      !isBoardLocked && (isManagerRole || (isMemberRole && !column.isDone))
+                    }
                     canDragCard={canDragCardItem}
                     saving={saving || cardSubmitting}
                     onRename={(name) =>
-                      projectId
-                        ? updateColumn(projectId, column._id, { name })
+                      workspaceId && canEditBoard
+                        ? updateColumn(workspaceId, column._id, { name })
                         : Promise.resolve(false)
                     }
                     onToggleDone={() =>
-                      projectId &&
-                      void updateColumn(projectId, column._id, { isDone: !column.isDone })
+                      workspaceId &&
+                      canEditBoard &&
+                      void updateColumn(workspaceId, column._id, { isDone: !column.isDone })
                     }
                     onDelete={() => handleDelete(column._id, column.name)}
                     onOpenCreateCard={(colId) => setCreatingInColumnId(colId)}
-                    onOpenCard={(cardId) => projectId && void openCardModal(projectId, cardId)}
+                    onOpenCard={(cardId) => workspaceId && void openCardModal(workspaceId, cardId)}
                   />
                 ))}
 
@@ -643,7 +729,7 @@ export function BoardDetailPage() {
 
           {!canManage && meta && (
             <p className="text-xs text-mist-400">
-              Chỉ quản trị viên hoặc PM phụ trách mới chỉnh sửa được các cột của bảng.
+              Chỉ quản trị viên hoặc Lead của workspace mới chỉnh sửa được các cột của bảng.
             </p>
           )}
         </>
@@ -656,13 +742,13 @@ export function BoardDetailPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-mist-100">
-                  Danh sách thành viên dự án
+                  Danh sách thành viên workspace
                 </h2>
                 <p className="text-xs text-mist-400">
-                  Quản lý thành viên tham gia dự án và bảng công việc.
+                  Quản lý thành viên và vai trò (Lead / Thành viên / Chỉ xem) trong workspace này.
                 </p>
               </div>
-              {canManageMembers && project && (
+              {canManage && workspaceId && (
                 <button
                   type="button"
                   onClick={() => setShowAddMemberModal(true)}
@@ -673,115 +759,100 @@ export function BoardDetailPage() {
               )}
             </div>
 
-            {project ? (
-              !leadUser && memberItems.length === 0 ? (
-                <p className="py-6 text-center text-sm text-mist-400">
-                  Dự án chưa có Project Manager hay thành viên nào.
-                </p>
-              ) : (
-                <div className="divide-y divide-white/5 rounded-xl border border-white/10">
-                  {leadUser && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            {loadingMembers && detailedMembers.length === 0 ? (
+              <div className="space-y-2" role="status" aria-label="Đang tải thành viên">
+                <div className="shimmer h-14 rounded-xl" />
+                <div className="shimmer h-14 rounded-xl" />
+              </div>
+            ) : detailedMembers.length === 0 ? (
+              <p className="py-6 text-center text-sm text-mist-400">
+                Workspace chưa có thành viên nào.
+              </p>
+            ) : (
+              <div className="divide-y divide-white/5 rounded-xl border border-white/10">
+                {detailedMembers.map((m) => {
+                  const memberUser = typeof m.user === 'object' && m.user ? m.user : null
+                  const name = memberUser
+                    ? memberUser.displayName || memberUser.username
+                    : 'Tài khoản không còn tồn tại'
+                  const username = memberUser?.username ? `@${memberUser.username}` : '-'
+                  const isBusy = busyMemberId === m._id || workspaceSaving
+                  const isPmAccount = memberUser?.role === 'pm'
+                  const isInactive = memberUser?.isActive === false
+
+                  return (
+                    <div
+                      key={m._id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rev/15 text-xs font-semibold text-rev">
-                          {(leadUser.displayName || leadUser.username).slice(0, 2).toUpperCase()}
+                        <div
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                            m.role === 'LEAD'
+                              ? 'bg-rev/15 text-rev'
+                              : 'bg-ink-700 text-mist-200'
+                          }`}
+                        >
+                          {name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-mist-100">
-                            {leadUser.displayName || leadUser.username}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-sm font-medium text-mist-100">{name}</p>
+                            {isInactive && (
+                              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+                                Đã khóa
+                              </span>
+                            )}
+                          </div>
                           <p className="truncate text-xs text-mist-400">
-                            @{leadUser.username}
-                            {leadUser.email ? ` · ${leadUser.email}` : ''}
+                            {username}
+                            {memberUser?.email ? ` · ${memberUser.email}` : ''}
                           </p>
                         </div>
                       </div>
-                      <span className="inline-flex items-center rounded-full border border-rev/40 bg-rev/15 px-2.5 py-1 text-xs font-medium text-rev">
-                        Project Manager
-                      </span>
-                    </div>
-                  )}
 
-                  {memberItems.map((m) => {
-                    const memberUser = typeof m.user === 'object' && m.user ? m.user : null
-                    const name = memberUser
-                      ? memberUser.displayName || memberUser.username
-                      : 'Tài khoản không còn tồn tại'
-                    const username = memberUser?.username ? `@${memberUser.username}` : '-'
-                    const isBusy = removingMemberId === m._id
-
-                    return (
-                      <div
-                        key={m._id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ink-700 text-xs font-semibold text-mist-200">
-                            {name.slice(0, 2).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-mist-100">{name}</p>
-                            <p className="truncate text-xs text-mist-400">
-                              {username}
-                              {memberUser?.email ? ` · ${memberUser.email}` : ''}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                          <span className="rounded-full border border-white/10 bg-ink-800 px-2.5 py-1 text-xs font-medium text-mist-200">
-                            {m.role === 'VIEWER' ? 'Chỉ xem' : 'Thành viên'}
-                          </span>
-                          {canManageMembers && (
+                      <div className="flex items-center gap-2.5">
+                        {canManage ? (
+                          <>
+                            <select
+                              aria-label={`Vai trò của ${name}`}
+                              value={m.role}
+                              disabled={isBusy || !memberUser}
+                              onChange={(e) =>
+                                void handleChangeMemberRole(
+                                  m,
+                                  e.target.value as WorkspaceMemberRole
+                                )
+                              }
+                              className="field h-8 min-w-36 py-0 text-xs"
+                            >
+                              <option value="LEAD" disabled={!isPmAccount}>
+                                Phụ trách (PM)
+                              </option>
+                              <option value="MEMBER">Thành viên</option>
+                              <option value="VIEWER">Chỉ xem</option>
+                            </select>
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleRemoveMember(m)}
                               className="btn btn-danger px-2.5 py-1 text-xs"
                             >
-                              {isBusy ? 'Đang xóa...' : 'Xóa'}
+                              {busyMemberId === m._id ? 'Đang xóa...' : 'Xóa'}
                             </button>
-                          )}
-                        </div>
+                          </>
+                        ) : (
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                              m.role === 'LEAD'
+                                ? 'border border-rev/40 bg-rev/15 text-rev'
+                                : 'border border-white/10 bg-ink-800 text-mist-200'
+                            }`}
+                          >
+                            {MEMBER_ROLE_LABEL[m.role]}
+                          </span>
+                        )}
                       </div>
-                    )
-                  })}
-                </div>
-              )
-            ) : projectMembers.length === 0 ? (
-              <p className="py-6 text-center text-sm text-mist-400">
-                Đang tải danh sách thành viên...
-              </p>
-            ) : (
-              <div className="divide-y divide-white/5 rounded-xl border border-white/10">
-                {projectMembers.map((member) => {
-                  const displayName = member.displayName || member.username
-                  const roleLabel =
-                    member.projectRole === 'LEAD'
-                      ? 'Project Manager'
-                      : member.projectRole === 'VIEWER'
-                        ? 'Chỉ xem'
-                        : 'Thành viên'
-
-                  return (
-                    <div
-                      key={member.userId}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rev/15 text-xs font-semibold text-rev">
-                          {displayName.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-mist-100">
-                            {displayName}
-                          </p>
-                          <p className="truncate text-xs text-mist-400">@{member.username}</p>
-                        </div>
-                      </div>
-                      <span className="rounded-full border border-white/10 bg-ink-800 px-2.5 py-1 text-xs font-medium text-mist-200">
-                        {roleLabel}
-                      </span>
                     </div>
                   )
                 })}
@@ -791,55 +862,71 @@ export function BoardDetailPage() {
         </Reveal>
       )}
 
-      {showAddMemberModal && project && (
-        <AddProjectMemberModal
-          project={project}
+      {showAddMemberModal && workspaceId && (
+        <AddWorkspaceMemberModal
+          workspaceId={workspaceId}
+          existingUserIds={existingMemberUserIds}
+          onAdded={() => {
+            if (workspaceId) void fetchBoard(workspaceId)
+          }}
+          onClose={() => setShowAddMemberModal(false)}
+        />
+      )}
+
+      {showSettingsModal && meta && (
+        <WorkspaceSettingsModal
+          workspace={meta}
+          onArchived={() => navigate('/workspace')}
           onClose={() => {
-            setShowAddMemberModal(false)
-            if (projectId) void fetchBoard(projectId)
+            setShowSettingsModal(false)
+            if (workspaceId) void fetchBoard(workspaceId)
           }}
         />
       )}
 
-      {projectId && meta && showStatusModal && (
+      {linkedProject && meta && showStatusModal && (
         <ProjectStatusModal
-          projectName={meta.projectName}
-          currentStatus={meta.projectStatus}
+          projectName={linkedProject.projectName}
+          currentStatus={linkedProject.status}
           isAdmin={user?.role === 'admin'}
-          onSubmit={(status, reason) => updateProjectStatus(projectId, { status, reason })}
+          onSubmit={(status, reason) =>
+            updateProjectStatus(linkedProject._id, { status, reason })
+          }
           onClose={() => setShowStatusModal(false)}
         />
       )}
 
-      {projectId && meta && showDeadlineModal && (
+      {linkedProject && meta && showDeadlineModal && (
         <ProjectDeadlineModal
-          projectName={meta.projectName}
-          currentDeadline={meta.deadline}
-          onSubmit={(deadline) => updateProjectDeadline(projectId, deadline)}
+          projectName={linkedProject.projectName}
+          currentDeadline={linkedProject.deadline}
+          onSubmit={(deadline) => updateProjectDeadline(linkedProject._id, deadline)}
           onClose={() => setShowDeadlineModal(false)}
         />
       )}
 
-      {projectId && creatingInColumnId && (
+      {workspaceId && creatingInColumnId && !isBoardLocked && (
         <CreateCardModal
           columns={isManagerRole ? columns : columns.filter((col) => !col.isDone)}
           canAssign={isManagerRole}
           defaultColumnId={creatingInColumnId}
           projectMembers={assignableMembers}
           submitting={cardSubmitting}
-          onCreate={(payload) => createCard(projectId, payload)}
+          onCreate={(payload) => createCard(workspaceId, payload)}
           onClose={() => setCreatingInColumnId(null)}
         />
       )}
 
-      {projectId && activeCard && (
+      {workspaceId && activeCard && (
         <CardDetailModal
           key={activeCard._id}
-          projectId={projectId}
+          workspaceId={workspaceId}
           card={activeCard}
           comments={comments}
           loadingDetail={loadingDetail}
           submitting={cardSubmitting}
+          readOnly={isBoardLocked}
+          isViewer={isViewer}
           currentUserId={user?._id}
           projectRole={projectRole}
           projectMembers={assignableMembers}

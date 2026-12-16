@@ -1,6 +1,21 @@
 import { Router } from 'express'
-import { listWorkspaceBoards } from '#controllers/workspaceController.js'
+import {
+  listWorkspaces,
+  getWorkspace,
+  createWorkspace,
+  updateWorkspace,
+  archiveWorkspace,
+  linkProject,
+  unlinkProject,
+} from '#controllers/workspaceController.js'
+import {
+  listMembers,
+  addMember,
+  updateMemberRole,
+  removeMember,
+} from '#controllers/workspaceMemberController.js'
 import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requireWorkspaceAccess } from '#utils/workspaceAccess.js'
 import {
   listTargetsWithProgress,
   createTarget,
@@ -10,24 +25,51 @@ import {
   archiveTarget,
   listTargetStaff,
 } from '#controllers/targetController.js'
+import boardRoutes from './boardRoutes.js'
 
 // Mount SAU protectedRoute, ví dụ:
 //   app.use('/api/v1/workspace', protectedRoute, workspaceRoutes)
 const router = Router()
 
-router.get('/boards', listWorkspaceBoards)
+const manager = authorizeRole('admin', 'pm')
+const leadOrAdmin = requireWorkspaceAccess(['ADMIN', 'LEAD'])
+const anyMember = requireWorkspaceAccess()
 
+// Chỉ tiêu (đăng ký TRƯỚC các route /:id để "targets" không bị hiểu là id workspace)
 router.get('/targets', listTargetsWithProgress)
 // Chỉ admin / PM được tạo và lưu trữ chỉ tiêu
-router.post('/targets', authorizeRole('admin', 'pm'), createTarget)
+router.post('/targets', manager, createTarget)
 // Controller tự trả danh sách rỗng cho người không phải admin / PM
 router.get('/targets/staff', listTargetStaff)
 // Người được giao hoặc admin / PM (kiểm tra trong controller)
 router.post('/targets/:id/logs', addTargetLog)
 // Sửa chỉ tiêu: admin / PM
-router.patch('/targets/:id', authorizeRole('admin', 'pm'), updateTarget)
+router.patch('/targets/:id', manager, updateTarget)
 // Xóa lượt nộp nhầm: admin / PM hoặc chính người nộp (kiểm tra trong controller)
 router.delete('/targets/:id/logs/:logId', deleteTargetLog)
-router.delete('/targets/:id', authorizeRole('admin', 'pm'), archiveTarget)
+router.delete('/targets/:id', manager, archiveTarget)
+
+// Danh sách workspace (/boards giữ lại làm alias cho FE cũ)
+router.get('/', listWorkspaces)
+router.get('/boards', listWorkspaces)
+router.post('/', manager, createWorkspace)
+
+// Một workspace
+router.get('/:id', anyMember, getWorkspace)
+router.patch('/:id', manager, leadOrAdmin, updateWorkspace)
+router.delete('/:id', manager, leadOrAdmin, archiveWorkspace)
+
+// Liên kết / gỡ liên kết dự án
+router.put('/:id/project', manager, leadOrAdmin, linkProject)
+router.delete('/:id/project', manager, leadOrAdmin, unlinkProject)
+
+// Thành viên
+router.get('/:id/members', anyMember, listMembers)
+router.post('/:id/members', manager, leadOrAdmin, addMember)
+router.patch('/:id/members/:memberId', manager, leadOrAdmin, updateMemberRole)
+router.delete('/:id/members/:memberId', manager, leadOrAdmin, removeMember)
+
+// Bảng công việc & thẻ
+router.use('/:id/board', boardRoutes)
 
 export default router

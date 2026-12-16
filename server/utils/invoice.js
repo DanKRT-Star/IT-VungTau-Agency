@@ -1,4 +1,5 @@
-import { allocateInvoiceDiscount } from './financials.js'
+import { allocateInvoiceDiscount, serviceCycleAmounts } from '#utils/financials.js'
+import { unitLabel } from '#utils/format.js'
 import { formatVnDateKey } from '#utils/time.js'
 
 const amount = (value) => Math.round(Number(value || 0))
@@ -35,6 +36,7 @@ const buildInvoiceData = ({
 
   return {
     projectId: project._id,
+    leadId: project.leadId ?? null, // snapshot PM lúc xuất hóa đơn
     customerId: project.customerId,
     sourceType,
     issuedAt,
@@ -55,10 +57,9 @@ const buildInvoiceData = ({
 const serviceItemLine = (item) => ({
   description: item.packageName,
   quantity: Number(item.duration),
-  unit: item.durationUnit === 'YEAR' ? 'năm' : 'tháng',
+  unit: unitLabel(item.durationUnit),
   unitPrice: Number(item.sellingPrice),
-  revenue: Number(item.sellingPrice) * Number(item.duration),
-  cost: Number(item.costPrice) * Number(item.duration),
+  ...serviceCycleAmounts(item),
   vatRate: Number(item.vatRate || 0),
   periodStart: item.startDate,
   periodEnd: item.endDate,
@@ -123,17 +124,16 @@ export const buildBatchRenewalInvoiceData = (
     sourceType: 'RENEWAL',
     issuedAt,
     lines: renewals.map(({ item, renewal }) => ({
-        description: item.packageName,
-        quantity: Number(renewal.duration),
-        unit: renewal.durationUnit === 'YEAR' ? 'năm' : 'tháng',
-        unitPrice: Number(renewal.sellingPrice),
-        revenue: Number(renewal.sellingPrice) * Number(renewal.duration),
-        cost: Number(renewal.costPrice) * Number(renewal.duration),
-        vatRate: Number(renewal.vatRate || 0),
-        periodStart:
-          renewal.previousEndDate && renewal.previousEndDate > issuedAt
-            ? renewal.previousEndDate
-            : issuedAt,
-        periodEnd: renewal.newEndDate,
-      })),
+      description: item.packageName,
+      quantity: Number(renewal.duration),
+      unit: unitLabel(renewal.durationUnit),
+      unitPrice: Number(renewal.sellingPrice),
+      ...serviceCycleAmounts(renewal),
+      vatRate: Number(renewal.vatRate || 0),
+      periodStart:
+        renewal.previousEndDate && renewal.previousEndDate > issuedAt
+          ? renewal.previousEndDate
+          : issuedAt,
+      periodEnd: renewal.newEndDate,
+    })),
   })

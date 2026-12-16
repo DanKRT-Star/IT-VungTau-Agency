@@ -13,6 +13,7 @@ export interface InvoiceItem {
 }
 
 export interface Invoice {
+  leadId?: string | null
   _id: string
   invoiceNumber: string
   projectId: string

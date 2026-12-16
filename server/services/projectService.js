@@ -1,0 +1,308 @@
+import { StatusCodes } from 'http-status-codes'
+import Project from '#models/Project.js'
+import Workspace from '#models/Workspace.js'
+import { getWorkspaceMembersList, getLinkedWorkspace } from '#services/workspaceService.js'
+import {
+  computeFinancials,
+  addVat,
+  createRenewalEvent,
+  serviceCycleAmounts,
+} from '#utils/financials.js'
+import { formatDate, formatVND, unitLabel } from '#utils/format.js'
+import { calculateEndDate } from '#utils/serviceDates.js'
+import { fail } from '#utils/response.js'
+import { MAX_RENEW_DURATION } from '#utils/constants.js'
+
+// Hàm dùng chung cho các controller của dự án (dự án, gói dịch vụ, trạng thái).
+
+// Chỉ cho phép client gửi các trường này.
+// KHÔNG có 'status': trạng thái chỉ đổi qua PATCH /:id/status (kiểm tra chuyển trạng thái hợp lệ,
+// bắt buộc lý do, chỉ admin được mở lại dự án đã hoàn thành / hủy).
+export const PROJECT_FIELDS = [
+  'customerId',
+  'projectName',
+  'websiteDevFee',
+  'websiteDevCost',
+  'discount',
+  'deadline',
+]
+
+export const SERVICE_ITEM_FIELDS = [
+  'serviceId',
+  'vendorId',
+  'packageId',
+  'packageName',
+  'duration',
+  'durationUnit',
+  'costPrice',
+  'sellingPrice',
+  'vatRate',
+  'startDate',
+  'endDate',
+]
+
+// Các trường do hệ thống quản lý, luôn giữ theo DB khi sửa dự án
+export const SYSTEM_ITEM_FIELDS = [
+  'status',
+  'renewals',
+  'reminders',
+  'reminder30SentAt',
+  'cancelAtEnd',
+  'cancelRequestedAt',
+  'cancelReason',
+]
+
+export const pick = (source, fields) =>
+  Object.fromEntries(
+    fields
+      .filter((f) => Object.prototype.hasOwnProperty.call(source || {}, f))
+      .map((f) => [f, source[f]])
+  )
+
+export const valuesMatch = (left, right) => {
+  if (left == null || right == null) return left == null && right == null
+  if (left instanceof Date || right instanceof Date) {
+    return new Date(left).getTime() === new Date(right).getTime()
+  }
+  return String(left) === String(right)
+}
+
+export const formattedValue = (value) => (value == null || value === '' ? '-' : String(value))
+
+export const describeProjectChanges = (current, payload) => {
+  const changes = []
+  const projectFields = [
+    ['projectName', 'Tên dự án', formattedValue],
+    ['customerId', 'Mã khách hàng', formattedValue],
+    ['websiteDevFee', 'Phí làm web', (value) => formatVND(Number(value || 0))],
+    ['websiteDevCost', 'Chi phí làm web', (value) => formatVND(Number(value || 0))],
+    ['discount', 'Giảm giá', (value) => formatVND(Number(value || 0))],
+  ]
+
+  for (const [field, label, format] of projectFields) {
+    if (
+      Object.prototype.hasOwnProperty.call(payload, field) &&
+      !valuesMatch(current[field], payload[field])
+    ) {
+      changes.push({
+        detail: `${label}: ${format(current[field])} → ${format(payload[field])}`,
+      })
+    }
+  }
+
+  if (Array.isArray(payload.serviceItems)) {
+    const incomingById = new Map(
+      payload.serviceItems.filter((item) => item._id).map((item) => [String(item._id), item])
+    )
+    const currentById = new Map(
+      current.serviceItems.filter((item) => item._id).map((item) => [String(item._id), item])
+    )
+
+    for (const item of payload.serviceItems) {
+      const previous = item._id ? currentById.get(String(item._id)) : null
+      if (!previous) {
+        changes.push({
+          detail: `Thêm gói ${item.packageName} (${item.duration} ${unitLabel(item.durationUnit)}, ${formatVND(Number(item.sellingPrice || 0))}/đơn vị)`,
+        })
+        continue
+      }
+
+      const itemChanges = []
+      for (const [field, label] of [
+        ['serviceId', 'Loại dịch vụ'],
+        ['vendorId', 'Nhà cung cấp'],
+        ['packageId', 'Mã gói'],
+      ]) {
+        if (!valuesMatch(previous[field], item[field])) {
+          itemChanges.push(
+            `${label}: ${formattedValue(previous[field])} → ${formattedValue(item[field])}`
+          )
+        }
+      }
+      if (!valuesMatch(previous.packageName, item.packageName)) {
+        itemChanges.push(
+          `Tên gói: ${formattedValue(previous.packageName)} → ${formattedValue(item.packageName)}`
+        )
+      }
+      if (
+        !valuesMatch(previous.duration, item.duration) ||
+        !valuesMatch(previous.durationUnit, item.durationUnit)
+      ) {
+        itemChanges.push(
+          `Thời lượng: ${previous.duration} ${unitLabel(previous.durationUnit)} → ${item.duration} ${unitLabel(item.durationUnit)}`
+        )
+      }
+      for (const [field, label] of [
+        ['costPrice', 'Giá vốn'],
+        ['sellingPrice', 'Giá bán'],
+      ]) {
+        if (!valuesMatch(previous[field], item[field])) {
+          itemChanges.push(
+            `${label}: ${formatVND(Number(previous[field] || 0))} → ${formatVND(Number(item[field] || 0))}`
+          )
+        }
+      }
+      if (!valuesMatch(previous.vatRate, item.vatRate)) {
+        itemChanges.push(`VAT: ${previous.vatRate || 0}% → ${item.vatRate || 0}%`)
+      }
+      if (!valuesMatch(previous.startDate, item.startDate)) {
+        itemChanges.push(
+          `Ngày bắt đầu: ${formatDate(previous.startDate)} → ${formatDate(item.startDate)}`
+        )
+      }
+      if (!valuesMatch(previous.endDate, item.endDate)) {
+        itemChanges.push(
+          `Ngày kết thúc: ${formatDate(previous.endDate)} → ${formatDate(item.endDate)}`
+        )
+      }
+
+      if (itemChanges.length > 0) {
+        changes.push({
+          detail: `Cập nhật gói ${item.packageName}: ${itemChanges.join('; ')}`,
+        })
+      }
+    }
+
+    for (const item of current.serviceItems) {
+      if (item._id && !incomingById.has(String(item._id))) {
+        changes.push({ detail: `Bỏ gói ${item.packageName}` })
+      }
+    }
+  }
+
+  return changes
+}
+
+export const populateProject = (query) =>
+  query
+    .populate('customerId', 'fullName phone email address')
+    .populate('leadId', 'displayName username email')
+    .populate('serviceItems.serviceId', 'name code')
+    .populate('serviceItems.vendorId', 'name taxCode')
+
+export const withFinancials = (project) => ({
+  ...project.toObject(),
+  financials: computeFinancials(
+    project.websiteDevFee,
+    project.discount,
+    project.serviceItems,
+    project.websiteDevCost
+  ),
+})
+
+// Thành viên giờ thuộc workspace: trả danh sách của workspace đang liên kết với dự án
+// (rỗng nếu dự án chưa có workspace). Giữ tên hàm và dạng dữ liệu cũ để code gọi không phải đổi.
+export const getProjectMembersList = async (projectId, { includeEmail = true } = {}) => {
+  const workspace = await Workspace.findOne({ projectId, archivedAt: null }).select('_id').lean()
+  return workspace ? getWorkspaceMembersList(workspace._id, { includeEmail }) : []
+}
+
+// Trả về dự án đã populate; financials nằm trong data (và lặp ở ngoài để tương thích FE cũ)
+export const respondWithProject = async (res, projectId, status = StatusCodes.OK) => {
+  const fresh = await populateProject(Project.findById(projectId))
+  const [members, workspace] = await Promise.all([
+    getProjectMembersList(projectId),
+    getLinkedWorkspace(projectId),
+  ])
+  const data = {
+    ...withFinancials(fresh),
+    members,
+    workspace: workspace ? { _id: workspace._id, name: workspace.name } : null,
+  }
+  return res.status(status).json({ success: true, data, financials: data.financials })
+}
+
+// Lấy dự án + gói từ params, trả null nếu không có (đã gửi response lỗi)
+export const loadProjectAndItem = async (req, res) => {
+  const project = await Project.findOne({ _id: req.params.id, archivedAt: null })
+  if (!project) {
+    fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+    return null
+  }
+  const item = project.serviceItems.id(req.params.itemId)
+  if (!item) {
+    fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy gói dịch vụ trong dự án')
+    return null
+  }
+  return { project, item }
+}
+
+export const applyRenewal = (project, item, duration, now, reason, updatedBy) => {
+  const previousEnd = new Date(item.endDate)
+  const base = previousEnd > now ? previousEnd : now
+  const newEnd = calculateEndDate(base, duration, item.durationUnit)
+
+  item.renewals.push({
+    duration,
+    durationUnit: item.durationUnit,
+    costPrice: item.costPrice,
+    sellingPrice: item.sellingPrice,
+    vatRate: item.vatRate,
+    renewedAt: now,
+    previousEndDate: previousEnd,
+    newEndDate: newEnd,
+  })
+  const renewal = item.renewals[item.renewals.length - 1]
+  // Sự kiện tài chính do người gọi ghi vào sổ cái (cùng transaction với việc lưu dự án và hóa đơn)
+  const event = createRenewalEvent(item, renewal, project.customerId)
+
+  item.endDate = newEnd
+  item.status = 'ACTIVE'
+  item.reminders = []
+  item.reminder30SentAt = null
+  item.cancelAtEnd = false
+  item.cancelRequestedAt = null
+  item.cancelReason = ''
+
+  const addedTotal = Math.round(addVat(serviceCycleAmounts(renewal).revenue, renewal.vatRate))
+  project.history.push({
+    updatedBy,
+    summary: `Gia hạn gói ${item.packageName}`,
+    changes: [
+      {
+        detail:
+          `Gia hạn thêm ${duration} ${unitLabel(item.durationUnit)}: ` +
+          `hết hạn ${formatDate(previousEnd)} → ${formatDate(newEnd)}, ` +
+          `cộng thêm ${formatVND(addedTotal)} (gồm VAT ${item.vatRate}%) vào tổng thu`,
+        reason,
+      },
+    ],
+  })
+
+  return { item, renewal, event, duration, previousEnd, newEnd, addedTotal }
+}
+
+// Lý do do người dùng nhập kèm thao tác (gia hạn, hủy gói, ...); rỗng nếu không có
+export const readReason = (body) => (typeof body?.reason === 'string' ? body.reason.trim() : '')
+
+export const RENEW_DURATION_ERROR = `Thời lượng gia hạn phải là số nguyên từ 1 đến ${MAX_RENEW_DURATION}`
+export const isValidRenewDuration = (duration) =>
+  Number.isInteger(duration) && duration >= 1 && duration <= MAX_RENEW_DURATION
+
+const UNEXPIRED_ITEM_STATUSES = new Set(['ACTIVE', 'EXPIRING_SOON'])
+
+export const isServiceItemUnexpired = (item, now = new Date()) => {
+  const status = item?.status || 'ACTIVE'
+  if (!UNEXPIRED_ITEM_STATUSES.has(status)) return false
+  if (!item?.endDate) return true
+  const endMs = new Date(item.endDate).getTime()
+  return !Number.isNaN(endMs) && endMs > now.getTime()
+}
+
+// Không cho phép xóa dự án nếu dự án đang ACTIVE hoặc còn ít nhất một gói chưa hết hạn
+export const getDeleteProjectBlockReason = (project, now = new Date()) => {
+  const isActive = project?.status === 'ACTIVE'
+  const hasUnexpiredItem = (project?.serviceItems || []).some((item) =>
+    isServiceItemUnexpired(item, now)
+  )
+  if (isActive && hasUnexpiredItem) {
+    return 'Không thể xóa dự án đang hoạt động và vẫn còn gói dịch vụ chưa hết hạn'
+  }
+  if (isActive) {
+    return 'Không thể xóa dự án đang ở trạng thái hoạt động'
+  }
+  if (hasUnexpiredItem) {
+    return 'Không thể xóa dự án khi vẫn còn gói dịch vụ chưa hết hạn'
+  }
+  return null
+}

@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { VN_OFFSET_MS } from '#utils/time.js'
 
 // Dựng file Excel báo cáo KPI từ kết quả computeStaffKpi (mỗi phần tử là KPI của một nhân sự)
 
@@ -7,12 +8,12 @@ const HEADER_FONT = { bold: true, color: { argb: 'FFFFFFFF' } }
 
 const fmtDate = (value) => {
   // Hiển thị theo giờ Việt Nam
-  const d = new Date(new Date(value).getTime() + 7 * 60 * 60 * 1000)
+  const d = new Date(new Date(value).getTime() + VN_OFFSET_MS)
   return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`
 }
 
 const fmtTime = (value) => {
-  const d = new Date(new Date(value).getTime() + 7 * 60 * 60 * 1000)
+  const d = new Date(new Date(value).getTime() + VN_OFFSET_MS)
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
 }
 
@@ -60,8 +61,14 @@ export const buildKpiWorkbook = (items, { from, to, generatedAt = new Date() }) 
     ['Thời điểm xuất', `${fmtDate(generatedAt)} ${fmtTime(generatedAt)} (giờ Việt Nam)`],
     ['Số nhân sự', items.length],
     ['', ''],
-    ['Cách tính điểm', 'Trung bình có trọng số của các thành phần có dữ liệu trong kỳ; thành phần chưa có dữ liệu không tính vào điểm.'],
-    ['Chú ý', 'Điểm chỉ mang tính tham khảo, nên đọc cùng các số liệu thô trong các sheet còn lại.'],
+    [
+      'Cách tính điểm',
+      'Trung bình có trọng số của các thành phần có dữ liệu trong kỳ; thành phần chưa có dữ liệu không tính vào điểm.',
+    ],
+    [
+      'Chú ý',
+      'Điểm chỉ mang tính tham khảo, nên đọc cùng các số liệu thô trong các sheet còn lại.',
+    ],
   ])
   info.getRow(1).font = { bold: true, size: 14 }
   info.getColumn(1).font = { bold: true }

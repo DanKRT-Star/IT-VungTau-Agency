@@ -1,3 +1,5 @@
+import type { WorkspaceMemberRole } from './workspace'
+
 export type ProjectBoardRole = 'ADMIN' | 'LEAD' | 'MEMBER'
 
 export interface CardUserSummary {
@@ -25,7 +27,7 @@ export interface CardProgress {
 
 export interface BoardCardItem {
   _id: string
-  projectId: string
+  workspaceId: string
   boardId: string
   columnId: string
   title: string
@@ -60,5 +62,5 @@ export interface ProjectMemberOption {
   displayName?: string
   username: string
   // VIEWER: chỉ xem, không được gán vào thẻ / task
-  projectRole: ProjectBoardRole | 'VIEWER'
+  role: WorkspaceMemberRole
 }

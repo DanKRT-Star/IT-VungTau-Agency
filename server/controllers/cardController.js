@@ -1,15 +1,18 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
-import Project from '#models/Project.js'
-import ProjectMember from '#models/ProjectMember.js'
+import Workspace from '#models/Workspace.js'
+import WorkspaceMember from '#models/WorkspaceMember.js'
 import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
-import { fail } from '#utils/response.js'
+import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { parseDeadline } from '#utils/time.js'
 import { ORDER_STEP, ensureBoard } from '#utils/board.js'
 import { serializeCard, serializeComment } from '#utils/card.js'
 import { sanitizeDescription } from '#utils/richText.js'
+import { asyncHandler } from '#utils/asyncHandler.js'
+import { isManagerRole } from '#utils/workspaceAccess.js'
+import { sameId } from '#utils/ids.js'
 
 const MAX_TITLE_LENGTH = 200
 // Tính cả thẻ HTML định dạng, nên lớn hơn giới hạn văn bản thuần trước đây (20000)
@@ -18,8 +21,6 @@ const MAX_TASK_LENGTH = 200
 const MAX_COMMENT_LENGTH = 5000
 
 const USER_SELECT = 'displayName username role'
-
-const sameId = (a, b) => String(a?._id ?? a) === String(b?._id ?? b)
 
 const normalizeLine = (value) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''
@@ -34,20 +35,10 @@ const parseEstimate = (value) => {
   return { value: Math.round(number * 100) / 100 }
 }
 
-const handle = (fn) => async (req, res, next) => {
-  try {
-    await fn(req, res)
-  } catch (error) {
-    if (error?.name === 'VersionError') {
-      return fail(
-        res,
-        StatusCodes.CONFLICT,
-        'Dữ liệu thẻ vừa được người khác cập nhật, vui lòng tải lại'
-      )
-    }
-    next(error)
-  }
-}
+const handle = (fn) =>
+  asyncHandler(fn, {
+    conflictMessage: 'Dữ liệu thẻ vừa được người khác cập nhật, vui lòng tải lại',
+  })
 
 const populateCard = (query) =>
   query
@@ -56,13 +47,13 @@ const populateCard = (query) =>
     .populate('tasks.createdBy', USER_SELECT)
     .populate('createdBy', USER_SELECT)
 
-const loadPopulatedCard = (cardId, projectId) =>
-  populateCard(Card.findOne({ _id: cardId, projectId }))
+const loadPopulatedCard = (cardId, workspaceId) =>
+  populateCard(Card.findOne({ _id: cardId, workspaceId }))
 
-const respondWithCard = async (res, cardId, projectId, status = StatusCodes.OK) => {
+const respondWithCard = async (res, cardId, workspaceId, status = StatusCodes.OK) => {
   const [card, commentCount] = await Promise.all([
-    loadPopulatedCard(cardId, projectId),
-    CardComment.countDocuments({ cardId, projectId }),
+    loadPopulatedCard(cardId, workspaceId),
+    CardComment.countDocuments({ cardId, workspaceId }),
   ])
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
   return res.status(status).json({
@@ -72,15 +63,13 @@ const respondWithCard = async (res, cardId, projectId, status = StatusCodes.OK) 
 }
 
 const logCardAction = async (req, action, summary, details) => {
-  const project = await Project.findById(req.projectAccess.projectId)
-    .select('projectName')
-    .lean()
+  const workspace = await Workspace.findById(req.workspaceAccess.workspaceId).select('name').lean()
   await recordAuditLog({
     req,
     action,
-    targetType: 'Project',
-    targetId: req.projectAccess.projectId,
-    targetName: project?.projectName || '',
+    targetType: 'Workspace',
+    targetId: req.workspaceAccess.workspaceId,
+    targetName: workspace?.name || '',
     summary,
     details,
   })
@@ -88,49 +77,39 @@ const logCardAction = async (req, action, summary, details) => {
 
 // Tập userId được phép gán vào thẻ / task: Lead + thành viên MEMBER đang hoạt động.
 // VIEWER (chỉ xem) và tài khoản bị khóa không được gán, nên cũng không thể thao tác trong thẻ.
-const getProjectUserIds = async (projectId) => {
-  const [project, members] = await Promise.all([
-    Project.findById(projectId).select('leadId').populate('leadId', 'isActive').lean(),
-    ProjectMember.find({ projectId, role: { $ne: 'VIEWER' } })
-      .select('userId')
-      .populate('userId', 'isActive')
-      .lean(),
-  ])
+const getWorkspaceUserIds = async (workspaceId) => {
+  const members = await WorkspaceMember.find({ workspaceId, role: { $ne: 'VIEWER' } })
+    .select('userId')
+    .populate('userId', 'isActive')
+    .lean()
   const ids = new Set()
   for (const member of members) {
     if (member.userId && member.userId.isActive !== false) ids.add(String(member.userId._id))
   }
-  if (project?.leadId && project.leadId.isActive !== false) ids.add(String(project.leadId._id))
   return ids
 }
 
 // Kiểm tra quyền thao tác bên trong thẻ: Admin, Lead (PM), hoặc thành viên được assign vào thẻ
 const canInteractWithCard = (req, card) => {
-  const role = req.projectAccess.role
+  const role = req.workspaceAccess.role
+  if (role === 'VIEWER') return false
   if (role === 'ADMIN' || role === 'LEAD') return true
   return (card.assignees || []).some((id) => sameId(id, req.user._id))
 }
 
 // Thành viên bị đặt ở vai trò chỉ xem (VIEWER) không được tạo / di chuyển thẻ
-const isViewerMember = async (req) =>
-  req.projectAccess.role === 'MEMBER' &&
-  !!(await ProjectMember.exists({
-    projectId: req.projectAccess.projectId,
-    userId: req.user._id,
-    role: 'VIEWER',
-  }))
+const isViewerMember = (req) => req.workspaceAccess.role === 'VIEWER'
 
-const cardHasAssignee = (card, userId) =>
-  (card.assignees || []).some((id) => sameId(id, userId))
+const cardHasAssignee = (card, userId) => (card.assignees || []).some((id) => sameId(id, userId))
 
-// GET /projects/:id/board/cards
+// GET /workspace/:id/board/cards
 // Lấy toàn bộ thẻ của bảng (dùng cho BoardDetailPage)
 const listBoardCards = handle(async (req, res) => {
-  const projectId = req.projectAccess.projectId
-  const board = await ensureBoard(projectId, req.user?._id)
+  const workspaceId = req.workspaceAccess.workspaceId
+  const board = await ensureBoard(workspaceId, req.user?._id)
 
   const cards = await populateCard(
-    Card.find({ projectId, boardId: board._id }).sort({ columnId: 1, order: 1, createdAt: 1 })
+    Card.find({ workspaceId, boardId: board._id }).sort({ columnId: 1, order: 1, createdAt: 1 })
   )
 
   const cardIds = cards.map((c) => c._id)
@@ -144,14 +123,12 @@ const listBoardCards = handle(async (req, res) => {
 
   const commentMap = new Map(commentAgg.map((row) => [String(row._id), row.count]))
 
-  const data = cards.map((card) =>
-    serializeCard(card, commentMap.get(String(card._id)) || 0)
-  )
+  const data = cards.map((card) => serializeCard(card, commentMap.get(String(card._id)) || 0))
 
   return res.status(StatusCodes.OK).json({ success: true, data })
 })
 
-// GET /projects/:id/board/cards/:cardId
+// GET /workspace/:id/board/cards/:cardId
 // Lấy chi tiết thẻ + danh sách comment (dùng khi mở Modal 2 cột)
 const getCardDetail = handle(async (req, res) => {
   const { cardId } = req.params
@@ -159,11 +136,11 @@ const getCardDetail = handle(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
   }
 
-  const projectId = req.projectAccess.projectId
-  const card = await loadPopulatedCard(cardId, projectId)
+  const workspaceId = req.workspaceAccess.workspaceId
+  const card = await loadPopulatedCard(cardId, workspaceId)
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
-  const comments = await CardComment.find({ projectId, cardId: card._id })
+  const comments = await CardComment.find({ workspaceId, cardId: card._id })
     .populate('authorId', USER_SELECT)
     .sort({ createdAt: 1 })
 
@@ -176,16 +153,16 @@ const getCardDetail = handle(async (req, res) => {
   })
 })
 
-// POST /projects/:id/board/cards
-// Quyền: ADMIN, LEAD (PM) hoặc thành viên dự án (trừ người chỉ xem)
+// POST /workspace/:id/board/cards
+// Quyền: ADMIN, LEAD (PM) hoặc thành viên workspace (trừ người chỉ xem)
 // • ADMIN / LEAD: chọn người được gán, nhập ước lượng, tạo ở bất kỳ cột nào
 // • Thành viên (dev): thẻ tự gán cho chính người tạo, không nhập ước lượng, không tạo ở cột hoàn thành
 // Body: { columnId, title, description?, deadline?, estimate?, assignees? }
 const createCard = handle(async (req, res) => {
-  const projectId = req.projectAccess.projectId
+  const workspaceId = req.workspaceAccess.workspaceId
   const { columnId } = req.body || {}
-  const isManager = req.projectAccess.role === 'ADMIN' || req.projectAccess.role === 'LEAD'
-  if (!isManager && (await isViewerMember(req))) {
+  const isManager = isManagerRole(req.workspaceAccess.role)
+  if (!isManager && isViewerMember(req)) {
     return fail(res, StatusCodes.FORBIDDEN, 'Người chỉ xem không được tạo thẻ')
   }
 
@@ -195,11 +172,7 @@ const createCard = handle(async (req, res) => {
 
   const title = normalizeLine(req.body?.title)
   if (!title || title.length > MAX_TITLE_LENGTH) {
-    return fail(
-      res,
-      StatusCodes.BAD_REQUEST,
-      `Tên thẻ phải từ 1 đến ${MAX_TITLE_LENGTH} ký tự`
-    )
+    return fail(res, StatusCodes.BAD_REQUEST, `Tên thẻ phải từ 1 đến ${MAX_TITLE_LENGTH} ký tự`)
   }
 
   const description =
@@ -221,11 +194,7 @@ const createCard = handle(async (req, res) => {
   // Ước lượng do PM / admin nhập; thành viên tạo thẻ thì bỏ qua
   const estimate = isManager ? parseEstimate(req.body?.estimate) : { value: null }
   if (estimate.error) {
-    return fail(
-      res,
-      StatusCodes.BAD_REQUEST,
-      `Ước lượng phải là số từ 0 đến ${MAX_ESTIMATE} giờ`
-    )
+    return fail(res, StatusCodes.BAD_REQUEST, `Ước lượng phải là số từ 0 đến ${MAX_ESTIMATE} giờ`)
   }
 
   // Thành viên tạo thẻ -> tự gán cho chính mình, không chọn được người khác
@@ -238,17 +207,17 @@ const createCard = handle(async (req, res) => {
     if (assignees.some((id) => !mongoose.isValidObjectId(id))) {
       return fail(res, StatusCodes.BAD_REQUEST, 'ID thành viên không hợp lệ')
     }
-    const allowedUserIds = await getProjectUserIds(projectId)
+    const allowedUserIds = await getWorkspaceUserIds(workspaceId)
     if (assignees.some((id) => !allowedUserIds.has(id))) {
       return fail(
         res,
         StatusCodes.BAD_REQUEST,
-        'Chỉ được gán thành viên đang hoạt động của dự án (không gồm người chỉ xem)'
+        'Chỉ được gán thành viên đang hoạt động của workspace (không gồm người chỉ xem)'
       )
     }
   }
 
-  const board = await ensureBoard(projectId, req.user?._id)
+  const board = await ensureBoard(workspaceId, req.user?._id)
   const column = board.columns.id(columnId)
   if (!column) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy cột')
   if (!isManager && column.isDone) {
@@ -267,7 +236,7 @@ const createCard = handle(async (req, res) => {
   const order = (lastCard?.order || 0) + ORDER_STEP
 
   const card = await Card.create({
-    projectId,
+    workspaceId,
     boardId: board._id,
     columnId: column._id,
     title,
@@ -290,10 +259,10 @@ const createCard = handle(async (req, res) => {
     title,
   })
 
-  return respondWithCard(res, card._id, projectId, StatusCodes.CREATED)
+  return respondWithCard(res, card._id, workspaceId, StatusCodes.CREATED)
 })
 
-// PATCH /projects/:id/board/cards/:cardId
+// PATCH /workspace/:id/board/cards/:cardId
 // Quyền: ADMIN hoặc LEAD (PM)
 // Body: { title?, description?, deadline?, estimate?, assignees? }
 const updateCard = handle(async (req, res) => {
@@ -302,8 +271,8 @@ const updateCard = handle(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
   }
 
-  const projectId = req.projectAccess.projectId
-  const card = await Card.findOne({ _id: cardId, projectId })
+  const workspaceId = req.workspaceAccess.workspaceId
+  const card = await Card.findOne({ _id: cardId, workspaceId })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
   const body = req.body || {}
@@ -312,11 +281,7 @@ const updateCard = handle(async (req, res) => {
   if (Object.hasOwn(body, 'title')) {
     const title = normalizeLine(body.title)
     if (!title || title.length > MAX_TITLE_LENGTH) {
-      return fail(
-        res,
-        StatusCodes.BAD_REQUEST,
-        `Tên thẻ phải từ 1 đến ${MAX_TITLE_LENGTH} ký tự`
-      )
+      return fail(res, StatusCodes.BAD_REQUEST, `Tên thẻ phải từ 1 đến ${MAX_TITLE_LENGTH} ký tự`)
     }
     if (title !== card.title) {
       changes.push(`Tên: ${card.title} → ${title}`)
@@ -356,11 +321,7 @@ const updateCard = handle(async (req, res) => {
   if (Object.hasOwn(body, 'estimate')) {
     const estimate = parseEstimate(body.estimate)
     if (estimate.error) {
-      return fail(
-        res,
-        StatusCodes.BAD_REQUEST,
-        `Ước lượng phải là số từ 0 đến ${MAX_ESTIMATE} giờ`
-      )
+      return fail(res, StatusCodes.BAD_REQUEST, `Ước lượng phải là số từ 0 đến ${MAX_ESTIMATE} giờ`)
     }
     if (estimate.value !== (card.estimate ?? null)) {
       changes.push(`Ước lượng: ${card.estimate ?? '-'} → ${estimate.value ?? '-'} giờ`)
@@ -381,12 +342,12 @@ const updateCard = handle(async (req, res) => {
     const currentIds = new Set((card.assignees || []).map(String))
     const addedIds = uniqueIds.filter((id) => !currentIds.has(id))
     if (addedIds.length > 0) {
-      const allowedUserIds = await getProjectUserIds(projectId)
+      const allowedUserIds = await getWorkspaceUserIds(workspaceId)
       if (addedIds.some((id) => !allowedUserIds.has(id))) {
         return fail(
           res,
           StatusCodes.BAD_REQUEST,
-          'Chỉ được gán thành viên đang hoạt động của dự án (không gồm người chỉ xem)'
+          'Chỉ được gán thành viên đang hoạt động của workspace (không gồm người chỉ xem)'
         )
       }
     }
@@ -406,10 +367,10 @@ const updateCard = handle(async (req, res) => {
     })
   }
 
-  return respondWithCard(res, card._id, projectId)
+  return respondWithCard(res, card._id, workspaceId)
 })
 
-// PATCH /projects/:id/board/cards/:cardId/move
+// PATCH /workspace/:id/board/cards/:cardId/move
 // Quyền:
 // • ADMIN / LEAD (PM): di chuyển thẻ bất kỳ, kể cả vào / ra khỏi cột hoàn thành
 // • Thành viên (dev): chỉ thẻ được gán cho mình, và chỉ giữa các cột KHÔNG phải cột hoàn thành
@@ -422,24 +383,20 @@ const moveCard = handle(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Dữ liệu di chuyển thẻ không hợp lệ')
   }
 
-  const projectId = req.projectAccess.projectId
-  const board = await ensureBoard(projectId, req.user?._id)
+  const workspaceId = req.workspaceAccess.workspaceId
+  const board = await ensureBoard(workspaceId, req.user?._id)
   const targetColumn = board.columns.id(targetColumnId)
   if (!targetColumn) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy cột đích')
 
-  const card = await Card.findOne({ _id: cardId, projectId, boardId: board._id })
+  const card = await Card.findOne({ _id: cardId, workspaceId, boardId: board._id })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
   const sourceColumn = board.columns.id(card.columnId)
 
-  const isManager = req.projectAccess.role === 'ADMIN' || req.projectAccess.role === 'LEAD'
+  const isManager = isManagerRole(req.workspaceAccess.role)
   if (!isManager) {
-    if ((await isViewerMember(req)) || !canInteractWithCard(req, card)) {
-      return fail(
-        res,
-        StatusCodes.FORBIDDEN,
-        'Bạn phải được gán vào thẻ này mới có thể di chuyển'
-      )
+    if (isViewerMember(req) || !canInteractWithCard(req, card)) {
+      return fail(res, StatusCodes.FORBIDDEN, 'Bạn phải được gán vào thẻ này mới có thể di chuyển')
     }
     if (targetColumn.isDone) {
       return fail(
@@ -513,10 +470,10 @@ const moveCard = handle(async (req, res) => {
     )
   }
 
-  return respondWithCard(res, card._id, projectId)
+  return respondWithCard(res, card._id, workspaceId)
 })
 
-// DELETE /projects/:id/board/cards/:cardId
+// DELETE /workspace/:id/board/cards/:cardId
 // Quyền: ADMIN hoặc LEAD (PM)
 const deleteCard = handle(async (req, res) => {
   const { cardId } = req.params
@@ -524,24 +481,21 @@ const deleteCard = handle(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
   }
 
-  const projectId = req.projectAccess.projectId
-  const card = await Card.findOneAndDelete({ _id: cardId, projectId })
+  const workspaceId = req.workspaceAccess.workspaceId
+  const card = await Card.findOneAndDelete({ _id: cardId, workspaceId })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
-  await CardComment.deleteMany({ cardId: card._id, projectId })
+  await CardComment.deleteMany({ cardId: card._id, workspaceId })
 
   await logCardAction(req, 'BOARD_CARD_DELETE', `Xóa thẻ "${card.title}"`, {
     cardId: card._id,
     title: card.title,
   })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data: { _id: card._id },
-  })
+  return ok(res, { _id: card._id })
 })
 
-// POST /projects/:id/board/cards/:cardId/tasks
+// POST /workspace/:id/board/cards/:cardId/tasks
 // Quyền: ADMIN, LEAD (PM), hoặc thành viên được assign vào thẻ
 // • Thành viên tạo task -> tự động gán cho chính người tạo
 // • PM / Admin tạo task -> có thể truyền assigneeId để gán cho người khác (hoặc để null)
@@ -551,29 +505,21 @@ const createCardTask = handle(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
   }
 
-  const projectId = req.projectAccess.projectId
-  const card = await Card.findOne({ _id: cardId, projectId })
+  const workspaceId = req.workspaceAccess.workspaceId
+  const card = await Card.findOne({ _id: cardId, workspaceId })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
   if (!canInteractWithCard(req, card)) {
-    return fail(
-      res,
-      StatusCodes.FORBIDDEN,
-      'Bạn phải được gán vào thẻ này mới có thể thêm task'
-    )
+    return fail(res, StatusCodes.FORBIDDEN, 'Bạn phải được gán vào thẻ này mới có thể thêm task')
   }
 
   const title = normalizeLine(req.body?.title)
   if (!title || title.length > MAX_TASK_LENGTH) {
-    return fail(
-      res,
-      StatusCodes.BAD_REQUEST,
-      `Tên task phải từ 1 đến ${MAX_TASK_LENGTH} ký tự`
-    )
+    return fail(res, StatusCodes.BAD_REQUEST, `Tên task phải từ 1 đến ${MAX_TASK_LENGTH} ký tự`)
   }
 
-  const projectRole = req.projectAccess.role
-  const isManager = projectRole === 'ADMIN' || projectRole === 'LEAD'
+  const workspaceRole = req.workspaceAccess.role
+  const isManager = isManagerRole(workspaceRole)
   let assigneeId = null
 
   if (!isManager) {
@@ -602,10 +548,10 @@ const createCardTask = handle(async (req, res) => {
   })
   await card.save()
 
-  return respondWithCard(res, card._id, projectId, StatusCodes.CREATED)
+  return respondWithCard(res, card._id, workspaceId, StatusCodes.CREATED)
 })
 
-// PATCH /projects/:id/board/cards/:cardId/tasks/:taskId
+// PATCH /workspace/:id/board/cards/:cardId/tasks/:taskId
 // Body: { title?, isDone?, assigneeId? }
 const updateCardTask = handle(async (req, res) => {
   const { cardId, taskId } = req.params
@@ -613,15 +559,15 @@ const updateCardTask = handle(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy task')
   }
 
-  const projectId = req.projectAccess.projectId
-  const card = await Card.findOne({ _id: cardId, projectId })
+  const workspaceId = req.workspaceAccess.workspaceId
+  const card = await Card.findOne({ _id: cardId, workspaceId })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
   const task = card.tasks.id(taskId)
   if (!task) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy task')
 
-  const projectRole = req.projectAccess.role
-  const isManager = projectRole === 'ADMIN' || projectRole === 'LEAD'
+  const workspaceRole = req.workspaceAccess.role
+  const isManager = isManagerRole(workspaceRole)
   const isCardAssignee = (card.assignees || []).some((id) => sameId(id, req.user._id))
   const isTaskAssignee = task.assigneeId && sameId(task.assigneeId, req.user._id)
 
@@ -634,11 +580,7 @@ const updateCardTask = handle(async (req, res) => {
   if (Object.hasOwn(body, 'title')) {
     const title = normalizeLine(body.title)
     if (!title || title.length > MAX_TASK_LENGTH) {
-      return fail(
-        res,
-        StatusCodes.BAD_REQUEST,
-        `Tên task phải từ 1 đến ${MAX_TASK_LENGTH} ký tự`
-      )
+      return fail(res, StatusCodes.BAD_REQUEST, `Tên task phải từ 1 đến ${MAX_TASK_LENGTH} ký tự`)
     }
     task.title = title
   }
@@ -658,7 +600,11 @@ const updateCardTask = handle(async (req, res) => {
   // Chỉ ADMIN hoặc LEAD mới được đổi người thực hiện task
   if (Object.hasOwn(body, 'assigneeId')) {
     if (!isManager) {
-      return fail(res, StatusCodes.FORBIDDEN, 'Chỉ quản trị viên hoặc PM mới được đổi người làm task')
+      return fail(
+        res,
+        StatusCodes.FORBIDDEN,
+        'Chỉ quản trị viên hoặc PM mới được đổi người làm task'
+      )
     }
     if (body.assigneeId === null || body.assigneeId === '') {
       task.assigneeId = null
@@ -682,25 +628,25 @@ const updateCardTask = handle(async (req, res) => {
   }
 
   await card.save()
-  return respondWithCard(res, card._id, projectId)
+  return respondWithCard(res, card._id, workspaceId)
 })
 
-// DELETE /projects/:id/board/cards/:cardId/tasks/:taskId
+// DELETE /workspace/:id/board/cards/:cardId/tasks/:taskId
 const deleteCardTask = handle(async (req, res) => {
   const { cardId, taskId } = req.params
   if (!mongoose.isValidObjectId(cardId) || !mongoose.isValidObjectId(taskId)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy task')
   }
 
-  const projectId = req.projectAccess.projectId
-  const card = await Card.findOne({ _id: cardId, projectId })
+  const workspaceId = req.workspaceAccess.workspaceId
+  const card = await Card.findOne({ _id: cardId, workspaceId })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
   const task = card.tasks.id(taskId)
   if (!task) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy task')
 
-  const projectRole = req.projectAccess.role
-  const isManager = projectRole === 'ADMIN' || projectRole === 'LEAD'
+  const workspaceRole = req.workspaceAccess.role
+  const isManager = isManagerRole(workspaceRole)
   const isCreator = sameId(task.createdBy, req.user._id)
 
   if (!isManager && !isCreator) {
@@ -709,10 +655,10 @@ const deleteCardTask = handle(async (req, res) => {
 
   card.tasks.pull(taskId)
   await card.save()
-  return respondWithCard(res, card._id, projectId)
+  return respondWithCard(res, card._id, workspaceId)
 })
 
-// POST /projects/:id/board/cards/:cardId/comments
+// POST /workspace/:id/board/cards/:cardId/comments
 // Quyền: ADMIN, LEAD (PM), hoặc thành viên được assign vào thẻ
 const createCardComment = handle(async (req, res) => {
   const { cardId } = req.params
@@ -720,8 +666,8 @@ const createCardComment = handle(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
   }
 
-  const projectId = req.projectAccess.projectId
-  const card = await Card.findOne({ _id: cardId, projectId }).select('assignees').lean()
+  const workspaceId = req.workspaceAccess.workspaceId
+  const card = await Card.findOne({ _id: cardId, workspaceId }).select('assignees').lean()
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
   if (!canInteractWithCard(req, card)) {
@@ -742,19 +688,17 @@ const createCardComment = handle(async (req, res) => {
   }
 
   const comment = await CardComment.create({
-    projectId,
+    workspaceId,
     cardId: card._id,
     authorId: req.user._id,
-    authorProjectRole: req.projectAccess.role,
+    // Enum chỉ có ADMIN / LEAD / MEMBER: người chỉ xem (nếu còn được gán từ trước) lưu là MEMBER
+    authorProjectRole: req.workspaceAccess.role === 'VIEWER' ? 'MEMBER' : req.workspaceAccess.role,
     content,
   })
 
   await comment.populate('authorId', USER_SELECT)
 
-  return res.status(StatusCodes.CREATED).json({
-    success: true,
-    data: serializeComment(comment),
-  })
+  return ok(res, serializeComment(comment), StatusCodes.CREATED)
 })
 
 export {

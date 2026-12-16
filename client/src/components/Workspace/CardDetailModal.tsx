@@ -10,11 +10,13 @@ import type {
 } from '../../types/card'
 
 interface Props {
-  projectId: string
+  workspaceId: string
   card: BoardCardItem
   comments: CardCommentItem[]
   loadingDetail: boolean
   submitting: boolean
+  readOnly?: boolean
+  isViewer?: boolean
   currentUserId?: string
   projectRole: ProjectBoardRole
   projectMembers: ProjectMemberOption[]
@@ -35,11 +37,13 @@ const ROLE_BADGE: Record<ProjectBoardRole, string> = {
 }
 
 export function CardDetailModal({
-  projectId,
+  workspaceId,
   card,
   comments,
   loadingDetail,
   submitting,
+  readOnly = false,
+  isViewer = false,
   currentUserId,
   projectRole,
   projectMembers,
@@ -54,10 +58,10 @@ export function CardDetailModal({
     addComment,
   } = useCardStore()
 
-  const canManageCard = projectRole === 'ADMIN' || projectRole === 'LEAD'
+  const canManageCard = !readOnly && !isViewer && (projectRole === 'ADMIN' || projectRole === 'LEAD')
   const isAssignedToCard = !!currentUserId && card.assignees.some((u) => u._id === currentUserId)
-  const canCreateTask = canManageCard || isAssignedToCard
-  const canComment = canManageCard || isAssignedToCard
+  const canCreateTask = !readOnly && !isViewer && (canManageCard || isAssignedToCard)
+  const canComment = !isViewer && (projectRole === 'ADMIN' || projectRole === 'LEAD' || isAssignedToCard)
   // Task chỉ gán được cho người đã có trong thẻ (không phải mọi thành viên dự án)
   const taskAssigneeOptions = projectMembers.filter((m) =>
     card.assignees.some((u) => u._id === m.userId)
@@ -85,7 +89,7 @@ export function CardDetailModal({
   const handleSaveCardInfo = async (e: FormEvent) => {
     e.preventDefault()
     if (!canManageCard || !title.trim()) return
-    await updateCard(projectId, card._id, {
+    await updateCard(workspaceId, card._id, {
       title: title.trim(),
       description,
       deadline: deadline ? new Date(deadline).toISOString() : null,
@@ -97,14 +101,14 @@ export function CardDetailModal({
   const handleDeleteCard = async () => {
     if (!canManageCard) return
     if (!window.confirm(`Xóa thẻ "${card.title}"?`)) return
-    const ok = await deleteCard(projectId, card._id)
+    const ok = await deleteCard(workspaceId, card._id)
     if (ok) onClose()
   }
 
   const handleAddTask = async (e: FormEvent) => {
     e.preventDefault()
     if (!canCreateTask || !newTaskTitle.trim()) return
-    const ok = await addTask(projectId, card._id, {
+    const ok = await addTask(workspaceId, card._id, {
       title: newTaskTitle.trim(),
       assigneeId: canManageCard && newTaskAssigneeId ? newTaskAssigneeId : null,
     })
@@ -117,7 +121,7 @@ export function CardDetailModal({
   const handleSubmitComment = async (e: FormEvent) => {
     e.preventDefault()
     if (!canComment || !commentText.trim()) return
-    const ok = await addComment(projectId, card._id, commentText.trim())
+    const ok = await addComment(workspaceId, card._id, commentText.trim())
     if (ok) setCommentText('')
   }
 
@@ -211,7 +215,7 @@ export function CardDetailModal({
                   </span>
                   <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
                     {projectMembers.length === 0 ? (
-                      <span className="text-xs text-mist-400">Chưa có thành viên dự án</span>
+                      <span className="text-xs text-mist-400">Chưa có thành viên workspace</span>
                     ) : (
                       projectMembers.map((member) => {
                         const checked = selectedAssigneeIds.includes(member.userId)
@@ -273,9 +277,11 @@ export function CardDetailModal({
                 <ul className="space-y-2">
                   {card.tasks.map((task) => {
                     const canToggleThisTask =
-                      canManageCard ||
-                      isAssignedToCard ||
-                      (!!currentUserId && task.assignee?._id === currentUserId)
+                      !readOnly &&
+                      !isViewer &&
+                      (canManageCard ||
+                        isAssignedToCard ||
+                        (!!currentUserId && task.assignee?._id === currentUserId))
                     return (
                       <li
                         key={task._id}
@@ -287,7 +293,7 @@ export function CardDetailModal({
                             checked={task.isDone}
                             disabled={!canToggleThisTask || submitting}
                             onChange={(e) =>
-                              void toggleTaskDone(projectId, card._id, task._id, e.target.checked)
+                              void toggleTaskDone(workspaceId, card._id, task._id, e.target.checked)
                             }
                             className="h-4 w-4 accent-emerald-500"
                           />
@@ -306,12 +312,13 @@ export function CardDetailModal({
                               {task.assignee.displayName || task.assignee.username}
                             </span>
                           )}
-                          {(canManageCard ||
-                            (!!currentUserId && task.createdBy?._id === currentUserId)) && (
+                          {!readOnly &&
+                            (canManageCard ||
+                              (!!currentUserId && task.createdBy?._id === currentUserId)) && (
                             <button
                               type="button"
                               disabled={submitting}
-                              onClick={() => void removeTask(projectId, card._id, task._id)}
+                              onClick={() => void removeTask(workspaceId, card._id, task._id)}
                               className="text-rose-400 hover:underline"
                             >
                               Xóa

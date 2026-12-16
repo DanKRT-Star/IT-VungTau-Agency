@@ -218,21 +218,6 @@ export const useProjectStore = create<ProjectState>()(
         }
       },
 
-      addProjectMember: async (projectId: string, payload: { userId: string; role?: "MEMBER" | "VIEWER" }) => {
-        try {
-          set({ loading: true, error: null })
-          await projectService.addProjectMember(projectId, payload)
-          await get().fetchProjectById(projectId)
-          toast.success('Đã thêm thành viên vào dự án')
-          return true
-        } catch (error) {
-          const message = getApiErrorMessage(error, 'Lỗi thêm thành viên')
-          set({ loading: false, error: message })
-          toast.error(message)
-          return false
-        }
-      },
-
       updateProjectDeadline: async (projectId, deadline) => {
         try {
           const result = await projectService.updateProjectDeadline(projectId, deadline)
@@ -269,26 +254,6 @@ export const useProjectStore = create<ProjectState>()(
         } catch (error) {
           console.error('Lỗi xảy ra khi updateProjectStatus:', error)
           toast.error(getApiErrorMessage(error, 'Lỗi cập nhật trạng thái dự án'))
-          return false
-        }
-      },
-
-      // Backend trả về dự án đã cập nhật (kèm danh sách members), thay thẳng vào store
-      removeProjectMember: async (projectId, memberId) => {
-        try {
-          set({ loading: true, error: null })
-          const updated = await projectService.removeProjectMember(projectId, memberId)
-          set((state) => ({
-            projects: state.projects.map((p) => (p._id === projectId ? updated : p)),
-            loading: false,
-          }))
-          toast.success('Đã xóa thành viên khỏi dự án')
-          return true
-        } catch (error) {
-          console.error('Lỗi xảy ra khi removeProjectMember:', error)
-          const message = getApiErrorMessage(error, 'Lỗi xóa thành viên')
-          set({ loading: false, error: message })
-          toast.error(message)
           return false
         }
       },

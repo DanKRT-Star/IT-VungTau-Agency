@@ -1,10 +1,4 @@
-const LABEL = {
-  DRAFT: 'Nháp',
-  ACTIVE: 'Đang hoạt động',
-  PAUSED: 'Tạm dừng',
-  COMPLETED: 'Hoàn thành',
-  CANCELLED: 'Đã hủy',
-}
+import { PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 
 const REASON = {
   PAUSE: 'Hệ thống: có gói dịch vụ đã hết hạn',
@@ -52,14 +46,17 @@ export const applyAutoStatus = (project, now = new Date()) => {
     to: next.status,
     at: now,
     by: null,
-    byName: 'Hệ thống',
+    byName: SYSTEM_ACTOR_NAME,
     reason: next.reason,
   })
   project.history.push({
-    updatedBy: 'Hệ thống',
+    updatedBy: SYSTEM_ACTOR_NAME,
     summary: 'Tự động đổi trạng thái dự án',
     changes: [
-      { detail: `Trạng thái: ${LABEL[from]} → ${LABEL[next.status]}`, reason: next.reason },
+      {
+        detail: `Trạng thái: ${PROJECT_STATUS_LABELS[from]} → ${PROJECT_STATUS_LABELS[next.status]}`,
+        reason: next.reason,
+      },
     ],
   })
   return { from, to: next.status }

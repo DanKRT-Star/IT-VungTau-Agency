@@ -2,21 +2,21 @@ import api from './axios'
 import type { BoardCardItem, CardCommentItem } from '../types/card'
 
 export const cardService = {
-  listCards: async (projectId: string): Promise<BoardCardItem[]> => {
-    const res = await api.get(`/projects/${projectId}/board/cards`)
+  listCards: async (workspaceId: string): Promise<BoardCardItem[]> => {
+    const res = await api.get(`/workspace/${workspaceId}/board/cards`)
     return res.data.data || []
   },
 
   getCardDetail: async (
-    projectId: string,
+    workspaceId: string,
     cardId: string
   ): Promise<{ card: BoardCardItem; comments: CardCommentItem[] }> => {
-    const res = await api.get(`/projects/${projectId}/board/cards/${cardId}`)
+    const res = await api.get(`/workspace/${workspaceId}/board/cards/${cardId}`)
     return res.data.data
   },
 
   createCard: async (
-    projectId: string,
+    workspaceId: string,
     payload: {
       columnId: string
       title: string
@@ -26,12 +26,12 @@ export const cardService = {
       assignees?: string[]
     }
   ): Promise<BoardCardItem> => {
-    const res = await api.post(`/projects/${projectId}/board/cards`, payload)
+    const res = await api.post(`/workspace/${workspaceId}/board/cards`, payload)
     return res.data.data
   },
 
   updateCard: async (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     payload: {
       title?: string
@@ -41,56 +41,62 @@ export const cardService = {
       assignees?: string[]
     }
   ): Promise<BoardCardItem> => {
-    const res = await api.patch(`/projects/${projectId}/board/cards/${cardId}`, payload)
+    const res = await api.patch(`/workspace/${workspaceId}/board/cards/${cardId}`, payload)
     return res.data.data
   },
 
   moveCard: async (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     payload: { targetColumnId: string; targetIndex?: number }
   ): Promise<BoardCardItem> => {
-    const res = await api.patch(`/projects/${projectId}/board/cards/${cardId}/move`, payload)
+    const res = await api.patch(`/workspace/${workspaceId}/board/cards/${cardId}/move`, payload)
     return res.data.data
   },
 
-  deleteCard: async (projectId: string, cardId: string): Promise<void> => {
-    await api.delete(`/projects/${projectId}/board/cards/${cardId}`)
+  deleteCard: async (workspaceId: string, cardId: string): Promise<void> => {
+    await api.delete(`/workspace/${workspaceId}/board/cards/${cardId}`)
   },
 
   createTask: async (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     payload: { title: string; assigneeId?: string | null }
   ): Promise<BoardCardItem> => {
-    const res = await api.post(`/projects/${projectId}/board/cards/${cardId}/tasks`, payload)
+    const res = await api.post(`/workspace/${workspaceId}/board/cards/${cardId}/tasks`, payload)
     return res.data.data
   },
 
   updateTask: async (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     taskId: string,
     payload: { title?: string; isDone?: boolean; assigneeId?: string | null }
   ): Promise<BoardCardItem> => {
     const res = await api.patch(
-      `/projects/${projectId}/board/cards/${cardId}/tasks/${taskId}`,
+      `/workspace/${workspaceId}/board/cards/${cardId}/tasks/${taskId}`,
       payload
     )
     return res.data.data
   },
 
-  deleteTask: async (projectId: string, cardId: string, taskId: string): Promise<BoardCardItem> => {
-    const res = await api.delete(`/projects/${projectId}/board/cards/${cardId}/tasks/${taskId}`)
+  deleteTask: async (
+    workspaceId: string,
+    cardId: string,
+    taskId: string
+  ): Promise<BoardCardItem> => {
+    const res = await api.delete(
+      `/workspace/${workspaceId}/board/cards/${cardId}/tasks/${taskId}`
+    )
     return res.data.data
   },
 
   createComment: async (
-    projectId: string,
+    workspaceId: string,
     cardId: string,
     content: string
   ): Promise<CardCommentItem> => {
-    const res = await api.post(`/projects/${projectId}/board/cards/${cardId}/comments`, {
+    const res = await api.post(`/workspace/${workspaceId}/board/cards/${cardId}/comments`, {
       content,
     })
     return res.data.data

@@ -1,3 +1,4 @@
+// src/stores/useTargetStore.ts
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { targetService } from '../services/targetService'
@@ -77,6 +78,28 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
     }
   },
 
+  updateTarget: async (targetId, payload) => {
+    try {
+      set({ submitting: true, error: null })
+      await targetService.updateTarget(targetId, payload)
+      const { frequency, periodKey } = get()
+      const refreshed = await targetService.listTargets(frequency, periodKey || undefined)
+      set({
+        items: refreshed.items,
+        periodKey: refreshed.periodKey,
+        submitting: false,
+      })
+      toast.success('Đã cập nhật chỉ tiêu')
+      return true
+    } catch (error) {
+      console.error('Lỗi xảy ra khi updateTarget:', error)
+      const message = getApiErrorMessage(error, 'Lỗi cập nhật chỉ tiêu')
+      set({ submitting: false, error: message })
+      toast.error(message)
+      return false
+    }
+  },
+
   addTargetLog: async (targetId, payload) => {
     try {
       set({ submitting: true, error: null })
@@ -96,6 +119,28 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
     } catch (error) {
       console.error('Lỗi xảy ra khi addTargetLog:', error)
       const message = getApiErrorMessage(error, 'Lỗi nộp kết quả')
+      set({ submitting: false, error: message })
+      toast.error(message)
+      return false
+    }
+  },
+
+  deleteTargetLog: async (targetId, logId) => {
+    try {
+      set({ submitting: true, error: null })
+      await targetService.deleteLog(targetId, logId)
+      const { frequency, periodKey } = get()
+      const refreshed = await targetService.listTargets(frequency, periodKey || undefined)
+      set({
+        items: refreshed.items,
+        periodKey: refreshed.periodKey,
+        submitting: false,
+      })
+      toast.success('Đã xóa lượt nộp')
+      return true
+    } catch (error) {
+      console.error('Lỗi xảy ra khi deleteTargetLog:', error)
+      const message = getApiErrorMessage(error, 'Lỗi xóa lượt nộp')
       set({ submitting: false, error: message })
       toast.error(message)
       return false

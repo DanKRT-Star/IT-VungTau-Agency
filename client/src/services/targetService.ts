@@ -7,6 +7,7 @@ import type {
   TargetFrequency,
   TargetListResponse,
   TargetLogItem,
+  UpdateRecurringTargetPayload,
 } from '../types/target'
 
 export const targetService = {
@@ -36,12 +37,24 @@ export const targetService = {
     return res.data.data
   },
 
+  updateTarget: async (
+    targetId: string,
+    payload: UpdateRecurringTargetPayload
+  ): Promise<RecurringTargetItem> => {
+    const res = await api.patch(`/workspace/targets/${targetId}`, payload)
+    return res.data.data
+  },
+
   addLog: async (targetId: string, payload: CreateTargetLogPayload): Promise<TargetLogItem> => {
     const res = await api.post(`/workspace/targets/${targetId}/logs`, payload)
     return res.data.data
   },
 
+  deleteLog: async (targetId: string, logId: string): Promise<void> => {
+    await api.delete(`/workspace/targets/${targetId}/logs/${logId}`)
+  },
+
   archiveTarget: async (targetId: string): Promise<void> => {
     await api.delete(`/workspace/targets/${targetId}`)
   },
-}
+}  

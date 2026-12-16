@@ -4,13 +4,11 @@ import Board from '#models/Board.js'
 import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
 import Project from '#models/Project.js'
+import Workspace from '#models/Workspace.js'
 import StaffPresence from '#models/StaffPresence.js'
 import User from '#models/User.js'
-import { fail } from '#utils/response.js'
-import {
-  STAFF_INACTIVITY_TIMEOUT_MS,
-  resolvePresencePeriod,
-} from '#utils/staffPresence.js'
+import { fail, ok } from '#utils/response.js'
+import { STAFF_INACTIVITY_TIMEOUT_MS, resolvePresencePeriod } from '#utils/staffPresence.js'
 import { buildKpiWorkbook } from '#utils/kpiReport.js'
 import {
   DAY,
@@ -19,12 +17,12 @@ import {
   buildPmKpi,
   summarizeIntervals,
 } from '#utils/staffKpi.js'
-
-const STAFF_ROLES = ['pm', 'dev']
+import { mapLimit } from '#utils/mapLimit.js'
+import { STAFF_ROLES } from '#utils/constants.js'
+import { asyncHandler } from '#utils/asyncHandler.js'
 
 const uniqueIds = (values) => [...new Set(values.map(String))]
 
-// Cột hoàn thành của các bảng, để loại thẻ nằm ở cột Xong nhưng chưa có mốc completedAt (dữ liệu cũ chưa backfill)
 const loadDoneColumnIds = async (boardIds) => {
   if (boardIds.length === 0) return new Set()
   const boards = await Board.find({ _id: { $in: boardIds } })
@@ -38,6 +36,37 @@ const loadDoneColumnIds = async (boardIds) => {
   }
   return ids
 }
+
+// Trạng thái các workspace còn hoạt động (chưa lưu trữ) theo id.
+// projectStatus = null nghĩa là workspace độc lập (hoặc dự án liên kết đã lưu trữ): luôn được tính.
+// Workspace đã lưu trữ không có trong Map.
+const loadWorkspaceStates = async (workspaceIds) => {
+  const states = new Map()
+  if (workspaceIds.length === 0) return states
+
+  const workspaces = await Workspace.find({ _id: { $in: workspaceIds }, archivedAt: null })
+    .select('projectId')
+    .lean()
+  const projectIds = workspaces.map((w) => w.projectId).filter(Boolean)
+  const projects =
+    projectIds.length > 0
+      ? await Project.find({ _id: { $in: projectIds }, archivedAt: null }).select('status').lean()
+      : []
+  const statusByProject = new Map(projects.map((p) => [String(p._id), p.status]))
+
+  for (const workspace of workspaces) {
+    states.set(String(workspace._id), {
+      projectStatus: workspace.projectId
+        ? (statusByProject.get(String(workspace.projectId)) ?? null)
+        : null,
+    })
+  }
+  return states
+}
+
+// Thẻ đang mở chỉ tính khi workspace độc lập hoặc dự án liên kết đang ACTIVE
+const isWorkspaceActive = (state) =>
+  !!state && (state.projectStatus === null || state.projectStatus === 'ACTIVE')
 
 const loadPresenceIntervals = async (userId, from, to, now) => {
   const threshold = new Date(from.getTime() - STAFF_INACTIVITY_TIMEOUT_MS)
@@ -60,14 +89,15 @@ const loadDevKpi = async (userId, from, to, now) => {
   const uid = String(userId)
   const inRange = { $gte: from, $lt: to }
   const taskCredited = (task) =>
-    String(task.assigneeId ?? '') === uid || (!task.assigneeId && String(task.completedBy ?? '') === uid)
+    String(task.assigneeId ?? '') === uid ||
+    (!task.assigneeId && String(task.completedBy ?? '') === uid)
 
   const [doneRaw, openRaw, taskCardsRaw, comments, intervals] = await Promise.all([
     Card.find({ completedAssignees: userId, completedAt: inRange })
-      .select('projectId estimate deadline completedAt createdAt completedAssignees')
+      .select('workspaceId estimate deadline completedAt createdAt completedAssignees')
       .lean(),
     Card.find({ assignees: userId, completedAt: null })
-      .select('projectId boardId columnId deadline assignees tasks')
+      .select('workspaceId boardId columnId deadline assignees tasks')
       .lean(),
     Card.find({
       tasks: {
@@ -78,29 +108,26 @@ const loadDevKpi = async (userId, from, to, now) => {
         },
       },
     })
-      .select('projectId tasks')
+      .select('workspaceId tasks')
       .lean(),
     CardComment.countDocuments({ authorId: userId, createdAt: inRange }),
     loadPresenceIntervals(userId, from, to, now),
   ])
 
-  // Chỉ tính thẻ của dự án chưa bị lưu trữ; thẻ đang mở chỉ tính ở dự án đang hoạt động
-  const projectIds = uniqueIds([...doneRaw, ...openRaw, ...taskCardsRaw].map((c) => c.projectId))
-  const projects = await Project.find({ _id: { $in: projectIds }, archivedAt: null })
-    .select('status')
-    .lean()
-  const statusById = new Map(projects.map((p) => [String(p._id), p.status]))
+  const workspaceIds = uniqueIds([...doneRaw, ...openRaw, ...taskCardsRaw].map((c) => c.workspaceId))
+  const stateById = await loadWorkspaceStates(workspaceIds)
 
   const doneColumnIds = await loadDoneColumnIds(uniqueIds(openRaw.map((c) => c.boardId)))
-  const doneCards = doneRaw.filter((c) => statusById.has(String(c.projectId)))
+  const doneCards = doneRaw.filter((c) => stateById.has(String(c.workspaceId)))
   const openCards = openRaw.filter(
     (c) =>
-      statusById.get(String(c.projectId)) === 'ACTIVE' && !doneColumnIds.has(String(c.columnId))
+      isWorkspaceActive(stateById.get(String(c.workspaceId))) &&
+      !doneColumnIds.has(String(c.columnId))
   )
 
   let tasksDone = 0
   for (const card of taskCardsRaw) {
-    if (!statusById.has(String(card.projectId))) continue
+    if (!stateById.has(String(card.workspaceId))) continue
     for (const task of card.tasks || []) {
       if (
         task.isDone &&
@@ -142,15 +169,28 @@ const loadPmKpi = async (userId, from, to, now) => {
       'status deadline completedAt createdAt statusHistory financialEvents.eventType financialEvents.occurredAt'
     )
     .lean()
-  const allIds = projects.map((p) => p._id)
-  const activeIds = projects.filter((p) => p.status === 'ACTIVE').map((p) => p._id)
+  const activeProjectIds = new Set(
+    projects.filter((p) => p.status === 'ACTIVE').map((p) => String(p._id))
+  )
+
+  // Thẻ nằm ở workspace; KPI của PM tính trên các workspace đang liên kết với dự án họ phụ trách
+  const linkedWorkspaces = await Workspace.find({
+    projectId: { $in: projects.map((p) => p._id) },
+    archivedAt: null,
+  })
+    .select('projectId')
+    .lean()
+  const allIds = linkedWorkspaces.map((w) => w._id)
+  const activeIds = linkedWorkspaces
+    .filter((w) => activeProjectIds.has(String(w.projectId)))
+    .map((w) => w._id)
 
   const [cards, teamCardsDone, teamTaskCards] = await Promise.all([
-    Card.find({ projectId: { $in: activeIds } })
+    Card.find({ workspaceId: { $in: activeIds } })
       .select('boardId columnId estimate deadline assignees completedAt updatedAt')
       .lean(),
-    Card.countDocuments({ projectId: { $in: allIds }, completedAt: inRange }),
-    Card.find({ projectId: { $in: allIds }, 'tasks.completedAt': inRange })
+    Card.countDocuments({ workspaceId: { $in: allIds }, completedAt: inRange }),
+    Card.find({ workspaceId: { $in: allIds }, 'tasks.completedAt': inRange })
       .select('tasks.isDone tasks.completedAt')
       .lean(),
   ])
@@ -183,7 +223,6 @@ const loadPmKpi = async (userId, from, to, now) => {
 
 const RANGE_ERROR = `Khoảng thời gian xem KPI không hợp lệ (tối đa ${MAX_RANGE_DAYS} ngày).`
 
-// Trả về { from, to } hợp lệ từ query, hoặc null
 const parseRange = (query) => {
   const from = new Date(String(query.from ?? ''))
   const to = new Date(String(query.to ?? ''))
@@ -227,108 +266,70 @@ const findStaff = (id) =>
         .lean()
     : null
 
-const mapLimit = async (items, limit, fn) => {
-  const results = new Array(items.length)
-  let next = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++
-      results[index] = await fn(items[index])
-    }
-  })
-  await Promise.all(workers)
-  return results
-}
-
 const sendReport = async (res, items, range, now) => {
   const workbook = buildKpiWorkbook(items, { ...range, generatedAt: now })
-  res.setHeader(
-    'Content-Type',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-  )
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   res.setHeader('Content-Disposition', 'attachment; filename="bao-cao-kpi.xlsx"')
   await workbook.xlsx.write(res)
   res.end()
 }
 
 // GET /auth/users/:id/kpi?from=&to=   (chỉ admin)
-const getStaffKpi = async (req, res, next) => {
-  try {
-    const user = await findStaff(req.params.id)
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Mã nhân sự không hợp lệ.')
-    }
-    if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
-    const range = parseRange(req.query)
-    if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
-
-    const data = await computeStaffKpi(user, range.from, range.to, new Date())
-    return res.status(StatusCodes.OK).json({ success: true, data })
-  } catch (error) {
-    next(error)
+const getStaffKpi = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Mã nhân sự không hợp lệ.')
   }
-}
+  const user = await findStaff(req.params.id)
+  if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  const range = parseRange(req.query)
+  if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
+
+  const data = await computeStaffKpi(user, range.from, range.to, new Date())
+  return ok(res, data)
+})
 
 // GET /auth/me/kpi?from=&to=   (PM / dev xem KPI của chính mình)
-const getMyKpi = async (req, res, next) => {
-  try {
-    const range = parseRange(req.query)
-    if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
-    const data = await computeStaffKpi(req.user, range.from, range.to, new Date())
-    return res.status(StatusCodes.OK).json({ success: true, data })
-  } catch (error) {
-    next(error)
-  }
-}
+const getMyKpi = asyncHandler(async (req, res) => {
+  const range = parseRange(req.query)
+  if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
+  const data = await computeStaffKpi(req.user, range.from, range.to, new Date())
+  return ok(res, data)
+})
 
 // GET /auth/me/kpi/export?from=&to=   -> .xlsx KPI của chính mình
-const exportMyKpi = async (req, res, next) => {
-  try {
-    const range = parseRange(req.query)
-    if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
-    const now = new Date()
-    const item = await computeStaffKpi(req.user, range.from, range.to, now)
-    await sendReport(res, [item], range, now)
-  } catch (error) {
-    next(error)
-  }
-}
+const exportMyKpi = asyncHandler(async (req, res) => {
+  const range = parseRange(req.query)
+  if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
+  const now = new Date()
+  const item = await computeStaffKpi(req.user, range.from, range.to, now)
+  await sendReport(res, [item], range, now)
+})
 
 // GET /auth/users/:id/kpi/export?from=&to=   (admin) -> .xlsx KPI của một nhân sự
-const exportStaffKpi = async (req, res, next) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Mã nhân sự không hợp lệ.')
-    }
-    const user = await findStaff(req.params.id)
-    if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
-    const range = parseRange(req.query)
-    if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
-    const now = new Date()
-    const item = await computeStaffKpi(user, range.from, range.to, now)
-    await sendReport(res, [item], range, now)
-  } catch (error) {
-    next(error)
+const exportStaffKpi = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Mã nhân sự không hợp lệ.')
   }
-}
+  const user = await findStaff(req.params.id)
+  if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  const range = parseRange(req.query)
+  if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
+  const now = new Date()
+  const item = await computeStaffKpi(user, range.from, range.to, now)
+  await sendReport(res, [item], range, now)
+})
 
 // GET /auth/users/kpi/export?from=&to=   (admin) -> .xlsx KPI của toàn bộ nhân sự đang hoạt động
-const exportAllKpi = async (req, res, next) => {
-  try {
-    const range = parseRange(req.query)
-    if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
-    const users = await User.find({ role: { $in: STAFF_ROLES }, isActive: true })
-      .select(STAFF_SELECT)
-      .sort({ displayName: 1 })
-      .lean()
-    const now = new Date()
-    const items = await mapLimit(users, 4, (user) =>
-      computeStaffKpi(user, range.from, range.to, now)
-    )
-    await sendReport(res, items, range, now)
-  } catch (error) {
-    next(error)
-  }
-}
+const exportAllKpi = asyncHandler(async (req, res) => {
+  const range = parseRange(req.query)
+  if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
+  const users = await User.find({ role: { $in: STAFF_ROLES }, isActive: true })
+    .select(STAFF_SELECT)
+    .sort({ displayName: 1 })
+    .lean()
+  const now = new Date()
+  const items = await mapLimit(users, 4, (user) => computeStaffKpi(user, range.from, range.to, now))
+  await sendReport(res, items, range, now)
+})
 
 export { getStaffKpi, getMyKpi, exportMyKpi, exportStaffKpi, exportAllKpi }

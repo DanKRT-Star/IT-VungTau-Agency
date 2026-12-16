@@ -9,12 +9,15 @@ export const DAY_MS = 24 * 60 * 60 * 1000
 const pad = (value) => String(value).padStart(2, '0')
 
 // Date đã cộng 7 tiếng: đọc bằng getUTC* sẽ ra ngày giờ theo Việt Nam
-export const toVnShifted = (value = new Date()) => new Date(new Date(value).getTime() + VN_OFFSET_MS)
+export const toVnShifted = (value = new Date()) =>
+  new Date(new Date(value).getTime() + VN_OFFSET_MS)
 
 // Ngày theo giờ Việt Nam: 'YYYYMMDD' (hoặc 'YYYY-MM-DD' với separator '-')
 export const formatVnDateKey = (value = new Date(), separator = '') => {
   const date = toVnShifted(value)
-  return [date.getUTCFullYear(), pad(date.getUTCMonth() + 1), pad(date.getUTCDate())].join(separator)
+  return [date.getUTCFullYear(), pad(date.getUTCMonth() + 1), pad(date.getUTCDate())].join(
+    separator
+  )
 }
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/

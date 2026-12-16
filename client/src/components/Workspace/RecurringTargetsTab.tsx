@@ -5,6 +5,7 @@ import type {
   RecurringTargetItem,
   TargetAssigneeUser,
   TargetCategory,
+  TargetLogItem,
 } from '../../types/target'
 import { FormModal } from '../ui/FormModal'
 import { LogTargetModal } from './LogTarrgetModal'
@@ -13,9 +14,17 @@ import { Reveal } from '../Animation/Reveal'
 interface Props {
   canManage: boolean
   staffOptions: TargetAssigneeUser[]
+  currentUserId?: string
 }
 
-export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
+const toDateInputValue = (iso?: string | null) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toISOString().slice(0, 10)
+}
+
+export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: Props) {
   const {
     frequency,
     periodKey,
@@ -25,19 +34,32 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
     error,
     fetchTargets,
     createTarget,
+    updateTarget,
     addTargetLog,
+    deleteTargetLog,
     archiveTarget,
   } = useTargetStore()
 
   const [showCreateModal, setShowCreateModal] = useState(false)
+  const [editingTarget, setEditingTarget] = useState<RecurringTargetItem | null>(null)
   const [loggingTarget, setLoggingTarget] = useState<RecurringTargetItem | null>(null)
   const [viewingTargetId, setViewingTargetId] = useState<string | null>(null)
 
+  // State form tạo mới
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState<TargetCategory>('CONTENT')
   const [targetCount, setTargetCount] = useState(10)
   const [unitLabel, setUnitLabel] = useState('bài')
   const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>([])
+  const [endDate, setEndDate] = useState('')
+
+  // State form chỉnh sửa
+  const [editTitle, setEditTitle] = useState('')
+  const [editCategory, setEditCategory] = useState<TargetCategory>('CONTENT')
+  const [editTargetCount, setEditTargetCount] = useState(10)
+  const [editUnitLabel, setEditUnitLabel] = useState('bài')
+  const [editAssigneeIds, setEditAssigneeIds] = useState<string[]>([])
+  const [editEndDate, setEditEndDate] = useState('')
 
   useEffect(() => {
     void fetchTargets(frequency)
@@ -53,6 +75,22 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
     )
   }
 
+  const toggleEditAssignee = (id: string) => {
+    setEditAssigneeIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    )
+  }
+
+  const openEditModal = (target: RecurringTargetItem) => {
+    setEditingTarget(target)
+    setEditTitle(target.title)
+    setEditCategory(target.category)
+    setEditTargetCount(target.targetCount)
+    setEditUnitLabel(target.unitLabel)
+    setEditAssigneeIds(target.assignees.map((u) => u._id))
+    setEditEndDate(toDateInputValue(target.endDate))
+  }
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
     if (!title.trim() || selectedAssigneeIds.length === 0) return
@@ -63,17 +101,55 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
       targetCount,
       unitLabel: unitLabel.trim() || 'bài',
       assignees: selectedAssigneeIds,
+      ...(endDate ? { endDate } : {}),
     })
     if (ok) {
       setTitle('')
       setSelectedAssigneeIds([])
+      setEndDate('')
       setShowCreateModal(false)
+    }
+  }
+
+  const handleUpdate = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!editingTarget || !editTitle.trim() || editAssigneeIds.length === 0) return
+    const ok = await updateTarget(editingTarget._id, {
+      title: editTitle.trim(),
+      category: editCategory,
+      targetCount: editTargetCount,
+      unitLabel: editUnitLabel.trim() || 'bài',
+      assignees: editAssigneeIds,
+      endDate: editEndDate || null,
+    })
+    if (ok) {
+      setEditingTarget(null)
     }
   }
 
   const handleSubmitLog = async (payload: CreateTargetLogPayload) => {
     if (!loggingTarget) return false
     return addTargetLog(loggingTarget._id, payload)
+  }
+
+  const canDeleteLog = (log: TargetLogItem) => {
+    if (canManage) return true
+    if (!currentUserId || !log.submittedBy) return false
+    return String(log.submittedBy._id) === String(currentUserId)
+  }
+
+  const handleDeleteLog = async (target: RecurringTargetItem, log: TargetLogItem) => {
+    if (!canDeleteLog(log)) return
+    if (
+      !window.confirm(
+        `Xóa lượt nộp (+${log.quantity} ${target.unitLabel}) của ${
+          log.submittedBy?.displayName || log.submittedBy?.username || 'nhân sự'
+        }?`
+      )
+    ) {
+      return
+    }
+    await deleteTargetLog(target._id, log._id)
   }
 
   const handleArchive = async (target: RecurringTargetItem) => {
@@ -87,45 +163,45 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
 
   return (
     <div className="space-y-4">
-      <Reveal>  
+      <Reveal>
         <div className="surface flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-                type="button"
-                onClick={() => void fetchTargets('WEEKLY')}
-                className={`btn text-xs ${frequency === 'WEEKLY' ? 'btn-soft' : 'btn-ghost'}`}
+              type="button"
+              onClick={() => void fetchTargets('WEEKLY')}
+              className={`btn text-xs ${frequency === 'WEEKLY' ? 'btn-soft' : 'btn-ghost'}`}
             >
-                Theo tuần
+              Theo tuần
             </button>
             <button
-                type="button"
-                onClick={() => void fetchTargets('MONTHLY')}
-                className={`btn text-xs ${frequency === 'MONTHLY' ? 'btn-primary' : 'btn-ghost'}`}
+              type="button"
+              onClick={() => void fetchTargets('MONTHLY')}
+              className={`btn text-xs ${frequency === 'MONTHLY' ? 'btn-primary' : 'btn-ghost'}`}
             >
-                Theo tháng
+              Theo tháng
             </button>
             {periodKey && (
-                <span className="rounded-full bg-ink-700 px-3 py-1 text-xs font-medium text-mist-200">
+              <span className="rounded-full bg-ink-700 px-3 py-1 text-xs font-medium text-mist-200">
                 Kỳ: {periodKey}
-                </span>
+              </span>
             )}
-            </div>
+          </div>
 
-            <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <span className="text-xs text-mist-300">
-                Tổng tiến độ: <strong className="text-mist-100">{totalCompleted}</strong> /{' '}
-                {totalRequired}
+              Tổng tiến độ: <strong className="text-mist-100">{totalCompleted}</strong> /{' '}
+              {totalRequired}
             </span>
             {canManage && (
-                <button
+              <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
                 className="btn btn-primary text-xs"
-                >
+              >
                 + Tạo chỉ tiêu
-                </button>
+              </button>
             )}
-            </div>
+          </div>
         </div>
       </Reveal>
 
@@ -146,77 +222,86 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-
           {items.map((item) => (
             <Reveal key={item._id}>
-                <div className="surface flex flex-col justify-between gap-4 p-4">
+              <div className="surface flex flex-col justify-between gap-4 p-4">
                 <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
-                        <span className="rounded bg-ink-700 px-2 py-0.5 text-[10px] font-semibold text-mist-300">
+                      <span className="rounded bg-ink-700 px-2 py-0.5 text-[10px] font-semibold text-mist-300">
                         {item.category}
-                        </span>
-                        <h3 className="mt-1 text-sm font-semibold text-mist-100">{item.title}</h3>
+                      </span>
+                      <h3 className="mt-1 text-sm font-semibold text-mist-100">{item.title}</h3>
                     </div>
                     <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                         item.isCompleted
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-amber-500/15 text-amber-300'
-                        }`}
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-300'
+                      }`}
                     >
-                        {item.completedCount}/{item.targetCount} {item.unitLabel}
+                      {item.completedCount}/{item.targetCount} {item.unitLabel}
                     </span>
-                    </div>
+                  </div>
 
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-ink-700">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-ink-700">
                     <div
-                        className="h-full rounded-full bg-emerald-500 transition-all"
-                        style={{ width: `${item.percentage}%` }}
+                      className="h-full rounded-full bg-emerald-500 transition-all"
+                      style={{ width: `${item.percentage}%` }}
                     />
-                    </div>
+                  </div>
 
-                    <div className="flex flex-wrap gap-1 pt-1">
+                  <div className="flex flex-wrap gap-1 pt-1">
                     {item.assignees.map((u) => (
-                        <span
+                      <span
                         key={u._id}
                         className="rounded-md bg-ink-900/80 px-2 py-0.5 text-[11px] text-mist-300"
-                        >
+                      >
                         {u.displayName || u.username}
-                        </span>
+                      </span>
                     ))}
-                    </div>
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-ink-700/80 pt-3">
-                    <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-700/80 pt-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
-                        type="button"
-                        onClick={() => setViewingTargetId(item._id)}
-                        className="btn btn-ghost text-xs"
+                      type="button"
+                      onClick={() => setViewingTargetId(item._id)}
+                      className="btn btn-ghost text-xs"
                     >
-                        Lịch sử nộp ({item.logs.length})
+                      Lịch sử nộp ({item.logs.length})
                     </button>
                     {canManage && (
+                      <>
                         <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => void handleArchive(item)}
-                        className="btn btn-danger text-xs"
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => openEditModal(item)}
+                          className="btn btn-ghost text-xs"
                         >
-                        Lưu trữ
+                          Sửa
                         </button>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => void handleArchive(item)}
+                          className="btn btn-danger text-xs"
+                        >
+                          Lưu trữ
+                        </button>
+                      </>
                     )}
-                    </div>
-                    <button
+                  </div>
+                  <button
                     type="button"
                     onClick={() => setLoggingTarget(item)}
                     className="btn btn-primary text-xs"
-                    >
+                  >
                     + Nộp kết quả
-                    </button>
+                  </button>
                 </div>
-                </div>
+              </div>
             </Reveal>
           ))}
         </div>
@@ -263,6 +348,7 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
                 <input
                   type="number"
                   min={1}
+                  max={10000}
                   required
                   value={targetCount}
                   onChange={(e) => setTargetCount(Math.max(1, Number(e.target.value) || 1))}
@@ -280,6 +366,16 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
                 />
               </label>
             </div>
+
+            <label className="grid gap-1 text-xs font-medium text-mist-300">
+              Ngày kết thúc (tùy chọn)
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="field h-10 text-xs"
+              />
+            </label>
 
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-mist-300">
@@ -326,6 +422,119 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
         </FormModal>
       )}
 
+      {editingTarget && (
+        <FormModal
+          title={`Sửa chỉ tiêu · ${editingTarget.title}`}
+          description="Không thể đổi tần suất tuần/tháng để tránh lệch dữ liệu các kỳ đã nộp."
+          maxWidth="max-w-xl"
+          closeOnBackdrop={false}
+          onClose={() => setEditingTarget(null)}
+        >
+          <form onSubmit={handleUpdate} className="space-y-4">
+            <label className="grid gap-1 text-xs font-medium text-mist-300">
+              Tên đầu việc chỉ tiêu *
+              <input
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="field h-10 text-sm"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="grid gap-1 text-xs font-medium text-mist-300">
+                Nhóm việc
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value as TargetCategory)}
+                  className="field h-10 text-xs"
+                >
+                  <option value="CONTENT">Content</option>
+                  <option value="VIDEO">Video</option>
+                  <option value="SOCIAL">Social</option>
+                  <option value="SEO">SEO</option>
+                  <option value="OTHER">Khác</option>
+                </select>
+              </label>
+
+              <label className="grid gap-1 text-xs font-medium text-mist-300">
+                Số lượng yêu cầu *
+                <input
+                  type="number"
+                  min={1}
+                  max={10000}
+                  required
+                  value={editTargetCount}
+                  onChange={(e) => setEditTargetCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="field h-10 text-xs"
+                />
+              </label>
+
+              <label className="grid gap-1 text-xs font-medium text-mist-300">
+                Đơn vị tính
+                <input
+                  value={editUnitLabel}
+                  onChange={(e) => setEditUnitLabel(e.target.value)}
+                  className="field h-10 text-xs"
+                />
+              </label>
+            </div>
+
+            <label className="grid gap-1 text-xs font-medium text-mist-300">
+              Ngày kết thúc
+              <input
+                type="date"
+                value={editEndDate}
+                onChange={(e) => setEditEndDate(e.target.value)}
+                className="field h-10 text-xs"
+              />
+            </label>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-mist-300">
+                Nhân sự phụ trách ({editAssigneeIds.length}) *
+              </span>
+              <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
+                {staffOptions.map((u) => {
+                  const active = editAssigneeIds.includes(u._id)
+                  return (
+                    <button
+                      key={u._id}
+                      type="button"
+                      onClick={() => toggleEditAssignee(u._id)}
+                      className={`rounded-lg px-2.5 py-1 text-xs transition ${
+                        active
+                          ? 'bg-rev/20 font-medium text-rev ring-1 ring-rev/50'
+                          : 'bg-ink-800 text-mist-300 hover:bg-ink-700'
+                      }`}
+                    >
+                      {u.displayName || u.username}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-ink-700 pt-3">
+              <button
+                type="button"
+                onClick={() => setEditingTarget(null)}
+                className="btn btn-ghost text-xs"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={submitting || !editTitle.trim() || editAssigneeIds.length === 0}
+                className="btn btn-primary px-4 text-xs"
+              >
+                {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </button>
+            </div>
+          </form>
+        </FormModal>
+      )}
+
       {loggingTarget && (
         <LogTargetModal
           title={loggingTarget.title}
@@ -359,9 +568,21 @@ export function RecurringTargetsTab({ canManage, staffOptions }: Props) {
                       {log.submittedBy?.displayName || log.submittedBy?.username || 'Nhân sự'} (+
                       {log.quantity} {viewingTarget.unitLabel})
                     </span>
-                    <span className="text-[11px] text-mist-400">
-                      {new Date(log.createdAt).toLocaleString('vi-VN')}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-mist-400">
+                        {new Date(log.createdAt).toLocaleString('vi-VN')}
+                      </span>
+                      {canDeleteLog(log) && (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => void handleDeleteLog(viewingTarget, log)}
+                          className="btn btn-danger px-2 py-0.5 text-[11px]"
+                        >
+                          Xóa
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {log.proofUrl && (
                     <a

@@ -1,11 +1,13 @@
 import cron from 'node-cron'
+import mongoose from 'mongoose'
 import Project from '#models/Project.js'
 import {
   sendCompanyExpiringSummaryEmail,
   sendExpirationEmail,
   sendProjectPausedEmail,
 } from '#services/emailService.js'
-import { createChurnEvent, ensureFinancialEvents } from '#utils/financials.js'
+import { createChurnEvent } from '#utils/financials.js'
+import { recordLedgerEvents } from '#utils/ledger.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
 import { APP_TIMEZONE, VN_OFFSET_MS } from '#utils/time.js'
 
@@ -105,7 +107,8 @@ const processExpirationReminders = async () => {
 
   for (const project of projects) {
     const customerEmail = project.customerId?.email
-    let changed = ensureFinancialEvents(project)
+    let changed = false
+    const ledgerEvents = []
 
     for (const item of project.serviceItems) {
       if (!['ACTIVE', 'EXPIRING_SOON', 'EXPIRED'].includes(item.status)) continue
@@ -134,7 +137,7 @@ const processExpirationReminders = async () => {
       if (daysRemaining <= 0) {
         if (cancelling) {
           item.status = 'CANCELLED'
-          project.financialEvents.push(createChurnEvent(item, project.customerId, endDate))
+          ledgerEvents.push(createChurnEvent(item, project.customerId, endDate))
           stats.cancelled++
           project.history.push({
             summary: `Gói ${item.packageName} đã hết hạn và được hủy`,
@@ -147,7 +150,7 @@ const processExpirationReminders = async () => {
           })
         } else {
           item.status = 'EXPIRED'
-          project.financialEvents.push(createChurnEvent(item, project.customerId, endDate))
+          ledgerEvents.push(createChurnEvent(item, project.customerId, endDate))
           stats.expired++
           expiringForCompany.push({
             project,
@@ -230,7 +233,24 @@ const processExpirationReminders = async () => {
     if (transition) changed = true
 
     if (changed) {
-      await project.save()
+      if (ledgerEvents.length > 0) {
+        // Trạng thái gói (EXPIRED/CANCELLED) và sự kiện CHURN phải cùng thành công hoặc cùng thất bại
+        await mongoose.connection.transaction(async (session) => {
+          await project.save({ session })
+          await recordLedgerEvents(
+            ledgerEvents,
+            {
+              projectId: project._id,
+              projectName: project.projectName,
+              leadId: project.leadId,
+              customerName: project.customerId?.fullName, // customerId đã populate ở truy vấn trên
+            },
+            session
+          )
+        })
+      } else {
+        await project.save()
+      }
     }
 
     if (transition?.to === 'PAUSED') {

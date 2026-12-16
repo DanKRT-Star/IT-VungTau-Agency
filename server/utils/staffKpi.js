@@ -1,8 +1,11 @@
+import { DAY_MS, VN_OFFSET_MS } from '#utils/time.js'
+import { PROJECT_STATUSES } from '#utils/constants.js'
+
 // Tính KPI nhân sự từ dữ liệu bảng công việc, dự án và thời gian online.
 // File này chỉ chứa các hàm thuần (không truy cập DB) để dễ kiểm thử; controller nạp dữ liệu rồi gọi vào đây.
 
-export const DAY = 24 * 60 * 60 * 1000
-const VN_OFFSET = 7 * 60 * 60 * 1000 // Múi giờ Việt Nam (UTC+7), cùng cách tính với statsController
+export const DAY = DAY_MS
+const VN_OFFSET = VN_OFFSET_MS // Múi giờ Việt Nam (UTC+7), cùng cách tính với statsController
 
 export const MAX_RANGE_DAYS = 93
 
@@ -61,10 +64,7 @@ export const summarizeIntervals = (intervals, from, to, now) => {
   const lo = from.getTime()
   const hi = Math.min(to.getTime(), now.getTime())
   const clipped = intervals
-    .map((item) => [
-      Math.max(item.start.getTime(), lo),
-      Math.min((item.end ?? now).getTime(), hi),
-    ])
+    .map((item) => [Math.max(item.start.getTime(), lo), Math.min((item.end ?? now).getTime(), hi)])
     .filter(([start, end]) => end > start)
     .sort((a, b) => a[0] - b[0])
 
@@ -222,7 +222,7 @@ export const buildPmKpi = ({
 }) => {
   const inRange = (value) => value && new Date(value) >= from && new Date(value) < to
 
-  const byStatus = { DRAFT: 0, ACTIVE: 0, PAUSED: 0, COMPLETED: 0, CANCELLED: 0 }
+  const byStatus = Object.fromEntries(PROJECT_STATUSES.map((status) => [status, 0]))
   let created = 0
   let completed = 0
   let completedWithDeadline = 0

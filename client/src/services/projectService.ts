@@ -50,18 +50,6 @@ export const projectService = {
     await api.delete(`/projects/${id}`)
   },
 
-  addProjectMember: async (
-    projectId: string,
-    payload: { userId: string; role?: 'MEMBER' | 'VIEWER' }
-  ): Promise<void> => {
-    await api.post(`/projects/${projectId}/members`, payload)
-  },
-
-  removeProjectMember: async (projectId: string, memberId: string): Promise<Project> => {
-    const res = await api.delete(`/projects/${projectId}/members/${memberId}`)
-    return res.data.data
-  },
-
   runExpirationReminders: async (): Promise<string> => {
     const res = await api.post('/projects/reminders/run')
     return res.data.message || 'Đã chạy kiểm tra nhắc hạn'

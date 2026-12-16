@@ -15,9 +15,9 @@ const taskItemSchema = new mongoose.Schema(
 
 const cardSchema = new mongoose.Schema(
   {
-    projectId: {
+    workspaceId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'Project',
+      ref: 'Workspace',
       required: true,
       index: true,
     },
@@ -55,4 +55,4 @@ cardSchema.index({ completedAssignees: 1, completedAt: -1 })
 
 const Card = mongoose.model('Card', cardSchema)
 
-export default Card
+export default Card

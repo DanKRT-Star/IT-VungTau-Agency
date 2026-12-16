@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useState, useMemo } from 'react'
+import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useServiceStore } from '../../stores/useServiceStore'
 import { useVendorStore } from '../../stores/useVendorStore'
 import type { ServiceCatalog, ServicePackage } from '../../types/service'
 import { packageSchema } from '../../schemas/forms'
 import { FormModal } from '../ui/FormModal'
+import { SearchableSelect } from '../ui/SearchAbleSelect'
 import type { z } from 'zod'
 
 type PackageFormValues = z.infer<typeof packageSchema>
@@ -57,18 +58,27 @@ function ServicePackageModalContent({ service, initialPackageId, onClose }: Moda
 
   const isEditing = Boolean(editingPackage?._id)
 
-  const { register, handleSubmit, reset } = useForm<PackageFormValues>({
+  const { register, control, handleSubmit, reset } = useForm<PackageFormValues>({
     resolver: zodResolver(packageSchema),
     defaultValues: editingPackage
       ? packageToForm(editingPackage, defaultVendorId)
       : getEmptyForm(defaultVendorId),
   })
 
+  const vendorOptions = useMemo(
+    () =>
+      vendors.map((v) => ({
+        value: v._id,
+        label: v.name,
+        keywords: v.taxCode,
+      })),
+    [vendors]
+  )
+
   const submitPackage = async (pkgForm: PackageFormValues) => {
     setFormError('')
 
-    const vendorId = pkgForm.vendorId || defaultVendorId
-    if (!vendorId) {
+    if (!pkgForm.vendorId) {
       setFormError('Vui lòng chọn nhà cung cấp.')
       return
     }
@@ -77,7 +87,7 @@ function ServicePackageModalContent({ service, initialPackageId, onClose }: Moda
       if (!ok) return
     }
 
-    const payload = { ...pkgForm, vendorId }
+    const payload = { ...pkgForm, vendorId: pkgForm.vendorId }
 
     if (isEditing && editingPackage?._id) {
       await updatePackage(service._id, editingPackage._id, payload)
@@ -95,7 +105,7 @@ function ServicePackageModalContent({ service, initialPackageId, onClose }: Moda
     if (isEditing) {
       onClose()
     } else {
-      // Giữ modal mở để thêm nhiều gói liên tiếp, chỉ xóa phần riêng của từng gói
+      // Giữ modal mở để thêm nhiều gói liên tiếp, giữ nguyên NCC đang chọn
       reset({ ...pkgForm, packageName: '', costPrice: 0, sellingPrice: 0 })
     }
   }
@@ -115,18 +125,23 @@ function ServicePackageModalContent({ service, initialPackageId, onClose }: Moda
             {formError}
           </div>
         )}
+
         <div>
-          <label htmlFor="pkg-vendor" className="label">
-            Nhà cung cấp
-          </label>
-          <select id="pkg-vendor" required {...register('vendorId')} className="field">
-            <option value="">-- Chọn NCC --</option>
-            {vendors.map((v) => (
-              <option key={v._id} value={v._id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
+          <label className="label">Nhà cung cấp</label>
+          <Controller
+            name="vendorId"
+            control={control}
+            render={({ field }) => (
+              <SearchableSelect
+                ariaLabel="Nhà cung cấp"
+                placeholder="Tìm tên hoặc MST nhà cung cấp..."
+                emptyOptionLabel="-- Chọn NCC --"
+                options={vendorOptions}
+                value={field.value ?? ''}
+                onChange={field.onChange}
+              />
+            )}
+          />
         </div>
 
         <div>

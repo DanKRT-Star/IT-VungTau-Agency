@@ -12,7 +12,7 @@ const upsertCardInList = (list: BoardCardItem[], updated: BoardCardItem): BoardC
 }
 
 export const useCardStore = create<CardStoreState>()((set, get) => ({
-  cardsByProject: {},
+  cardsByWorkspace: {},
   loadingCards: false,
   activeCardId: null,
   comments: [],
@@ -22,7 +22,7 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
 
   reset: () =>
     set({
-      cardsByProject: {},
+      cardsByWorkspace: {},
       loadingCards: false,
       activeCardId: null,
       comments: [],
@@ -31,12 +31,12 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
       error: null,
     }),
 
-  fetchCards: async (projectId) => {
+  fetchCards: async (workspaceId) => {
     try {
       set({ loadingCards: true, error: null })
-      const cards = await cardService.listCards(projectId)
+      const cards = await cardService.listCards(workspaceId)
       set((state) => ({
-        cardsByProject: { ...state.cardsByProject, [projectId]: cards },
+        cardsByWorkspace: { ...state.cardsByWorkspace, [workspaceId]: cards },
         loadingCards: false,
       }))
     } catch (error) {
@@ -45,16 +45,16 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
     }
   },
 
-  openCardModal: async (projectId, cardId) => {
+  openCardModal: async (workspaceId, cardId) => {
     set({ activeCardId: cardId, loadingDetail: true, comments: [] })
     try {
-      const { card, comments } = await cardService.getCardDetail(projectId, cardId)
+      const { card, comments } = await cardService.getCardDetail(workspaceId, cardId)
       // Người dùng đã đóng hoặc mở thẻ khác trong lúc chờ: bỏ kết quả cũ
       if (get().activeCardId !== cardId) return
       set((state) => ({
-        cardsByProject: {
-          ...state.cardsByProject,
-          [projectId]: upsertCardInList(state.cardsByProject[projectId] || [], card),
+        cardsByWorkspace: {
+          ...state.cardsByWorkspace,
+          [workspaceId]: upsertCardInList(state.cardsByWorkspace[workspaceId] || [], card),
         },
         comments,
         loadingDetail: false,
@@ -69,14 +69,14 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
 
   closeCardModal: () => set({ activeCardId: null, comments: [], loadingDetail: false }),
 
-  createCard: async (projectId, payload) => {
+  createCard: async (workspaceId, payload) => {
     try {
       set({ submitting: true })
-      const created = await cardService.createCard(projectId, payload)
+      const created = await cardService.createCard(workspaceId, payload)
       set((state) => ({
-        cardsByProject: {
-          ...state.cardsByProject,
-          [projectId]: upsertCardInList(state.cardsByProject[projectId] || [], created),
+        cardsByWorkspace: {
+          ...state.cardsByWorkspace,
+          [workspaceId]: upsertCardInList(state.cardsByWorkspace[workspaceId] || [], created),
         },
         submitting: false,
       }))
@@ -90,14 +90,14 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
     }
   },
 
-  updateCard: async (projectId, cardId, payload) => {
+  updateCard: async (workspaceId, cardId, payload) => {
     try {
       set({ submitting: true })
-      const updated = await cardService.updateCard(projectId, cardId, payload)
+      const updated = await cardService.updateCard(workspaceId, cardId, payload)
       set((state) => ({
-        cardsByProject: {
-          ...state.cardsByProject,
-          [projectId]: upsertCardInList(state.cardsByProject[projectId] || [], updated),
+        cardsByWorkspace: {
+          ...state.cardsByWorkspace,
+          [workspaceId]: upsertCardInList(state.cardsByWorkspace[workspaceId] || [], updated),
         },
         submitting: false,
       }))
@@ -111,14 +111,14 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
     }
   },
 
-  moveCard: async (projectId, cardId, payload) => {
+  moveCard: async (workspaceId, cardId, payload) => {
     try {
       set({ submitting: true })
       // Tải lại toàn bộ thẻ của bảng để giữ đồng bộ thứ tự (order) trong cột đích
-      await cardService.moveCard(projectId, cardId, payload)
-      const cards = await cardService.listCards(projectId)
+      await cardService.moveCard(workspaceId, cardId, payload)
+      const cards = await cardService.listCards(workspaceId)
       set((state) => ({
-        cardsByProject: { ...state.cardsByProject, [projectId]: cards },
+        cardsByWorkspace: { ...state.cardsByWorkspace, [workspaceId]: cards },
         submitting: false,
       }))
       return true
@@ -130,14 +130,16 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
     }
   },
 
-  deleteCard: async (projectId, cardId) => {
+  deleteCard: async (workspaceId, cardId) => {
     try {
       set({ submitting: true })
-      await cardService.deleteCard(projectId, cardId)
+      await cardService.deleteCard(workspaceId, cardId)
       set((state) => ({
-        cardsByProject: {
-          ...state.cardsByProject,
-          [projectId]: (state.cardsByProject[projectId] || []).filter((c) => c._id !== cardId),
+        cardsByWorkspace: {
+          ...state.cardsByWorkspace,
+          [workspaceId]: (state.cardsByWorkspace[workspaceId] || []).filter(
+            (c) => c._id !== cardId
+          ),
         },
         activeCardId: state.activeCardId === cardId ? null : state.activeCardId,
         submitting: false,
@@ -152,14 +154,14 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
     }
   },
 
-  addTask: async (projectId, cardId, payload) => {
+  addTask: async (workspaceId, cardId, payload) => {
     try {
       set({ submitting: true })
-      const updated = await cardService.createTask(projectId, cardId, payload)
+      const updated = await cardService.createTask(workspaceId, cardId, payload)
       set((state) => ({
-        cardsByProject: {
-          ...state.cardsByProject,
-          [projectId]: upsertCardInList(state.cardsByProject[projectId] || [], updated),
+        cardsByWorkspace: {
+          ...state.cardsByWorkspace,
+          [workspaceId]: upsertCardInList(state.cardsByWorkspace[workspaceId] || [], updated),
         },
         submitting: false,
       }))
@@ -172,14 +174,14 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
     }
   },
 
-  toggleTaskDone: async (projectId, cardId, taskId, isDone) => {
+  toggleTaskDone: async (workspaceId, cardId, taskId, isDone) => {
     try {
       set({ submitting: true })
-      const updated = await cardService.updateTask(projectId, cardId, taskId, { isDone })
+      const updated = await cardService.updateTask(workspaceId, cardId, taskId, { isDone })
       set((state) => ({
-        cardsByProject: {
-          ...state.cardsByProject,
-          [projectId]: upsertCardInList(state.cardsByProject[projectId] || [], updated),
+        cardsByWorkspace: {
+          ...state.cardsByWorkspace,
+          [workspaceId]: upsertCardInList(state.cardsByWorkspace[workspaceId] || [], updated),
         },
         submitting: false,
       }))
@@ -192,14 +194,14 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
     }
   },
 
-  removeTask: async (projectId, cardId, taskId) => {
+  removeTask: async (workspaceId, cardId, taskId) => {
     try {
       set({ submitting: true })
-      const updated = await cardService.deleteTask(projectId, cardId, taskId)
+      const updated = await cardService.deleteTask(workspaceId, cardId, taskId)
       set((state) => ({
-        cardsByProject: {
-          ...state.cardsByProject,
-          [projectId]: upsertCardInList(state.cardsByProject[projectId] || [], updated),
+        cardsByWorkspace: {
+          ...state.cardsByWorkspace,
+          [workspaceId]: upsertCardInList(state.cardsByWorkspace[workspaceId] || [], updated),
         },
         submitting: false,
       }))
@@ -212,18 +214,18 @@ export const useCardStore = create<CardStoreState>()((set, get) => ({
     }
   },
 
-  addComment: async (projectId, cardId, content) => {
+  addComment: async (workspaceId, cardId, content) => {
     try {
       set({ submitting: true })
-      const created = await cardService.createComment(projectId, cardId, content)
+      const created = await cardService.createComment(workspaceId, cardId, content)
       set((state) => {
-        const currentList = state.cardsByProject[projectId] || []
+        const currentList = state.cardsByWorkspace[workspaceId] || []
         const nextList = currentList.map((c) =>
           c._id === cardId ? { ...c, commentCount: (c.commentCount ?? 0) + 1 } : c
         )
         return {
           comments: [...state.comments, created],
-          cardsByProject: { ...state.cardsByProject, [projectId]: nextList },
+          cardsByWorkspace: { ...state.cardsByWorkspace, [workspaceId]: nextList },
           submitting: false,
         }
       })

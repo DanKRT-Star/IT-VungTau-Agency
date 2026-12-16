@@ -10,6 +10,7 @@ import { ProjectServiceItemsCard } from '../components/Project/ProjectServiceIte
 import { RenewSelectedItemsModal } from '../components/Project/RenewSelectedItemsModal'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useProjectStore } from '../stores/useProjectStore'
+import { useWorkspaceStore } from '../stores/useWorkspaceStore'
 import type { ProjectMemberItem, ProjectServiceItem } from '../types/project'
 import { getProjectPermissions } from '../utils/projectPermissions'
 import { ProjectMembersSection } from '../components/Project/ProjectMembersSection'
@@ -26,16 +27,17 @@ export function ProjectDetailPage() {
     fetchProjectById,
     deleteProject,
     undoCancelServiceItem,
-    removeProjectMember,
     loading,
     error,
   } = useProjectStore()
+  const removeWorkspaceMember = useWorkspaceStore((s) => s.removeMember)
 
   const [isEditing, setIsEditing] = useState(false)
   const [renewingItemIds, setRenewingItemIds] = useState<string[] | null>(null)
   const [cancellingItemIds, setCancellingItemIds] = useState<string[] | null>(null)
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([])
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
+  const [nowMs] = useState(() => Date.now())
 
   useEffect(() => {
     if (projectId) fetchProjectById(projectId)
@@ -70,7 +72,11 @@ export function ProjectDetailPage() {
     )
   }
 
-  const { canSeeFinance, canEdit, canDelete } = getProjectPermissions(project, user)
+  const { canSeeFinance, canEdit, canDelete, deleteBlockReason } = getProjectPermissions(
+    project,
+    user,
+    nowMs
+  )
 
   // Thành viên dự án (không phải admin hoặc lead): chỉ xem thông tin công việc, không có giá/tài chính
   if (!canSeeFinance) {
@@ -78,9 +84,14 @@ export function ProjectDetailPage() {
   }
 
   const handleDelete = async () => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa dự án "${project.projectName}"?`)) return
-    await deleteProject(project._id)
-    if (!useProjectStore.getState().error) navigate('/projects')
+    if (deleteBlockReason) return
+    const confirmed = window.confirm(
+      `Xóa vĩnh viễn dự án "${project.projectName}"?\n\n` +
+        'Hóa đơn, số liệu doanh thu, nhật ký và workspace liên kết (nếu có, sẽ được gỡ liên kết) vẫn được giữ lại.'
+    )
+    if (!confirmed) return
+    const deleted = await deleteProject(project._id)
+    if (deleted) navigate('/projects')
   }
 
   const handleUndoCancel = async (item: ProjectServiceItem) => {
@@ -104,13 +115,16 @@ export function ProjectDetailPage() {
   }
 
   const handleRemoveMember = async (member: ProjectMemberItem) => {
+    const workspace = project.workspace
+    if (!workspace) return
     const memberUser = typeof member.user === 'object' && member.user ? member.user : null
     const name = memberUser ? memberUser.displayName || memberUser.username : 'thành viên này'
-    if (!window.confirm(`Xóa "${name}" khỏi dự án "${project.projectName}"?`)) return
+    if (!window.confirm(`Xóa "${name}" khỏi workspace "${workspace.name}"?`)) return
 
     setRemovingMemberId(member._id)
     try {
-      await removeProjectMember(project._id, member._id)
+      const ok = await removeWorkspaceMember(workspace._id, member._id)
+      if (ok) await fetchProjectById(project._id)
     } finally {
       setRemovingMemberId(null)
     }
@@ -149,12 +163,22 @@ export function ProjectDetailPage() {
             </button>
           )}
           {canDelete && (
-            <button type="button" onClick={handleDelete} className="btn btn-danger">
+            <button
+              type="button"
+              disabled={Boolean(deleteBlockReason)}
+              title={deleteBlockReason || undefined}
+              onClick={handleDelete}
+              className="btn btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+            >
               Xóa dự án
             </button>
           )}
         </div>
       </div>
+
+      {canDelete && deleteBlockReason && (
+        <p className="text-right text-xs text-mist-400">{deleteBlockReason}.</p>
+      )}
 
       {error && (
         <div role="alert" className="alert-error">

@@ -1,0 +1,214 @@
+import { StatusCodes } from 'http-status-codes'
+import Project from '#models/Project.js'
+import { fail, ok } from '#utils/response.js'
+import { recordAuditLog } from '#utils/auditLogger.js'
+import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
+import { formatVnDateKey, parseDeadline } from '#utils/time.js'
+import { asyncHandler } from '#utils/asyncHandler.js'
+
+const STATUS_TRANSITIONS = {
+  DRAFT: ['ACTIVE', 'CANCELLED'],
+  ACTIVE: ['PAUSED', 'COMPLETED', 'CANCELLED'],
+  PAUSED: ['ACTIVE', 'CANCELLED'],
+  COMPLETED: ['ACTIVE'],
+  CANCELLED: ['ACTIVE'],
+}
+
+const REASON_REQUIRED_STATUSES = ['PAUSED', 'CANCELLED']
+const PROJECT_CANCEL_ITEM_REASON = 'Dự án bị hủy'
+const LIVE_ITEM_STATUSES = ['ACTIVE', 'EXPIRING_SOON']
+
+const markItemsCancelledWithProject = (projectId, now) =>
+  Project.updateOne(
+    { _id: projectId },
+    {
+      $set: {
+        'serviceItems.$[item].cancelAtEnd': true,
+        'serviceItems.$[item].cancelRequestedAt': now,
+        'serviceItems.$[item].cancelReason': PROJECT_CANCEL_ITEM_REASON,
+      },
+    },
+    {
+      arrayFilters: [
+        { 'item.status': { $in: LIVE_ITEM_STATUSES }, 'item.cancelAtEnd': { $ne: true } },
+      ],
+    }
+  )
+
+const restoreItemsCancelledWithProject = (projectId) =>
+  Project.updateOne(
+    { _id: projectId },
+    {
+      $set: {
+        'serviceItems.$[item].cancelAtEnd': false,
+        'serviceItems.$[item].cancelRequestedAt': null,
+        'serviceItems.$[item].cancelReason': '',
+      },
+    },
+    {
+      arrayFilters: [
+        {
+          'item.status': { $in: LIVE_ITEM_STATUSES },
+          'item.cancelAtEnd': true,
+          'item.cancelReason': PROJECT_CANCEL_ITEM_REASON,
+        },
+      ],
+    }
+  )
+
+const updateProjectStatus = asyncHandler(async (req, res) => {
+  const nextStatus = req.body?.status
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
+  if (!PROJECT_STATUSES.includes(nextStatus)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Trạng thái dự án không hợp lệ')
+  }
+  if (reason.length > 500) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Lý do tối đa 500 ký tự')
+  }
+
+  const current = await Project.findOne({
+    _id: req.projectAccess.projectId,
+    archivedAt: null,
+  })
+    .select('projectName status completedAt')
+    .lean()
+  if (!current) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+
+  if (current.status === nextStatus) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Dự án đã ở trạng thái này')
+  }
+  if (!STATUS_TRANSITIONS[current.status]?.includes(nextStatus)) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      `Không thể chuyển từ "${PROJECT_STATUS_LABELS[current.status]}" sang "${PROJECT_STATUS_LABELS[nextStatus]}"`
+    )
+  }
+  const isReopen = current.status === 'COMPLETED' || current.status === 'CANCELLED'
+  if (isReopen && req.user.role !== 'admin') {
+    return fail(
+      res,
+      StatusCodes.FORBIDDEN,
+      'Chỉ quản trị viên được mở lại dự án đã hoàn thành hoặc đã hủy'
+    )
+  }
+  if ((REASON_REQUIRED_STATUSES.includes(nextStatus) || isReopen) && !reason) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập lý do')
+  }
+
+  const now = new Date()
+  const completedAt =
+    nextStatus === 'COMPLETED'
+      ? now
+      : current.status === 'COMPLETED'
+        ? null
+        : (current.completedAt ?? null)
+  const fromLabel = PROJECT_STATUS_LABELS[current.status]
+  const toLabel = PROJECT_STATUS_LABELS[nextStatus]
+
+  const updated = await Project.findOneAndUpdate(
+    { _id: current._id, status: current.status },
+    {
+      $set: { status: nextStatus, completedAt, autoPaused: false },
+      $push: {
+        statusHistory: {
+          from: current.status,
+          to: nextStatus,
+          at: now,
+          by: req.user._id,
+          byName: req.user.displayName || '',
+          reason,
+        },
+        history: {
+          updatedBy: req.user?.displayName || SYSTEM_ACTOR_NAME,
+          summary: 'Đổi trạng thái dự án',
+          changes: [{ detail: `Trạng thái: ${fromLabel} → ${toLabel}`, reason }],
+        },
+      },
+    },
+    { returnDocument: 'after' }
+  ).select('status completedAt')
+  if (!updated) {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      'Trạng thái dự án vừa được người khác thay đổi, vui lòng tải lại'
+    )
+  }
+
+  if (nextStatus === 'CANCELLED') {
+    await markItemsCancelledWithProject(current._id, now)
+  } else if (current.status === 'CANCELLED') {
+    await restoreItemsCancelledWithProject(current._id)
+  }
+
+  await recordAuditLog({
+    req,
+    action: 'PROJECT_STATUS_CHANGE',
+    targetType: 'Project',
+    targetId: current._id,
+    targetName: current.projectName,
+    summary: `Đổi trạng thái dự án "${current.projectName}": ${fromLabel} → ${toLabel}`,
+    details: { from: current.status, to: nextStatus, reason },
+  })
+
+  return ok(res, {
+    projectId: String(current._id),
+    status: updated.status,
+    completedAt: updated.completedAt,
+  })
+})
+
+const updateProjectDeadline = asyncHandler(async (req, res) => {
+  if (!Object.hasOwn(req.body || {}, 'deadline')) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Thiếu hạn bàn giao')
+  }
+  const parsed = parseDeadline(req.body.deadline)
+  if (parsed.error) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Hạn bàn giao không hợp lệ')
+  }
+  const nextDeadline = parsed.value
+
+  const current = await Project.findOne({
+    _id: req.projectAccess.projectId,
+    archivedAt: null,
+  })
+    .select('projectName deadline')
+    .lean()
+  if (!current) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+
+  const dayText = (value) => (value ? formatVnDateKey(value, '-') : 'chưa đặt')
+  if (dayText(current.deadline) === dayText(nextDeadline)) {
+    return ok(res, { projectId: String(current._id), deadline: current.deadline ?? null })
+  }
+
+  await Project.updateOne(
+    { _id: current._id },
+    {
+      $set: { deadline: nextDeadline },
+      $push: {
+        history: {
+          updatedBy: req.user?.displayName || SYSTEM_ACTOR_NAME,
+          summary: 'Cập nhật hạn bàn giao',
+          changes: [
+            { detail: `Hạn bàn giao: ${dayText(current.deadline)} → ${dayText(nextDeadline)}` },
+          ],
+        },
+      },
+    }
+  )
+
+  await recordAuditLog({
+    req,
+    action: 'PROJECT_DEADLINE_UPDATE',
+    targetType: 'Project',
+    targetId: current._id,
+    targetName: current.projectName,
+    summary: `Cập nhật hạn bàn giao dự án "${current.projectName}": ${dayText(current.deadline)} → ${dayText(nextDeadline)}`,
+    details: { from: current.deadline ?? null, to: nextDeadline },
+  })
+
+  return ok(res, { projectId: String(current._id), deadline: nextDeadline })
+})
+
+export { updateProjectStatus, updateProjectDeadline }

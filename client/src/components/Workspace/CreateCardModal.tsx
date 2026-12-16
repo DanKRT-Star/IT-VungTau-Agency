@@ -145,7 +145,7 @@ export function CreateCardModal({
             </span>
             <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
             {projectMembers.length === 0 ? (
-                <span className="text-xs text-mist-400">Chưa có thành viên dự án</span>
+                <span className="text-xs text-mist-400">Chưa có thành viên workspace</span>
             ) : (
                 projectMembers.map((member) => {
                 const checked = selectedAssigneeIds.includes(member.userId)

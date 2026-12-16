@@ -1,33 +1,22 @@
-const num = (v) => Number(v || 0)
-const idOf = (v) => (v && typeof v === 'object' && v._id ? v._id : v || null)
+import { num } from '#utils/numbers.js'
+import { refId } from '#utils/ids.js'
 
-export const itemLines = (item) => {
-  const lines = [
-    {
-      kind: 'sale',
-      date: item.startDate,
-      revenue: num(item.sellingPrice) * num(item.duration || 1),
-      cost: num(item.costPrice) * num(item.duration || 1),
-      vatRate: num(item.vatRate),
-    },
-  ]
-  for (const r of item.renewals || []) {
-    lines.push({
-      kind: 'renewal',
-      date: r.renewedAt,
-      revenue: num(r.sellingPrice) * num(r.duration),
-      cost: num(r.costPrice) * num(r.duration),
-      vatRate: num(r.vatRate),
-    })
+// ---- Công thức tiền: mọi nơi tính doanh thu / giá vốn / VAT của gói dịch vụ đều gọi vào đây ----
+
+// Tiền của một kỳ dịch vụ (gói gốc hoặc một lần gia hạn): đơn giá × thời lượng
+export const serviceCycleAmounts = (entry) => {
+  const duration = num(entry.duration) || 1
+  return {
+    revenue: num(entry.sellingPrice) * duration,
+    cost: num(entry.costPrice) * duration,
   }
-  return lines
 }
 
+// Cộng VAT vào số tiền chưa thuế
+export const addVat = (amount, vatRate) => amount * (1 + num(vatRate) / 100)
+
 export const calculateInvoiceGrossTotal = (lines) =>
-  lines.reduce(
-    (sum, line) => sum + num(line.revenue) * (1 + num(line.vatRate) / 100),
-    0
-  )
+  lines.reduce((sum, line) => sum + addVat(num(line.revenue), line.vatRate), 0)
 
 export const allocateInvoiceDiscount = (lines, discount) => {
   const grossTotal = calculateInvoiceGrossTotal(lines)
@@ -42,7 +31,7 @@ export const allocateInvoiceDiscount = (lines, discount) => {
   const allocatedLines = lines.map((line, index) => {
     const revenue = num(line.revenue)
     const vatRate = num(line.vatRate)
-    const lineGross = revenue * (1 + vatRate / 100)
+    const lineGross = addVat(revenue, vatRate)
     const discountGross =
       lineGross <= 0
         ? 0
@@ -72,6 +61,29 @@ export const allocateInvoiceDiscount = (lines, discount) => {
   }
 }
 
+// Trường định danh gói dịch vụ dùng chung cho sự kiện tài chính
+const serviceRefs = (item) => ({
+  serviceItemId: refId(item._id),
+  serviceId: refId(item.serviceId),
+  vendorId: refId(item.vendorId),
+  packageName: item.packageName,
+})
+
+// Một dòng bán dịch vụ. `pricing` là nơi lấy đơn giá / thời lượng / VAT: chính gói (bán lần đầu)
+// hoặc một lần gia hạn (giá tại thời điểm gia hạn).
+const buildServiceLine = (item, lineId, pricing = item) => ({
+  lineId,
+  ...serviceRefs(item),
+  kind: 'SERVICE',
+  packageId: refId(item.packageId),
+  ...serviceCycleAmounts(pricing),
+  vatRate: num(pricing.vatRate),
+})
+
+const noDiscount = { discountGross: 0, discountExVat: 0, discountVat: 0 }
+
+const serviceItemLineId = (item) => String(item._id || `item-${item.packageName}`)
+
 const initialSaleLines = (project) => [
   {
     lineId: 'web',
@@ -81,18 +93,7 @@ const initialSaleLines = (project) => [
     cost: num(project.websiteDevCost),
     vatRate: 0,
   },
-  ...(project.serviceItems || []).map((item) => ({
-    lineId: String(item._id || `item-${item.packageName}`),
-    serviceItemId: idOf(item._id),
-    kind: 'SERVICE',
-    serviceId: idOf(item.serviceId),
-    vendorId: idOf(item.vendorId),
-    packageId: idOf(item.packageId),
-    packageName: item.packageName,
-    revenue: num(item.sellingPrice) * num(item.duration || 1),
-    cost: num(item.costPrice) * num(item.duration || 1),
-    vatRate: num(item.vatRate),
-  })),
+  ...(project.serviceItems || []).map((item) => buildServiceLine(item, serviceItemLineId(item))),
 ]
 
 export const calculateProjectInvoiceGrossTotal = (project) =>
@@ -105,41 +106,24 @@ const financialEventLine = (line) => ({
 })
 
 export const createInitialSaleEvent = (project, occurredAt = project.createdAt || new Date()) => {
-  const allocation = allocateInvoiceDiscount(
-    initialSaleLines(project),
-    project.discount
-  )
+  const allocation = allocateInvoiceDiscount(initialSaleLines(project), project.discount)
   return {
     eventType: 'SALE',
     isInitial: true,
     occurredAt,
-    customerId: idOf(project.customerId),
+    customerId: refId(project.customerId),
     lines: allocation.lines.map(financialEventLine),
   }
 }
 
 export const createServiceSaleEvent = (item, customerId, occurredAt = new Date()) => {
-  const line = {
-    lineId: String(item._id || `item-${item.packageName}`),
-    serviceItemId: idOf(item._id),
-    kind: 'SERVICE',
-    serviceId: idOf(item.serviceId),
-    vendorId: idOf(item.vendorId),
-    packageId: idOf(item.packageId),
-    packageName: item.packageName,
-    revenue: num(item.sellingPrice) * num(item.duration || 1),
-    cost: num(item.costPrice) * num(item.duration || 1),
-    vatRate: num(item.vatRate),
-    discountGross: 0,
-    discountExVat: 0,
-    discountVat: 0,
-  }
+  const line = { ...buildServiceLine(item, serviceItemLineId(item)), ...noDiscount }
   return {
     eventType: 'SALE',
     isInitial: false,
     occurredAt,
-    customerId: idOf(customerId),
-    serviceItemId: idOf(item._id),
+    customerId: refId(customerId),
+    serviceItemId: refId(item._id),
     lines: [financialEventLine(line)],
   }
 }
@@ -191,10 +175,7 @@ export const createFinancialAdjustmentEvent = (before, after, occurredAt = new D
 
   const lines = [...adjustments.values()].filter(
     (line) =>
-      line.grossRevenue !== 0 ||
-      line.revenue !== 0 ||
-      line.cost !== 0 ||
-      line.discountGross !== 0
+      line.grossRevenue !== 0 || line.revenue !== 0 || line.cost !== 0 || line.discountGross !== 0
   )
   if (lines.length === 0) return null
 
@@ -202,37 +183,21 @@ export const createFinancialAdjustmentEvent = (before, after, occurredAt = new D
     eventType: 'ADJUSTMENT',
     isInitial: false,
     occurredAt,
-    customerId: idOf(before.customerId),
+    customerId: refId(before.customerId),
     lines,
   }
 }
 
 export const createRenewalEvent = (item, renewal, customerId) => {
-  const line = {
-    lineId: `${String(item._id)}:renewal:${String(renewal._id || renewal.renewedAt)}`,
-    serviceItemId: idOf(item._id),
-    kind: 'SERVICE',
-    serviceId: idOf(item.serviceId),
-    vendorId: idOf(item.vendorId),
-    packageId: idOf(item.packageId),
-    packageName: item.packageName,
-    revenue: num(renewal.sellingPrice) * num(renewal.duration),
-    cost: num(renewal.costPrice) * num(renewal.duration),
-    vatRate: num(renewal.vatRate),
-    discountGross: 0,
-    discountExVat: 0,
-    discountVat: 0,
-  }
+  const lineId = `${String(item._id)}:renewal:${String(renewal._id || renewal.renewedAt)}`
+  const line = { ...buildServiceLine(item, lineId, renewal), ...noDiscount }
   return {
     eventType: 'RENEWAL',
     isInitial: false,
     occurredAt: renewal.renewedAt,
-    customerId: idOf(customerId),
-    serviceItemId: idOf(item._id),
+    customerId: refId(customerId),
+    ...serviceRefs(item),
     previousEndDate: renewal.previousEndDate,
-    serviceId: idOf(item.serviceId),
-    vendorId: idOf(item.vendorId),
-    packageName: item.packageName,
     lines: [financialEventLine(line)],
   }
 }
@@ -241,12 +206,9 @@ export const createChurnEvent = (item, customerId, occurredAt = item.endDate) =>
   eventType: 'CHURN',
   isInitial: false,
   occurredAt,
-  customerId: idOf(customerId),
-  serviceItemId: idOf(item._id),
+  customerId: refId(customerId),
+  ...serviceRefs(item),
   previousEndDate: item.endDate,
-  serviceId: idOf(item.serviceId),
-  vendorId: idOf(item.vendorId),
-  packageName: item.packageName,
   lines: [],
 })
 
@@ -286,8 +248,7 @@ export const computeFinancials = (
     },
     ...serviceItems.map((item) => ({
       kind: 'SERVICE',
-      revenue: num(item.sellingPrice) * num(item.duration || 1),
-      cost: num(item.costPrice) * num(item.duration || 1),
+      ...serviceCycleAmounts(item),
       vatRate: num(item.vatRate),
     })),
   ]
@@ -297,8 +258,7 @@ export const computeFinancials = (
     (sum, line) => sum + line.revenue - line.discountExVat,
     0
   )
-  const webDiscountExVat =
-    allocation.lines.find((line) => line.kind === 'WEB')?.discountExVat || 0
+  const webDiscountExVat = allocation.lines.find((line) => line.kind === 'WEB')?.discountExVat || 0
   const serviceCost = saleServices.reduce((sum, line) => sum + line.cost, 0)
   const initialVat = saleServices.reduce(
     (sum, line) => sum + (line.revenue - line.discountExVat) * (line.vatRate / 100),
@@ -310,9 +270,9 @@ export const computeFinancials = (
 
   for (const item of serviceItems) {
     for (const renewal of item.renewals || []) {
-      const revenue = num(renewal.sellingPrice) * num(renewal.duration)
+      const { revenue, cost } = serviceCycleAmounts(renewal)
       renewalRevenue += revenue
-      renewalCost += num(renewal.costPrice) * num(renewal.duration)
+      renewalCost += cost
       renewalVat += (revenue * num(renewal.vatRate)) / 100
     }
   }
