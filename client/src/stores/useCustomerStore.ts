@@ -1,19 +1,36 @@
 import { create } from 'zustand'
 import { customerService } from '../services/customerService'
+import { createInitialPagination } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
 import type { CustomerState } from '../types/store'
 import { toast } from 'sonner'
 
+let latestCustomerPageRequestId = 0
+
 export const useCustomerStore = create<CustomerState>()((set, get) => ({
   customers: [],
+  paginatedCustomers: [],
+  pagination: createInitialPagination(),
+  lastPageParams: null,
   selectedCustomer: null,
   loading: false,
+  listLoading: false,
   error: null,
 
   setSelectedCustomer: (customer) => set({ selectedCustomer: customer }),
 
   reset: () => {
-    set({ customers: [], selectedCustomer: null, loading: false, error: null })
+    latestCustomerPageRequestId++
+    set({
+      customers: [],
+      paginatedCustomers: [],
+      pagination: createInitialPagination(),
+      lastPageParams: null,
+      selectedCustomer: null,
+      loading: false,
+      listLoading: false,
+      error: null,
+    })
   },
 
   fetchCustomers: async () => {
@@ -24,6 +41,24 @@ export const useCustomerStore = create<CustomerState>()((set, get) => ({
     } catch (error) {
       console.error('Lỗi xảy ra khi fetchCustomers:', error)
       set({ loading: false, error: getApiErrorMessage(error, 'Lỗi tải danh sách khách hàng') })
+    }
+  },
+
+  fetchCustomersPage: async (params = {}) => {
+    const requestId = ++latestCustomerPageRequestId
+    try {
+      set({ listLoading: true, error: null, lastPageParams: params })
+      const { data: paginatedCustomers, pagination } =
+        await customerService.fetchCustomersPage(params)
+      if (requestId !== latestCustomerPageRequestId) return
+      set({ paginatedCustomers, pagination, listLoading: false })
+    } catch (error) {
+      if (requestId !== latestCustomerPageRequestId) return
+      console.error('Lỗi xảy ra khi fetchCustomersPage:', error)
+      set({
+        listLoading: false,
+        error: getApiErrorMessage(error, 'Lỗi tải danh sách khách hàng'),
+      })
     }
   },
 
@@ -51,6 +86,10 @@ export const useCustomerStore = create<CustomerState>()((set, get) => ({
       set({ loading: true, error: null })
       const created = await customerService.createCustomer(payload)
       set((state) => ({ customers: [created, ...state.customers], loading: false }))
+      const lastParams = get().lastPageParams
+      if (lastParams) {
+        await get().fetchCustomersPage({ ...lastParams, page: 1 })
+      }
       toast.success('Đã thêm khách hàng')
       return created
     } catch (error) {
@@ -66,12 +105,16 @@ export const useCustomerStore = create<CustomerState>()((set, get) => ({
     try {
       set({ loading: true, error: null })
       const updated = await customerService.updateCustomer(id, payload)
-      const { selectedCustomer } = get()
+      const { selectedCustomer, lastPageParams } = get()
       set((state) => ({
         customers: state.customers.map((c) => (c._id === id ? updated : c)),
+        paginatedCustomers: state.paginatedCustomers.map((c) => (c._id === id ? updated : c)),
         selectedCustomer: selectedCustomer?._id === id ? updated : selectedCustomer,
         loading: false,
       }))
+      if (lastPageParams) {
+        await get().fetchCustomersPage(lastPageParams)
+      }
       toast.success('Đã cập nhật khách hàng')
       return true
     } catch (error) {
@@ -87,12 +130,19 @@ export const useCustomerStore = create<CustomerState>()((set, get) => ({
     try {
       set({ loading: true, error: null })
       await customerService.deleteCustomer(id)
-      const { selectedCustomer } = get()
+      const { selectedCustomer, lastPageParams, paginatedCustomers, pagination } = get()
       set((state) => ({
         customers: state.customers.filter((c) => c._id !== id),
+        paginatedCustomers: state.paginatedCustomers.filter((c) => c._id !== id),
         selectedCustomer: selectedCustomer?._id === id ? null : selectedCustomer,
         loading: false,
       }))
+      if (lastPageParams) {
+        const currentPage = lastPageParams.page ?? pagination.page
+        const nextPage =
+          paginatedCustomers.length <= 1 && currentPage > 1 ? currentPage - 1 : currentPage
+        await get().fetchCustomersPage({ ...lastPageParams, page: nextPage })
+      }
       toast.success('Đã xóa khách hàng')
       return true
     } catch (error) {
@@ -103,5 +153,4 @@ export const useCustomerStore = create<CustomerState>()((set, get) => ({
       return false
     }
   },
-
 }))

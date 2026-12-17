@@ -1,15 +1,35 @@
 import api from './axios'
+import type { PaginatedResponse } from '../types/pagination'
 import type {
+  AddServiceItemsPayload,
   Project,
   ProjectCreatePayload,
   ProjectStatus,
   ProjectUpdatePayload,
 } from '../types/project'
 
+export interface ProjectListParams {
+  page?: number
+  pageSize?: number
+  q?: string
+  status?: string
+  customerId?: string
+}
+
 export const projectService = {
   fetchProjects: async (): Promise<Project[]> => {
-    const res = await api.get('/projects')
+    const res = await api.get('/projects', { params: { all: true } })
     return res.data.data || []
+  },
+
+  fetchProjectsPage: async (
+    params: ProjectListParams
+  ): Promise<PaginatedResponse<Project>> => {
+    const res = await api.get('/projects', { params })
+    return {
+      data: res.data.data || [],
+      pagination: res.data.pagination,
+    }
   },
 
   fetchProjectById: async (id: string): Promise<Project> => {
@@ -53,6 +73,14 @@ export const projectService = {
   runExpirationReminders: async (): Promise<string> => {
     const res = await api.post('/projects/reminders/run')
     return res.data.message || 'Đã chạy kiểm tra nhắc hạn'
+  },
+
+  addServiceItems: async (
+    projectId: string,
+    payload: AddServiceItemsPayload
+  ): Promise<Project> => {
+    const res = await api.post(`/projects/${projectId}/items`, payload)
+    return res.data.data
   },
 
   // Gia hạn thêm `duration` tháng/năm (theo đơn vị của gói). Trả về dự án đã cập nhật kèm financials

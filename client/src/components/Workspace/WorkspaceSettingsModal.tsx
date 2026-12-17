@@ -24,6 +24,7 @@ export function WorkspaceSettingsModal({
   const {
     boards,
     saving,
+    fetchWorkspace,
     updateWorkspace,
     linkProject,
     unlinkProject,
@@ -37,8 +38,9 @@ export function WorkspaceSettingsModal({
   const [formError, setFormError] = useState('')
 
   useEffect(() => {
+    void fetchWorkspace()
     void fetchProjects()
-  }, [fetchProjects])
+  }, [fetchWorkspace, fetchProjects])
 
   const takenByOther = useMemo(() => {
     const ids = new Set<string>()

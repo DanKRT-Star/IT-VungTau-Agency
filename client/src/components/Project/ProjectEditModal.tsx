@@ -1,6 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useAuthStore } from '../../stores/useAuthStore'
 import { useServiceStore } from '../../stores/useServiceStore'
 import { useProjectStore } from '../../stores/useProjectStore'
+import { useStaffStore } from '../../stores/useStaffStore'
+import { useVendorStore } from '../../stores/useVendorStore'
 import { useDraftItems } from '../../hooks/useDraftItems'
 import type { Project } from '../../types/project'
 import {
@@ -15,6 +18,8 @@ import { DraftItemsTable } from './draft/DraftItemsTable'
 import { PackagePicker } from './draft/PackagePicker'
 import { ProjectMoneyFields } from './draft/ProjectMoneyFields'
 import { ProjectTotalsSummary } from './draft/ProjectTotalsSummary'
+import { useCustomerStore } from '../../stores/useCustomerStore'
+import { SearchableSelect } from '../ui/SearchAbleSelect'
 
 interface Props {
   project: Project
@@ -22,8 +27,83 @@ interface Props {
 }
 
 function ProjectEditModalBody({ project, onClose }: Props) {
-  const { services } = useServiceStore()
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  const { services, fetchServices } = useServiceStore()
+  const { vendors, fetchVendorsAndSupporters } = useVendorStore()
   const { updateProject, loading } = useProjectStore()
+  const { customers, fetchCustomers } = useCustomerStore()
+  const { staffAccounts, fetchStaffAccounts } = useStaffStore()
+
+  useEffect(() => {
+    if (customers.length === 0) void fetchCustomers()
+    if (services.length === 0) void fetchServices()
+    if (vendors.length === 0) void fetchVendorsAndSupporters()
+    if (isAdmin && staffAccounts.length === 0) void fetchStaffAccounts()
+  }, [
+    isAdmin,
+    customers.length,
+    services.length,
+    vendors.length,
+    staffAccounts.length,
+    fetchCustomers,
+    fetchServices,
+    fetchVendorsAndSupporters,
+    fetchStaffAccounts,
+  ])
+
+  const originalCustomerId =
+    typeof project.customerId === 'object' && project.customerId !== null
+      ? project.customerId._id
+      : String(project.customerId || '')
+  const [customerId, setCustomerId] = useState(originalCustomerId)
+
+  const originalLeadId =
+    typeof project.leadId === 'object' && project.leadId !== null
+      ? project.leadId._id
+      : String(project.leadId || '')
+  const [leadId, setLeadId] = useState(originalLeadId)
+
+  const pmSelectOptions = useMemo(() => {
+    const options = staffAccounts
+      .filter((a) => a.role === 'pm' && a.isActive)
+      .map((pm) => ({
+        value: pm._id,
+        label: pm.displayName,
+        subLabel: pm.email,
+        keywords: pm.username,
+      }))
+    if (
+      originalLeadId &&
+      !options.some((o) => o.value === originalLeadId) &&
+      typeof project.leadId === 'object' &&
+      project.leadId !== null
+    ) {
+      options.unshift({
+        value: originalLeadId,
+        label: project.leadId.displayName,
+        subLabel: project.leadId.email || '',
+        keywords: project.leadId.username || '',
+      })
+    }
+    return options
+  }, [staffAccounts, originalLeadId, project.leadId])
+
+  const customerSelectOptions = useMemo(() => {
+    const options = customers.map((c) => ({ value: c._id, label: c.fullName, subLabel: c.phone }))
+    if (
+      originalCustomerId &&
+      !options.some((o) => o.value === originalCustomerId) &&
+      typeof project.customerId === 'object' &&
+      project.customerId !== null
+    ) {
+      options.unshift({
+        value: originalCustomerId,
+        label: project.customerId.fullName,
+        subLabel: project.customerId.phone,
+      })
+    }
+    return options
+  }, [customers, originalCustomerId, project.customerId])
 
   // Chỉ dùng làm giá trị khởi tạo; danh sách gói sau đó do useDraftItems quản lý
   const initialItems = useMemo<DraftItem[]>(
@@ -41,6 +121,8 @@ function ProjectEditModalBody({ project, onClose }: Props) {
           uid: it._id || `init-${idx}`,
           existingId: it._id || null,
           existingEndDate: it.endDate,
+          hasRenewals: (it.renewals?.length ?? 0) > 0,
+          isInitial: it.isInitial !== false,
           serviceId,
           serviceName: services.find((s) => s._id === serviceId)?.name || 'Dịch vụ',
           vendorId: vendorId ? vendorId._id : String(it.vendorId || ''),
@@ -92,7 +174,13 @@ function ProjectEditModalBody({ project, onClose }: Props) {
       setFormError('Vui lòng nhập tên dự án.')
       return
     }
-    const discountError = validateDiscount(money.discount, totals.invoiceTotal)
+
+    if (!customerId) {
+      setFormError('Vui lòng chọn khách hàng.')
+      return
+    }
+
+    const discountError = validateDiscount(money.discount, totals.initialInvoiceTotal)
     if (discountError) {
       setFormError(discountError)
       return
@@ -105,6 +193,8 @@ function ProjectEditModalBody({ project, onClose }: Props) {
     // Không gửi status: trạng thái dự án chỉ đổi qua "Đổi trạng thái" (PATCH /:id/status)
     const updated = await updateProject(project._id, {
       projectName: name,
+      ...(customerId !== originalCustomerId ? { customerId } : {}),
+      ...(isAdmin && leadId !== originalLeadId ? { leadId: leadId || null } : {}),
       ...money,
       serviceItems: items.map(toServiceItemPayload),
       defaultReason: reason.trim(),
@@ -120,6 +210,13 @@ function ProjectEditModalBody({ project, onClose }: Props) {
       maxWidth="max-w-6xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="rounded-xl border border-ink-700 bg-ink-900/50 px-3.5 py-2.5 text-xs text-mist-300">
+          Chế độ chỉnh sửa thông tin nhập nhầm: hóa đơn đi kèm và bản sao sổ cái thay thế sẽ được
+          cập nhật theo thông tin mới (giữ nguyên ngày phát sinh gốc). Nếu khách hàng đăng ký thêm
+          gói mới phát sinh sau này, hãy dùng nút{' '}
+          <strong className="text-mist-100">+ Thêm gói mới</strong> ở trang chi tiết dự án.
+        </div>
+
         {formError && (
           <div role="alert" className="alert-error">
             {formError}
@@ -136,21 +233,69 @@ function ProjectEditModalBody({ project, onClose }: Props) {
               className="field"
             />
           </div>
+
+          <div className="space-y-2">
+            <label className="label">Khách hàng</label>
+            <SearchableSelect
+              ariaLabel="Khách hàng"
+              placeholder="Tìm tên, SĐT hoặc email khách hàng..."
+              emptyOptionLabel="-- Chọn khách hàng --"
+              options={customerSelectOptions}
+              value={customerId}
+              onChange={(val) => setCustomerId(val)}
+            />
+            {customerId !== originalCustomerId && (
+              <p className="text-xs text-warning">
+                Dự án sẽ chuyển sang khách hàng mới. Hóa đơn đi kèm và bản sao sổ cái thay thế sẽ
+                được cập nhật theo khách hàng mới.
+              </p>
+            )}
+          </div>
+
           <ProjectMoneyFields {...money} onChange={(patch) => setMoney((m) => ({ ...m, ...patch }))} />
         </div>
 
-        <div>
-          <label className="label">Lý do cập nhật (sẽ lưu vào lịch sử)</label>
-          <input
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="VD: Gia hạn dịch vụ, nâng cấp gói hosting, điều chỉnh giảm giá..."
-            className="field"
-          />
-        </div>
+        {isAdmin && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label">PM phụ trách</label>
+              <SearchableSelect
+                ariaLabel="PM phụ trách"
+                placeholder="Tìm tên hoặc username PM..."
+                emptyOptionLabel="-- Chưa gán PM --"
+                options={pmSelectOptions}
+                value={leadId}
+                onChange={(val) => setLeadId(val)}
+              />
+            </div>
+            <div>
+              <label className="label">Lý do cập nhật (sẽ lưu vào lịch sử)</label>
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="VD: Sửa thông tin khách hàng, sửa phí làm web, điều chỉnh giảm giá..."
+                className="field"
+              />
+            </div>
+          </div>
+        )}
+
+        {!isAdmin && (
+          <div>
+            <label className="label">Lý do cập nhật (sẽ lưu vào lịch sử)</label>
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="VD: Sửa thông tin khách hàng, sửa phí làm web, điều chỉnh giảm giá..."
+              className="field"
+            />
+          </div>
+        )}
 
         <section className="space-y-3 rounded-xl border border-ink-700 bg-ink-900/40 p-4">
-          <h4 className="text-sm font-semibold text-mist-100">Thêm dịch vụ hoặc gói</h4>
+          <h4 className="text-sm font-semibold text-mist-100">
+            Bổ sung gói bị thiếu khi tạo dự án
+          </h4>
           <PackagePicker
             services={services}
             vendorNameOf={(vendorId) => vendorOf(vendorId).name}
@@ -166,6 +311,9 @@ function ProjectEditModalBody({ project, onClose }: Props) {
               items={displayItems}
               onUpdate={updateItem}
               onRemove={removeItem}
+              lockReason={(item) =>
+                item.hasRenewals ? 'Gói đã có lịch sử gia hạn, không thể bỏ' : undefined
+              }
             />
           </div>
           <ProjectTotalsSummary

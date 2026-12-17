@@ -24,7 +24,7 @@ export function WorkspaceCreateModal({
   const userId = user?._id
   const isAdmin = user?.role === 'admin'
 
-  const { boards, saving, createWorkspace } = useWorkspaceStore()
+  const { boards, saving, fetchWorkspace, createWorkspace } = useWorkspaceStore()
   const { projects, fetchProjects } = useProjectStore()
   const { staffAccounts, fetchStaffAccounts } = useStaffStore()
 
@@ -35,9 +35,10 @@ export function WorkspaceCreateModal({
   const [formError, setFormError] = useState('')
 
   useEffect(() => {
+    void fetchWorkspace()
     void fetchProjects()
     if (isAdmin) void fetchStaffAccounts()
-  }, [fetchProjects, fetchStaffAccounts, isAdmin])
+  }, [fetchWorkspace, fetchProjects, fetchStaffAccounts, isAdmin])
 
   const linkedProjectIds = useMemo(
     () => new Set(boards.map((b) => b.project?._id).filter(Boolean) as string[]),

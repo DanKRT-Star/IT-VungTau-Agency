@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
+import Customer from '#models/Customer.js'
 import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
@@ -17,6 +18,13 @@ import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import {
+  buildPaginationMeta,
+  buildSearchRegex,
+  getAsString,
+  parsePagination,
+  readSearchQuery,
+} from '#utils/pagination.js'
 import {
   createWorkspaceWithLead,
   linkedProjectPopulate,
@@ -94,29 +102,98 @@ const respondWithMeta = async (req, res, workspaceId, role, status = StatusCodes
   return ok(res, { ...meta, members }, status)
 }
 
+const PROJECT_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']
+
 // GET /workspace   (alias cũ: GET /workspace/boards)
 // Danh sách workspace người dùng được thấy, kèm các cột của bảng để vẽ thẻ tóm tắt.
 const listWorkspaces = handle(async (req, res) => {
-  const { filter } = await getWorkspaceScope(req.user)
-  const query = { archivedAt: null, ...filter }
+  const paging = parsePagination(req.query, { defaultPageSize: 12 })
+  if (paging.error) return fail(res, StatusCodes.BAD_REQUEST, paging.error)
+
+  const search = readSearchQuery(req.query.q)
+  if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
+
+  const { filter: scopeFilter } = await getWorkspaceScope(req.user)
+  const conditions = [{ archivedAt: null }]
+  if (Object.keys(scopeFilter).length > 0) conditions.push(scopeFilter)
+
   if (req.query.projectId && mongoose.isValidObjectId(req.query.projectId)) {
-    query.projectId = req.query.projectId
+    conditions.push({ projectId: req.query.projectId })
   }
 
-  const workspaces = await Workspace.find(query)
+  const status = getAsString(req.query.status)
+  if (status && status !== 'all') {
+    if (status === 'STANDALONE') {
+      conditions.push({ projectId: null })
+    } else if (PROJECT_STATUSES.includes(status)) {
+      const matchingProjects = await Project.find({ status, archivedAt: null })
+        .select('_id')
+        .lean()
+      conditions.push({ projectId: { $in: matchingProjects.map((p) => p._id) } })
+    } else {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Trạng thái lọc không hợp lệ')
+    }
+  }
+
+  const regex = buildSearchRegex(search.value)
+  if (regex) {
+    const [matchingCustomers, matchingUsers] = await Promise.all([
+      Customer.find({ fullName: regex }).select('_id').lean(),
+      User.find({ $or: [{ displayName: regex }, { username: regex }] })
+        .select('_id')
+        .lean(),
+    ])
+
+    const projectOr = [{ projectName: regex }]
+    if (matchingCustomers.length > 0) {
+      projectOr.push({ customerId: { $in: matchingCustomers.map((c) => c._id) } })
+    }
+
+    const [matchingProjects, matchingLeadMembers] = await Promise.all([
+      Project.find({ archivedAt: null, $or: projectOr }).select('_id').lean(),
+      matchingUsers.length > 0
+        ? WorkspaceMember.find({
+            role: 'LEAD',
+            userId: { $in: matchingUsers.map((u) => u._id) },
+          })
+            .select('workspaceId')
+            .lean()
+        : [],
+    ])
+
+    const orConditions = [{ name: regex }, { description: regex }]
+    if (matchingProjects.length > 0) {
+      orConditions.push({ projectId: { $in: matchingProjects.map((p) => p._id) } })
+    }
+    if (matchingLeadMembers.length > 0) {
+      orConditions.push({ _id: { $in: matchingLeadMembers.map((m) => m.workspaceId) } })
+    }
+    conditions.push({ $or: orConditions })
+  }
+
+  const finalFilter = conditions.length > 1 ? { $and: conditions } : conditions[0]
+  const listQuery = Workspace.find(finalFilter)
     .populate(linkedProjectPopulate)
-    .sort({ createdAt: -1 })
-    .lean()
+    .sort({ createdAt: -1, _id: -1 })
+  if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
+
+  const [workspaces, total] = await Promise.all([
+    listQuery.lean(),
+    Workspace.countDocuments(finalFilter),
+  ])
 
   const workspaceIds = workspaces.map((workspace) => workspace._id)
 
-  const [boards, memberRows] = await Promise.all([
-    Board.find({ workspaceId: { $in: workspaceIds } }),
-    WorkspaceMember.find({ workspaceId: { $in: workspaceIds } })
-      .populate('userId', 'displayName username isActive')
-      .sort({ createdAt: 1 })
-      .lean(),
-  ])
+  const [boards, memberRows] =
+    workspaceIds.length > 0
+      ? await Promise.all([
+          Board.find({ workspaceId: { $in: workspaceIds } }),
+          WorkspaceMember.find({ workspaceId: { $in: workspaceIds } })
+            .populate('userId', 'displayName username isActive')
+            .sort({ createdAt: 1 })
+            .lean(),
+        ])
+      : [[], []]
 
   const boardByWorkspace = new Map(boards.map((board) => [String(board.workspaceId), board]))
 
@@ -167,7 +244,11 @@ const listWorkspaces = handle(async (req, res) => {
     }
   })
 
-  return ok(res, data)
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    data,
+    pagination: buildPaginationMeta(paging, total),
+  })
 })
 
 // GET /workspace/:id

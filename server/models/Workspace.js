@@ -20,6 +20,7 @@ workspaceSchema.index(
   { projectId: 1 },
   { unique: true, partialFilterExpression: { projectId: { $type: 'objectId' } } }
 )
+workspaceSchema.index({ archivedAt: 1, createdAt: -1, _id: -1 })
 
 const Workspace = mongoose.model('Workspace', workspaceSchema)
 

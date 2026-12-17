@@ -1,17 +1,44 @@
 import { create } from 'zustand'
 import { vendorService } from '../services/vendorService'
+import { createInitialPagination } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
 import type { VendorState } from '../types/store'
 import { toast } from 'sonner'
 
+let latestVendorPageRequestId = 0
+let latestSupporterPageRequestId = 0
+
 export const useVendorStore = create<VendorState>()((set, get) => ({
   vendors: [],
   supporters: [],
+  paginatedVendors: [],
+  vendorPagination: createInitialPagination(),
+  lastVendorPageParams: null,
+  paginatedSupporters: [],
+  supporterPagination: createInitialPagination(),
+  lastSupporterPageParams: null,
   loading: false,
+  vendorListLoading: false,
+  supporterListLoading: false,
   error: null,
 
   reset: () => {
-    set({ vendors: [], supporters: [], loading: false, error: null })
+    latestVendorPageRequestId++
+    latestSupporterPageRequestId++
+    set({
+      vendors: [],
+      supporters: [],
+      paginatedVendors: [],
+      vendorPagination: createInitialPagination(),
+      lastVendorPageParams: null,
+      paginatedSupporters: [],
+      supporterPagination: createInitialPagination(),
+      lastSupporterPageParams: null,
+      loading: false,
+      vendorListLoading: false,
+      supporterListLoading: false,
+      error: null,
+    })
   },
 
   fetchVendorsAndSupporters: async () => {
@@ -27,6 +54,56 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       set({
         loading: false,
         error: getApiErrorMessage(error, 'Lỗi tải nhà cung cấp / người hỗ trợ'),
+      })
+    }
+  },
+
+  fetchSupporters: async () => {
+    try {
+      set({ loading: true, error: null })
+      const supporters = await vendorService.fetchSupporters()
+      set({ supporters, loading: false })
+    } catch (error) {
+      console.error('Lỗi xảy ra khi fetchSupporters:', error)
+      set({
+        loading: false,
+        error: getApiErrorMessage(error, 'Lỗi tải danh sách người hỗ trợ'),
+      })
+    }
+  },
+
+  fetchVendorsPage: async (params = {}) => {
+    const requestId = ++latestVendorPageRequestId
+    try {
+      set({ vendorListLoading: true, error: null, lastVendorPageParams: params })
+      const { data: paginatedVendors, pagination: vendorPagination } =
+        await vendorService.fetchVendorsPage(params)
+      if (requestId !== latestVendorPageRequestId) return
+      set({ paginatedVendors, vendorPagination, vendorListLoading: false })
+    } catch (error) {
+      if (requestId !== latestVendorPageRequestId) return
+      console.error('Lỗi xảy ra khi fetchVendorsPage:', error)
+      set({
+        vendorListLoading: false,
+        error: getApiErrorMessage(error, 'Lỗi tải danh sách nhà cung cấp'),
+      })
+    }
+  },
+
+  fetchSupportersPage: async (params = {}) => {
+    const requestId = ++latestSupporterPageRequestId
+    try {
+      set({ supporterListLoading: true, error: null, lastSupporterPageParams: params })
+      const { data: paginatedSupporters, pagination: supporterPagination } =
+        await vendorService.fetchSupportersPage(params)
+      if (requestId !== latestSupporterPageRequestId) return
+      set({ paginatedSupporters, supporterPagination, supporterListLoading: false })
+    } catch (error) {
+      if (requestId !== latestSupporterPageRequestId) return
+      console.error('Lỗi xảy ra khi fetchSupportersPage:', error)
+      set({
+        supporterListLoading: false,
+        error: getApiErrorMessage(error, 'Lỗi tải danh sách người hỗ trợ'),
       })
     }
   },
@@ -54,6 +131,11 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       set({ loading: true, error: null })
       const created = await vendorService.createVendor(payload)
       set((state) => ({ vendors: [created, ...state.vendors], loading: false }))
+      const { lastVendorPageParams, lastSupporterPageParams } = get()
+      await Promise.all([
+        lastVendorPageParams ? get().fetchVendorsPage({ ...lastVendorPageParams, page: 1 }) : null,
+        lastSupporterPageParams ? get().fetchSupportersPage(lastSupporterPageParams) : null,
+      ])
       toast.success('Đã thêm nhà cung cấp')
       return true
     } catch (error) {
@@ -71,8 +153,14 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       const updated = await vendorService.updateVendor(id, payload)
       set((state) => ({
         vendors: state.vendors.map((v) => (v._id === id ? updated : v)),
+        paginatedVendors: state.paginatedVendors.map((v) => (v._id === id ? updated : v)),
         loading: false,
       }))
+      const { lastVendorPageParams, lastSupporterPageParams } = get()
+      await Promise.all([
+        lastVendorPageParams ? get().fetchVendorsPage(lastVendorPageParams) : null,
+        lastSupporterPageParams ? get().fetchSupportersPage(lastSupporterPageParams) : null,
+      ])
       toast.success('Đã cập nhật nhà cung cấp')
       return true
     } catch (error) {
@@ -88,10 +176,26 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
     try {
       set({ loading: true, error: null })
       await vendorService.deleteVendor(id)
+      const {
+        lastVendorPageParams,
+        lastSupporterPageParams,
+        paginatedVendors,
+        vendorPagination,
+      } = get()
       set((state) => ({
         vendors: state.vendors.filter((v) => v._id !== id),
+        paginatedVendors: state.paginatedVendors.filter((v) => v._id !== id),
         loading: false,
       }))
+      const currentPage = lastVendorPageParams?.page ?? vendorPagination.page
+      const nextPage =
+        paginatedVendors.length <= 1 && currentPage > 1 ? currentPage - 1 : currentPage
+      await Promise.all([
+        lastVendorPageParams
+          ? get().fetchVendorsPage({ ...lastVendorPageParams, page: nextPage })
+          : null,
+        lastSupporterPageParams ? get().fetchSupportersPage(lastSupporterPageParams) : null,
+      ])
       toast.success('Đã xóa nhà cung cấp')
       return true
     } catch (error) {
@@ -108,6 +212,10 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       set({ loading: true, error: null })
       const created = await vendorService.createSupporter(payload)
       set((state) => ({ supporters: [created, ...state.supporters], loading: false }))
+      const lastSupporterParams = get().lastSupporterPageParams
+      if (lastSupporterParams) {
+        await get().fetchSupportersPage({ ...lastSupporterParams, page: 1 })
+      }
       toast.success('Đã thêm người hỗ trợ')
       return true
     } catch (error) {
@@ -123,8 +231,13 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
     try {
       set({ loading: true, error: null })
       await vendorService.updateSupporter(id, payload)
-      // Tải lại cả vendors, vì vendor đang populate thông tin người hỗ trợ
-      await get().fetchVendorsAndSupporters()
+      const { lastVendorPageParams, lastSupporterPageParams, vendors, supporters } = get()
+      await Promise.all([
+        vendors.length > 0 || supporters.length > 0 ? get().fetchVendorsAndSupporters() : null,
+        lastVendorPageParams ? get().fetchVendorsPage(lastVendorPageParams) : null,
+        lastSupporterPageParams ? get().fetchSupportersPage(lastSupporterPageParams) : null,
+      ])
+      set({ loading: false })
       toast.success('Đã cập nhật người hỗ trợ')
       return true
     } catch (error) {
@@ -140,10 +253,18 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
     try {
       set({ loading: true, error: null })
       await vendorService.deleteSupporter(id)
+      const { lastSupporterPageParams, paginatedSupporters, supporterPagination } = get()
       set((state) => ({
         supporters: state.supporters.filter((s) => s._id !== id),
+        paginatedSupporters: state.paginatedSupporters.filter((s) => s._id !== id),
         loading: false,
       }))
+      if (lastSupporterPageParams) {
+        const currentPage = lastSupporterPageParams.page ?? supporterPagination.page
+        const nextPage =
+          paginatedSupporters.length <= 1 && currentPage > 1 ? currentPage - 1 : currentPage
+        await get().fetchSupportersPage({ ...lastSupporterPageParams, page: nextPage })
+      }
       toast.success('Đã xóa người hỗ trợ')
       return true
     } catch (error) {
@@ -154,5 +275,4 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       return false
     }
   },
-
 }))

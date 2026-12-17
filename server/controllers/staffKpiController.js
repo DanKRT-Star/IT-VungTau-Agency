@@ -3,11 +3,13 @@ import { StatusCodes } from 'http-status-codes'
 import Board from '#models/Board.js'
 import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
+import FinancialEvent from '#models/FinancialEvent.js'
 import Project from '#models/Project.js'
 import Workspace from '#models/Workspace.js'
 import StaffPresence from '#models/StaffPresence.js'
 import User from '#models/User.js'
 import { fail, ok } from '#utils/response.js'
+import { getActiveEventsFilter } from '#utils/ledger.js'
 import { STAFF_INACTIVITY_TIMEOUT_MS, resolvePresencePeriod } from '#utils/staffPresence.js'
 import { buildKpiWorkbook } from '#utils/kpiReport.js'
 import {
@@ -164,11 +166,16 @@ const loadDevKpi = async (userId, from, to, now) => {
 const loadPmKpi = async (userId, from, to, now) => {
   const inRange = { $gte: from, $lt: to }
 
-  const projects = await Project.find({ leadId: userId, archivedAt: null })
-    .select(
-      'status deadline completedAt createdAt statusHistory financialEvents.eventType financialEvents.occurredAt'
-    )
-    .lean()
+  const [projects, activeLedgerFilter] = await Promise.all([
+    Project.find({ leadId: userId, archivedAt: null })
+      .select('status deadline completedAt createdAt statusHistory')
+      .lean(),
+    getActiveEventsFilter({
+      leadId: userId,
+      eventType: { $in: ['RENEWAL', 'CHURN'] },
+      occurredAt: inRange,
+    }),
+  ])
   const activeProjectIds = new Set(
     projects.filter((p) => p.status === 'ACTIVE').map((p) => String(p._id))
   )
@@ -185,7 +192,7 @@ const loadPmKpi = async (userId, from, to, now) => {
     .filter((w) => activeProjectIds.has(String(w.projectId)))
     .map((w) => w._id)
 
-  const [cards, teamCardsDone, teamTaskCards] = await Promise.all([
+  const [cards, teamCardsDone, teamTaskCards, ledgerEvents] = await Promise.all([
     Card.find({ workspaceId: { $in: activeIds } })
       .select('boardId columnId estimate deadline assignees completedAt updatedAt')
       .lean(),
@@ -193,6 +200,7 @@ const loadPmKpi = async (userId, from, to, now) => {
     Card.find({ workspaceId: { $in: allIds }, 'tasks.completedAt': inRange })
       .select('tasks.isDone tasks.completedAt')
       .lean(),
+    FinancialEvent.find(activeLedgerFilter).select('eventType occurredAt').lean(),
   ])
 
   const doneColumnIds = await loadDoneColumnIds(uniqueIds(cards.map((c) => c.boardId)))
@@ -218,6 +226,7 @@ const loadPmKpi = async (userId, from, to, now) => {
     doneCardsCount: cards.length - openCards.length,
     teamCardsDone,
     teamTasksDone,
+    ledgerEvents,
   })
 }
 

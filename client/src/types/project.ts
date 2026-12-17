@@ -53,6 +53,7 @@ export interface ProjectServiceItem {
   costPrice: number
   sellingPrice: number
   vatRate: number
+  isInitial?: boolean
   startDate: string
   endDate?: string
   status?: 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'RENEWED' | 'CANCELLED'
@@ -142,5 +143,12 @@ export type ProjectUpdatePayload = Partial<
     'projectName' | 'websiteDevFee' | 'websiteDevCost' | 'discount' | 'deadline' | 'serviceItems'
   >
 > & {
+  customerId?: string
+  leadId?: string | null
   defaultReason?: string
+}
+
+export interface AddServiceItemsPayload {
+  items: ProjectServiceItem[]
+  reason?: string
 }

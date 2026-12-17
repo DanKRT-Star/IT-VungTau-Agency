@@ -3,8 +3,12 @@ import assert from 'node:assert/strict'
 import {
   allocateInvoiceDiscount,
   computeFinancials,
+  computeFinancialsFromEvents,
   createFinancialAdjustmentEvent,
+  createInitialSaleEvent,
   createLegacyFinancialEvents,
+  createRenewalEvent,
+  createServiceSaleEvent,
 } from '../utils/financials.js'
 import {
   buildBatchRenewalInvoiceData,
@@ -327,4 +331,95 @@ test('preserves sale snapshots when a service item is removed from the project',
 
   assert.equal(project.financialEvents[0].lines[1].revenue, originalRevenue)
   await project.validate()
+})
+
+test('allocates discount only to initial items and web fee, excluding added-later items', () => {
+  const initialItem = {
+    _id: 'item-init',
+    packageName: 'Hosting',
+    sellingPrice: 1000,
+    costPrice: 400,
+    duration: 1,
+    vatRate: 0,
+    isInitial: true,
+  }
+  const addedItem = {
+    _id: 'item-added',
+    packageName: 'Email',
+    sellingPrice: 1000,
+    costPrice: 300,
+    duration: 1,
+    vatRate: 10,
+    isInitial: false,
+  }
+
+  // Discount = 200 applies only to web (1000, VAT 0%) + initialItem (1000, VAT 0%), NOT addedItem (VAT 10%)
+  const fin = computeFinancials(1000, 200, [initialItem, addedItem], 200)
+  assert.equal(fin.discountExVat, 200)
+  assert.equal(fin.discountVat, 0)
+  assert.equal(fin.vatAmount, 100) // full 10% VAT on addedItem untouched
+  assert.equal(fin.grandTotal, 2900) // 1000 + 1000 - 200 + 1000 + 100
+  assert.equal(fin.estimatedProfit, 1900) // (2800 - 200 - 400 - 300)
+})
+
+test('computeFinancialsFromEvents matches computeFinancials across initial sale, added sale, and renewal', () => {
+  const initialItem = {
+    _id: 'item-init',
+    serviceId: 's1',
+    vendorId: 'v1',
+    packageId: 'p1',
+    packageName: 'Hosting',
+    duration: 1,
+    sellingPrice: 1000,
+    costPrice: 400,
+    vatRate: 10,
+    isInitial: true,
+    renewals: [
+      {
+        _id: 'ren-1',
+        duration: 1,
+        sellingPrice: 1200,
+        costPrice: 500,
+        vatRate: 10,
+        renewedAt: new Date('2027-01-01T00:00:00.000Z'),
+        previousEndDate: new Date('2027-01-01T00:00:00.000Z'),
+      },
+    ],
+  }
+  const addedItem = {
+    _id: 'item-added',
+    serviceId: 's2',
+    vendorId: 'v2',
+    packageId: 'p2',
+    packageName: 'SSL',
+    duration: 1,
+    sellingPrice: 500,
+    costPrice: 200,
+    vatRate: 8,
+    isInitial: false,
+  }
+  const project = {
+    _id: 'proj-1',
+    customerId: 'cust-1',
+    websiteDevFee: 1000,
+    websiteDevCost: 300,
+    discount: 210,
+    serviceItems: [initialItem, addedItem],
+  }
+
+  const events = [
+    createInitialSaleEvent({ ...project, serviceItems: [initialItem] }),
+    createServiceSaleEvent(addedItem, project.customerId),
+    createRenewalEvent(initialItem, initialItem.renewals[0], project.customerId),
+  ]
+
+  assert.deepEqual(
+    computeFinancialsFromEvents(events),
+    computeFinancials(
+      project.websiteDevFee,
+      project.discount,
+      project.serviceItems,
+      project.websiteDevCost
+    )
+  )
 })

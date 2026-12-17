@@ -1,10 +1,33 @@
 import api from './axios'
 import type { Supporter, Vendor } from '../types/vendor'
+import type { PaginatedResponse } from '../types/pagination'
+
+export interface VendorListParams {
+  page?: number
+  pageSize?: number
+  q?: string
+  assignment?: string
+}
+
+export interface SupporterListParams {
+  page?: number
+  pageSize?: number
+  q?: string
+  assignment?: string
+}
 
 export const vendorService = {
   fetchVendors: async (): Promise<Vendor[]> => {
-    const res = await api.get('/vendors')
+    const res = await api.get('/vendors', { params: { all: true } })
     return res.data.data || []
+  },
+
+  fetchVendorsPage: async (params: VendorListParams): Promise<PaginatedResponse<Vendor>> => {
+    const res = await api.get('/vendors', { params })
+    return {
+      data: res.data.data || [],
+      pagination: res.data.pagination,
+    }
   },
 
   fetchVendorById: async (id: string): Promise<Vendor> => {
@@ -32,8 +55,18 @@ export const vendorService = {
   },
 
   fetchSupporters: async (): Promise<Supporter[]> => {
-    const res = await api.get('/supporters')
+    const res = await api.get('/supporters', { params: { all: true } })
     return res.data.data || []
+  },
+
+  fetchSupportersPage: async (
+    params: SupporterListParams
+  ): Promise<PaginatedResponse<Supporter>> => {
+    const res = await api.get('/supporters', { params })
+    return {
+      data: res.data.data || [],
+      pagination: res.data.pagination,
+    }
   },
 
   createSupporter: async (payload: Omit<Supporter, '_id'>): Promise<Supporter> => {

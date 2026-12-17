@@ -10,6 +10,8 @@ const supporterSchema = new mongoose.Schema(
   { timestamps: true }
 )
 
+supporterSchema.index({ createdAt: -1, _id: -1 })
+
 const Supporter = mongoose.model('Supporter', supporterSchema)
 
 export default Supporter

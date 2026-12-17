@@ -219,6 +219,7 @@ export const buildPmKpi = ({
   doneCardsCount,
   teamCardsDone,
   teamTasksDone,
+  ledgerEvents,
 }) => {
   const inRange = (value) => value && new Date(value) >= from && new Date(value) < to
 
@@ -245,7 +246,17 @@ export const buildPmKpi = ({
     const history = project.statusHistory || []
     if (history.some((entry) => entry.to === 'CANCELLED' && inRange(entry.at))) cancelled += 1
     if (history.some((entry) => entry.to === 'PAUSED' && inRange(entry.at))) paused += 1
-    for (const event of project.financialEvents || []) {
+    if (!Array.isArray(ledgerEvents)) {
+      for (const event of project.financialEvents || []) {
+        if (!inRange(event.occurredAt)) continue
+        if (event.eventType === 'RENEWAL') renewals += 1
+        else if (event.eventType === 'CHURN') churn += 1
+      }
+    }
+  }
+
+  if (Array.isArray(ledgerEvents)) {
+    for (const event of ledgerEvents) {
       if (!inRange(event.occurredAt)) continue
       if (event.eventType === 'RENEWAL') renewals += 1
       else if (event.eventType === 'CHURN') churn += 1

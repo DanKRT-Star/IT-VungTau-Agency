@@ -4,15 +4,54 @@ import Invoice from '#models/Invoice.js'
 import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import {
+  buildPaginationMeta,
+  buildSearchRegex,
+  getAsString,
+  parsePagination,
+  readSearchQuery,
+} from '#utils/pagination.js'
 
 // Admin thấy mọi hóa đơn; PM chỉ thấy hóa đơn do mình phụ trách lúc xuất (leadId snapshot trên hóa đơn,
 // không phụ thuộc dự án còn tồn tại hay không)
 const getInvoiceScope = async (user) => (user.role === 'admin' ? {} : { leadId: user._id })
 
 const getInvoices = asyncHandler(async (req, res) => {
+  const paging = parsePagination(req.query, { defaultPageSize: 20 })
+  if (paging.error) return fail(res, StatusCodes.BAD_REQUEST, paging.error)
+
+  const search = readSearchQuery(req.query.q)
+  if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
+
   const scope = await getInvoiceScope(req.user)
-  const invoices = await Invoice.find(scope).sort({ issuedAt: -1, createdAt: -1 })
-  return ok(res, invoices)
+  const filter = { ...scope }
+
+  const paymentStatus = getAsString(req.query.paymentStatus)
+  if (paymentStatus && paymentStatus !== 'all') {
+    if (!['UNPAID', 'PAID'].includes(paymentStatus)) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Trạng thái thanh toán không hợp lệ')
+    }
+    filter.paymentStatus = paymentStatus
+  }
+
+  const regex = buildSearchRegex(search.value)
+  if (regex) {
+    filter.$or = [{ invoiceNumber: regex }, { customerName: regex }, { projectName: regex }]
+  }
+
+  const listQuery = Invoice.find(filter).sort({ issuedAt: -1, createdAt: -1, _id: -1 })
+  if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
+
+  const [invoices, total] = await Promise.all([
+    listQuery.lean(),
+    Invoice.countDocuments(filter),
+  ])
+
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    data: invoices,
+    pagination: buildPaginationMeta(paging, total),
+  })
 })
 
 const getInvoiceById = asyncHandler(async (req, res) => {

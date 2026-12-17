@@ -53,6 +53,8 @@ const projectServiceItemSchema = new mongoose.Schema({
   costPrice: { type: Number, required: true, min: 0 },
   sellingPrice: { type: Number, required: true, min: 0 },
   vatRate: { type: Number, default: 8, min: 0 },
+  // true: gói thuộc hóa đơn tạo dự án ban đầu (áp dụng giảm giá chung); false: gói mua thêm sau này (hóa đơn riêng)
+  isInitial: { type: Boolean, default: true },
   startDate: { type: Date, required: true },
   endDate: { type: Date, required: true },
   status: {
@@ -153,6 +155,12 @@ const projectSchema = new mongoose.Schema(
   },
   { timestamps: true }
 )
+
+projectSchema.index({ archivedAt: 1, createdAt: -1, _id: -1 })
+projectSchema.index({ archivedAt: 1, leadId: 1, createdAt: -1, _id: -1 })
+projectSchema.index({ archivedAt: 1, status: 1, createdAt: -1, _id: -1 })
+projectSchema.index({ customerId: 1, archivedAt: 1 })
+projectSchema.index({ 'serviceItems.vendorId': 1 })
 
 const Project = mongoose.model('Project', projectSchema)
 

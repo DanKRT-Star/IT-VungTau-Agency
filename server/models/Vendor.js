@@ -11,6 +11,10 @@ const vendorSchema = new mongoose.Schema(
   { timestamps: true }
 )
 
+vendorSchema.index({ createdAt: -1, _id: -1 })
+vendorSchema.index({ supporterId: 1, createdAt: -1, _id: -1 })
+vendorSchema.index({ taxCode: 1 })
+
 const Vendor = mongoose.model('Vendor', vendorSchema)
 
 export default Vendor

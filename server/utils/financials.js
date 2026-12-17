@@ -239,6 +239,9 @@ export const computeFinancials = (
   serviceItems = [],
   websiteDevCost = 0
 ) => {
+  const initialServices = serviceItems.filter((item) => item.isInitial !== false)
+  const addedServices = serviceItems.filter((item) => item.isInitial === false)
+
   const initialLines = [
     {
       kind: 'WEB',
@@ -246,14 +249,22 @@ export const computeFinancials = (
       cost: num(websiteDevCost),
       vatRate: 0,
     },
-    ...serviceItems.map((item) => ({
+    ...initialServices.map((item) => ({
       kind: 'SERVICE',
       ...serviceCycleAmounts(item),
       vatRate: num(item.vatRate),
     })),
   ]
   const allocation = allocateInvoiceDiscount(initialLines, discount)
-  const saleServices = allocation.lines.filter((line) => line.kind === 'SERVICE')
+  const saleServices = [
+    ...allocation.lines.filter((line) => line.kind === 'SERVICE'),
+    ...addedServices.map((item) => ({
+      kind: 'SERVICE',
+      ...serviceCycleAmounts(item),
+      vatRate: num(item.vatRate),
+      discountExVat: 0,
+    })),
+  ]
   const serviceRevenue = saleServices.reduce(
     (sum, line) => sum + line.revenue - line.discountExVat,
     0
@@ -293,5 +304,50 @@ export const computeFinancials = (
     discountVat: Math.round(allocation.discountVat),
     grandTotal: Math.max(0, Math.round(netRevenue + vatAmount)),
     estimatedProfit: Math.round(netRevenue - webCost - totalServiceCost),
+  }
+}
+
+// Tính tổng tài chính của một dự án trực tiếp từ các FinancialEvent đang có hiệu lực (chưa bị supersedes)
+export const computeFinancialsFromEvents = (events = []) => {
+  let webRevenue = 0
+  let webCost = 0
+  let serviceSellingExVat = 0
+  let serviceCostTotal = 0
+  let serviceVat = 0
+  let vatAmount = 0
+  let discountExVat = 0
+  let discountVat = 0
+
+  for (const event of events) {
+    for (const line of event.lines || []) {
+      const revenue = num(line.revenue)
+      const cost = num(line.cost)
+      const vat = (revenue * num(line.vatRate)) / 100
+      discountExVat += num(line.discountExVat)
+      discountVat += num(line.discountVat)
+      vatAmount += vat
+
+      if (line.kind === 'WEB') {
+        webRevenue += revenue
+        webCost += cost
+      } else {
+        serviceSellingExVat += revenue
+        serviceCostTotal += cost
+        serviceVat += vat
+      }
+    }
+  }
+
+  const netRevenue = webRevenue + serviceSellingExVat
+
+  return {
+    serviceSellingTotal: Math.round(serviceSellingExVat + serviceVat),
+    serviceSellingExVat: Math.round(serviceSellingExVat),
+    serviceCostTotal: Math.round(serviceCostTotal),
+    vatAmount: Math.round(vatAmount),
+    discountExVat: Math.round(discountExVat),
+    discountVat: Math.round(discountVat),
+    grandTotal: Math.max(0, Math.round(netRevenue + vatAmount)),
+    estimatedProfit: Math.round(netRevenue - webCost - serviceCostTotal),
   }
 }

@@ -3,6 +3,7 @@ import Project from '#models/Project.js'
 import FinancialEvent from '#models/FinancialEvent.js'
 import Service from '#models/Service.js'
 import { addRecentPackageTransactions } from '#utils/packageStats.js'
+import { getActiveEventsFilter } from '#utils/ledger.js'
 import { fail, ok } from '#utils/response.js'
 import { DAY_MS, VN_OFFSET_MS } from '#utils/time.js'
 import { toIdString } from '#utils/ids.js'
@@ -154,15 +155,17 @@ const getOverview = asyncHandler(async (req, res) => {
   const windowStart = new Date(Math.min(from.getTime(), sixMonthsAgo.getTime()))
   const windowEnd = new Date(Math.max(to.getTime(), now.getTime()))
 
+  const activeEventFilter = await getActiveEventsFilter({
+    ...scope,
+    $or: [
+      { occurredAt: { $gte: windowStart, $lte: windowEnd } }, // kỳ báo cáo + 6 tháng cho top/dead packages
+      { previousEndDate: { $gte: from, $lte: to } }, // RENEWAL/CHURN tính theo ngày đến hạn
+    ],
+  })
+
   const [events, liveProjects, services] = await Promise.all([
-    // Doanh thu / giá vốn / retention: hoàn toàn từ sổ cái bất biến (không phụ thuộc dự án còn tồn tại)
-    FinancialEvent.find({
-      ...scope,
-      $or: [
-        { occurredAt: { $gte: windowStart, $lte: windowEnd } }, // kỳ báo cáo + 6 tháng cho top/dead packages
-        { previousEndDate: { $gte: from, $lte: to } }, // RENEWAL/CHURN tính theo ngày đến hạn
-      ],
-    })
+    // Doanh thu / giá vốn / retention: hoàn toàn từ sổ cái bất biến (bỏ qua sự kiện đã bị supersedes trỏ tới)
+    FinancialEvent.find(activeEventFilter)
       .populate('customerId', 'fullName')
       .populate('serviceId', 'name code')
       .populate('vendorId', 'name')

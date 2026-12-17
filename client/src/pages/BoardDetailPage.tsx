@@ -471,13 +471,13 @@ export function BoardDetailPage() {
             <p className="mt-1.5 text-sm text-mist-400">
               {linkedProject ? (
                 <>
-                  Dự án: <span className="text-mist-200">{linkedProject.projectName}</span>
-                  {' · '}
+                  Dự án: <span>{linkedProject.projectName}</span>
+                  {' | '}
                   {linkedProject.customerName || 'Chưa có khách hàng'}
-                  {' · '}
+                  {' | '}
                   Hạn bàn giao:{' '}
                   {linkedProject.deadline ? formatDeadlineDate(linkedProject.deadline) : 'chưa đặt'}
-                  {' · '}
+                  {' | '}
                 </>
               ) : null}
               {meta.lead
@@ -538,6 +538,9 @@ export function BoardDetailPage() {
                 updateDraftCards(boardCards)
               }}
               onDragOver={(event) => {
+                // Bảng tự dựng bản xem trước bằng draftCards / draftColumns, nên tắt cơ chế
+                // tự sắp xếp DOM của dnd-kit để hai bên không cùng sửa một DOM.
+                event.preventDefault()
                 if (isBoardLocked) return
                 const source = event.operation.source
                 const target = event.operation.target

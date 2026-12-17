@@ -63,6 +63,9 @@ const auditLogSchema = new mongoose.Schema(
 
 auditLogSchema.index({ targetType: 1, targetId: 1, occurredAt: -1 })
 auditLogSchema.index({ occurredAt: -1, _id: -1 })
+auditLogSchema.index({ actorId: 1, occurredAt: -1, _id: -1 })
+auditLogSchema.index({ action: 1, occurredAt: -1, _id: -1 })
+auditLogSchema.index({ outcome: 1, occurredAt: -1, _id: -1 })
 
 const AuditLog = mongoose.model('AuditLog', auditLogSchema)
 

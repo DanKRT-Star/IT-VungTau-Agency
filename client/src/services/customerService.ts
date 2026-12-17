@@ -1,10 +1,29 @@
 import api from './axios'
 import type { Customer } from '../types/customer'
+import type { PaginatedResponse } from '../types/pagination'
+
+export interface CustomerListParams {
+  page?: number
+  pageSize?: number
+  q?: string
+  customerType?: string
+  addressStatus?: string
+}
 
 export const customerService = {
   fetchCustomers: async (): Promise<Customer[]> => {
-    const res = await api.get('/customers')
+    const res = await api.get('/customers', { params: { all: true } })
     return res.data.data || []
+  },
+
+  fetchCustomersPage: async (
+    params: CustomerListParams
+  ): Promise<PaginatedResponse<Customer>> => {
+    const res = await api.get('/customers', { params })
+    return {
+      data: res.data.data || [],
+      pagination: res.data.pagination,
+    }
   },
 
   getCustomerById: async (id: string): Promise<Customer> => {

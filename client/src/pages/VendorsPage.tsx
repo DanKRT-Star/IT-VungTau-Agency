@@ -1,65 +1,65 @@
 import { useEffect, useState } from 'react'
 import { useVendorStore } from '../stores/useVendorStore'
+import { usePagedListState } from '../hooks/usePagedListState'
 import { VendorCreateModal } from '../components/Vendor/VendorCreateModal'
 import { SupporterCreateModal } from '../components/Supporter/SupporterCreateModal'
 import { VendorTable } from '../components/Vendor/VendorTable'
 import { SupporterTable } from '../components/Supporter/SupporterTable'
 import { Reveal } from '../components/Animation/Reveal'
 import { ListToolbar } from '../components/ui/ListToolbar'
+import { PaginationBar } from '../components/ui/PaginationBar'
 import { SegmentedTabs } from '../components/ui/SegmentedTabs'
-import { matchesSearch } from '../utils/search'
+import { DEFAULT_PAGE_SIZE } from '../types/pagination'
 
 type VendorTab = 'vendors' | 'supporters'
 
 export function VendorsPage() {
-  const { vendors, supporters, fetchVendorsAndSupporters, error } = useVendorStore()
+  const {
+    paginatedVendors: vendors,
+    vendorPagination,
+    vendorListLoading,
+    paginatedSupporters: supporters,
+    supporterPagination,
+    supporterListLoading,
+    fetchVendorsPage,
+    fetchSupportersPage,
+    error,
+  } = useVendorStore()
   const [activeTab, setActiveTab] = useState<VendorTab>('vendors')
-  const [vendorQuery, setVendorQuery] = useState('')
-  const [supporterQuery, setSupporterQuery] = useState('')
   const [showForm, setShowForm] = useState(false)
 
+  const vendorSearch = usePagedListState()
+  const supporterSearch = usePagedListState()
   const [vendorAssignment, setVendorAssignment] = useState('all')
   const [supporterAssignment, setSupporterAssignment] = useState('all')
 
   useEffect(() => {
-    fetchVendorsAndSupporters()
-  }, [fetchVendorsAndSupporters])
+    void fetchVendorsPage({
+      page: vendorSearch.page,
+      pageSize: DEFAULT_PAGE_SIZE,
+      ...(vendorSearch.debouncedQuery ? { q: vendorSearch.debouncedQuery } : {}),
+      ...(vendorAssignment !== 'all' ? { assignment: vendorAssignment } : {}),
+    })
+  }, [vendorSearch.page, vendorSearch.debouncedQuery, vendorAssignment, fetchVendorsPage])
 
-  const visibleVendors = vendors.filter((vendor) => {
-    const supporter =
-      typeof vendor.supporterId === 'object' && vendor.supporterId !== null
-        ? vendor.supporterId
-        : supporters.find((item) => item._id === vendor.supporterId)
-    const hasSupporter = Boolean(vendor.supporterId)
-    if (vendorAssignment === 'assigned' && !hasSupporter) return false
-    if (vendorAssignment === 'unassigned' && hasSupporter) return false
-    return matchesSearch(
-      vendorQuery,
-      vendor.name,
-      vendor.taxCode,
-      vendor.address,
-      supporter?.fullName,
-      supporter?.phone
-    )
-  })
+  useEffect(() => {
+    void fetchSupportersPage({
+      page: supporterSearch.page,
+      pageSize: DEFAULT_PAGE_SIZE,
+      ...(supporterSearch.debouncedQuery ? { q: supporterSearch.debouncedQuery } : {}),
+      ...(supporterAssignment !== 'all' ? { assignment: supporterAssignment } : {}),
+    })
+  }, [
+    supporterSearch.page,
+    supporterSearch.debouncedQuery,
+    supporterAssignment,
+    fetchSupportersPage,
+  ])
 
-  const visibleSupporters = supporters.filter((supporter) => {
-    const managed = vendors.filter((vendor) =>
-      typeof vendor.supporterId === 'object' && vendor.supporterId !== null
-        ? vendor.supporterId._id === supporter._id
-        : vendor.supporterId === supporter._id
-    )
-    if (supporterAssignment === 'assigned' && managed.length === 0) return false
-    if (supporterAssignment === 'unassigned' && managed.length > 0) return false
-    return matchesSearch(
-      supporterQuery,
-      supporter.fullName,
-      supporter.phone,
-      supporter.email,
-      supporter.note,
-      ...managed.map((vendor) => vendor.name)
-    )
-  })
+  const hasVendorFilter = Boolean(vendorSearch.debouncedQuery || vendorAssignment !== 'all')
+  const hasSupporterFilter = Boolean(
+    supporterSearch.debouncedQuery || supporterAssignment !== 'all'
+  )
 
   const addButton = (label: string) => (
     <button
@@ -85,8 +85,8 @@ export function VendorsPage() {
           value={activeTab}
           onChange={setActiveTab}
           options={[
-            { value: 'vendors', label: `Nhà cung cấp (${vendors.length})` },
-            { value: 'supporters', label: `Người hỗ trợ (${supporters.length})` },
+            { value: 'vendors', label: `Nhà cung cấp (${vendorPagination.total})` },
+            { value: 'supporters', label: `Người hỗ trợ (${supporterPagination.total})` },
           ]}
         />
       </Reveal>
@@ -97,15 +97,19 @@ export function VendorsPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="min-w-0 flex-1">
                 <ListToolbar
-                  query={vendorQuery}
-                  onQueryChange={setVendorQuery}
+                  query={vendorSearch.query}
+                  onQueryChange={vendorSearch.setQuery}
+                  onSubmit={vendorSearch.submitSearch}
                   placeholder="Tên, mã số thuế, người hỗ trợ..."
                 >
                   <label className="grid gap-1.5 text-xs font-medium text-mist-300">
                     Người hỗ trợ
                     <select
                       value={vendorAssignment}
-                      onChange={(e) => setVendorAssignment(e.target.value)}
+                      onChange={(e) => {
+                        setVendorAssignment(e.target.value)
+                        vendorSearch.setPage(1)
+                      }}
                       className="field h-10 min-w-44"
                     >
                       <option value="all">Tất cả</option>
@@ -119,14 +123,23 @@ export function VendorsPage() {
             </div>
           </Reveal>
           <Reveal delay={80}>
-            <VendorTable
-              vendors={visibleVendors}
-              emptyMessage={
-                vendors.length === 0
-                  ? 'Chưa có nhà cung cấp nào.'
-                  : 'Không tìm thấy nhà cung cấp phù hợp với tìm kiếm hoặc bộ lọc.'
-              }
-            />
+            <div className="space-y-4">
+              <VendorTable
+                vendors={vendors}
+                loading={vendorListLoading}
+                emptyMessage={
+                  !hasVendorFilter
+                    ? 'Chưa có nhà cung cấp nào.'
+                    : 'Không tìm thấy nhà cung cấp phù hợp với tìm kiếm hoặc bộ lọc.'
+                }
+              />
+              <PaginationBar
+                pagination={vendorPagination}
+                loading={vendorListLoading}
+                itemLabel="nhà cung cấp"
+                onPageChange={vendorSearch.setPage}
+              />
+            </div>
           </Reveal>
         </>
       ) : (
@@ -135,15 +148,19 @@ export function VendorsPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="min-w-0 flex-1">
                 <ListToolbar
-                  query={supporterQuery}
-                  onQueryChange={setSupporterQuery}
+                  query={supporterSearch.query}
+                  onQueryChange={supporterSearch.setQuery}
+                  onSubmit={supporterSearch.submitSearch}
                   placeholder="Tên, số điện thoại, email, nhà cung cấp..."
                 >
                   <label className="grid gap-1.5 text-xs font-medium text-mist-300">
                     Phân công
                     <select
                       value={supporterAssignment}
-                      onChange={(e) => setSupporterAssignment(e.target.value)}
+                      onChange={(e) => {
+                        setSupporterAssignment(e.target.value)
+                        supporterSearch.setPage(1)
+                      }}
                       className="field h-10 min-w-44"
                     >
                       <option value="all">Tất cả</option>
@@ -157,14 +174,23 @@ export function VendorsPage() {
             </div>
           </Reveal>
           <Reveal delay={80}>
-            <SupporterTable
-              supporters={visibleSupporters}
-              emptyMessage={
-                supporters.length === 0
-                  ? 'Chưa có người hỗ trợ nào.'
-                  : 'Không tìm thấy người hỗ trợ phù hợp với tìm kiếm hoặc bộ lọc.'
-              }
-            />
+            <div className="space-y-4">
+              <SupporterTable
+                supporters={supporters}
+                loading={supporterListLoading}
+                emptyMessage={
+                  !hasSupporterFilter
+                    ? 'Chưa có người hỗ trợ nào.'
+                    : 'Không tìm thấy người hỗ trợ phù hợp với tìm kiếm hoặc bộ lọc.'
+                }
+              />
+              <PaginationBar
+                pagination={supporterPagination}
+                loading={supporterListLoading}
+                itemLabel="người hỗ trợ"
+                onPageChange={supporterSearch.setPage}
+              />
+            </div>
           </Reveal>
         </>
       )}

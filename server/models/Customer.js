@@ -62,6 +62,11 @@ customerSchema.pre('validate', function () {
   }
 })
 
+customerSchema.index({ createdAt: -1, _id: -1 })
+customerSchema.index({ customerType: 1, createdAt: -1, _id: -1 })
+customerSchema.index({ cccd: 1 }, { sparse: true })
+customerSchema.index({ taxCode: 1 }, { sparse: true })
+
 const Customer = mongoose.model('Customer', customerSchema)
 
 export default Customer

@@ -1,12 +1,20 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Vendor from '#models/Vendor.js'
+import Supporter from '#models/Supporter.js'
 import Service from '#models/Service.js'
 import Project from '#models/Project.js'
 import { fail, ok, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import {
+  buildPaginationMeta,
+  buildSearchRegex,
+  getAsString,
+  parsePagination,
+  readSearchQuery,
+} from '#utils/pagination.js'
 
 const VENDOR_AUDIT_FIELDS = ['name', 'taxCode', 'address', 'supporterId', 'serviceIds']
 
@@ -47,8 +55,54 @@ const createVendor = asyncHandler(async (req, res) => {
 })
 
 const getVendors = asyncHandler(async (req, res) => {
-  const vendors = await populateVendor(Vendor.find()).sort({ createdAt: -1 })
-  return ok(res, vendors)
+  const paging = parsePagination(req.query, { defaultPageSize: 20 })
+  if (paging.error) return fail(res, StatusCodes.BAD_REQUEST, paging.error)
+
+  const search = readSearchQuery(req.query.q)
+  if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
+
+  const conditions = []
+
+  const assignment = getAsString(req.query.assignment)
+  if (assignment && assignment !== 'all') {
+    if (assignment === 'assigned') {
+      conditions.push({ supporterId: { $ne: null } })
+    } else if (assignment === 'unassigned') {
+      conditions.push({ $or: [{ supporterId: null }, { supporterId: { $exists: false } }] })
+    } else {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Bộ lọc phân công không hợp lệ')
+    }
+  }
+
+  const regex = buildSearchRegex(search.value)
+  if (regex) {
+    const matchingSupporters = await Supporter.find({
+      $or: [{ fullName: regex }, { phone: regex }],
+    })
+      .select('_id')
+      .lean()
+
+    const orConditions = [{ name: regex }, { taxCode: regex }, { address: regex }]
+    if (matchingSupporters.length > 0) {
+      orConditions.push({ supporterId: { $in: matchingSupporters.map((s) => s._id) } })
+    }
+    conditions.push({ $or: orConditions })
+  }
+
+  const filter = conditions.length > 0 ? { $and: conditions } : {}
+  const listQuery = populateVendor(Vendor.find(filter)).sort({ createdAt: -1, _id: -1 })
+  if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
+
+  const [vendors, total] = await Promise.all([
+    listQuery.lean(),
+    Vendor.countDocuments(filter),
+  ])
+
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    data: vendors,
+    pagination: buildPaginationMeta(paging, total),
+  })
 })
 
 const getVendorById = asyncHandler(async (req, res) => {

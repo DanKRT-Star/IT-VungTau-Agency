@@ -1,23 +1,31 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { invoiceService } from '../services/invoiceService'
+import { createInitialPagination } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
 import type { InvoiceState } from '../types/store'
 
-export const useInvoiceStore = create<InvoiceState>()((set) => ({
+let latestInvoiceRequestId = 0
+
+export const useInvoiceStore = create<InvoiceState>()((set, get) => ({
   invoices: [],
+  pagination: createInitialPagination(),
+  lastPageParams: null,
   loading: false,
   updatingPayment: false,
   error: null,
 
   clearError: () => set({ error: null }),
 
-  fetchInvoices: async () => {
+  fetchInvoices: async (params = {}) => {
+    const requestId = ++latestInvoiceRequestId
     try {
-      set({ loading: true, error: null })
-      const invoices = await invoiceService.fetchInvoices()
-      set({ invoices, loading: false })
+      set({ loading: true, error: null, lastPageParams: params })
+      const { data: invoices, pagination } = await invoiceService.fetchInvoicesPage(params)
+      if (requestId !== latestInvoiceRequestId) return
+      set({ invoices, pagination, loading: false })
     } catch (error) {
+      if (requestId !== latestInvoiceRequestId) return
       console.error('Lỗi xảy ra khi fetchInvoices:', error)
       set({
         loading: false,
@@ -36,6 +44,10 @@ export const useInvoiceStore = create<InvoiceState>()((set) => ({
         ),
         updatingPayment: false,
       }))
+      const lastParams = get().lastPageParams
+      if (lastParams) {
+        await get().fetchInvoices(lastParams)
+      }
       toast.success('Đã cập nhật trạng thái thanh toán')
       return updated
     } catch (error) {

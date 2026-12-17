@@ -32,15 +32,19 @@ const COLUMNS = [
 export function SupporterTable({
   supporters,
   emptyMessage,
+  loading: listLoading,
 }: {
   supporters: Supporter[]
   emptyMessage: string
+  loading?: boolean
 }) {
-  const { vendors, deleteSupporter, loading } = useVendorStore()
+  const { vendors, deleteSupporter, loading: storeLoading } = useVendorStore()
+  const loading = listLoading ?? storeLoading
   const { canDelete } = usePermissions()
   const [editingSupporter, setEditingSupporter] = useState<Supporter | null>(null)
 
-  const getManagedVendors = (s: Supporter) => vendors.filter((v) => getSupporterId(v) === s._id)
+  const getManagedVendors = (s: Supporter) =>
+    s.vendors ?? vendors.filter((v) => getSupporterId(v) === s._id)
 
   const handleDelete = (s: Supporter) => {
     if (window.confirm(`Xóa người hỗ trợ "${s.fullName}"?`)) {

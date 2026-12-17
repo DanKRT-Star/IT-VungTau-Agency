@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useVendorStore } from '../../stores/useVendorStore'
@@ -14,7 +14,11 @@ interface Props {
 }
 
 export function VendorCreateModal({ onClose }: Props) {
-  const { supporters, createVendor, loading, error } = useVendorStore()
+  const { supporters, fetchSupporters, createVendor, loading, error } = useVendorStore()
+
+  useEffect(() => {
+    if (supporters.length === 0) void fetchSupporters()
+  }, [supporters.length, fetchSupporters])
   const { register, control, handleSubmit } = useForm<VendorFormValues>({
     resolver: zodResolver(vendorSchema),
     defaultValues: {

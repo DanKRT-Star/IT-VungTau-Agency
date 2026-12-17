@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Reveal } from '../components/Animation/Reveal'
+import { AddServiceItemsModal } from '../components/Project/AddServiceItemsModal'
 import { CancelSelectedItemsModal } from '../components/Project/CancelSelectedItemsModal'
 import { ProjectEditModal } from '../components/Project/ProjectEditModal'
 import { ProjectHistorySection } from '../components/Project/ProjectHistorySection'
@@ -33,6 +34,7 @@ export function ProjectDetailPage() {
   const removeWorkspaceMember = useWorkspaceStore((s) => s.removeMember)
 
   const [isEditing, setIsEditing] = useState(false)
+  const [isAddingItems, setIsAddingItems] = useState(false)
   const [renewingItemIds, setRenewingItemIds] = useState<string[] | null>(null)
   const [cancellingItemIds, setCancellingItemIds] = useState<string[] | null>(null)
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([])
@@ -206,7 +208,9 @@ export function ProjectDetailPage() {
         <ProjectServiceItemsCard
           items={project.serviceItems || []}
           canEdit={canEdit}
+          canAddItems={canEdit && project.status !== 'CANCELLED'}
           selectedItemIds={selectedItemIds}
+          onAddItems={() => setIsAddingItems(true)}
           onToggleItem={toggleSelectedItem}
           onRenewSingle={(item) => setRenewingItemIds(item._id ? [item._id] : null)}
           onCancelSingle={(item) => setCancellingItemIds(item._id ? [item._id] : null)}
@@ -230,6 +234,10 @@ export function ProjectDetailPage() {
       </Reveal>
 
       {isEditing && <ProjectEditModal project={project} onClose={() => setIsEditing(false)} />}
+
+      {isAddingItems && (
+        <AddServiceItemsModal project={project} onClose={() => setIsAddingItems(false)} />
+      )}
 
       {renewingItemIds && (
         <RenewSelectedItemsModal

@@ -1,36 +1,49 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { workspaceService } from '../services/workspaceService'
+import { createInitialPagination, WORKSPACE_PAGE_SIZE } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
 import { useAuthStore } from './useAuthStore'
 import { useBoardStore } from './useBoardStore'
 import type { WorkspaceState } from '../types/store'
-import type { WorkspaceMeta } from '../types/workspace'
+import type { WorkspaceBoard, WorkspaceMeta } from '../types/workspace'
 
 const syncMetaToBoard = (workspaceId: string, meta: WorkspaceMeta) => {
   useBoardStore.getState().setWorkspaceMeta(workspaceId, meta)
 }
 
+let latestWorkspacePageRequestId = 0
+
 // Không persist: dữ liệu phụ thuộc quyền của người đăng nhập nên luôn lấy mới từ server
 export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   boards: [],
+  paginatedBoards: [],
+  pagination: createInitialPagination(WORKSPACE_PAGE_SIZE),
+  lastPageParams: null,
   membersByWorkspace: {},
   ownerId: null,
   loading: false,
+  listLoading: false,
   saving: false,
   loadingMembers: false,
   error: null,
 
-  reset: () =>
+  reset: () => {
+    latestWorkspacePageRequestId++
     set({
       boards: [],
+      paginatedBoards: [],
+      pagination: createInitialPagination(WORKSPACE_PAGE_SIZE),
+      lastPageParams: null,
       membersByWorkspace: {},
       ownerId: null,
       loading: false,
+      listLoading: false,
       saving: false,
       loadingMembers: false,
       error: null,
-    }),
+    })
+  },
 
   fetchWorkspace: async (projectId) => {
     const ownerId = useAuthStore.getState().user?._id ?? null
@@ -44,12 +57,32 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     }
   },
 
+  fetchWorkspacePage: async (params = {}) => {
+    const ownerId = useAuthStore.getState().user?._id ?? null
+    const requestId = ++latestWorkspacePageRequestId
+    try {
+      set({ listLoading: true, error: null, lastPageParams: params })
+      const { data: paginatedBoards, pagination } =
+        await workspaceService.fetchWorkspacesPage(params)
+      if (requestId !== latestWorkspacePageRequestId) return
+      set({ paginatedBoards, pagination, ownerId, listLoading: false })
+    } catch (error) {
+      if (requestId !== latestWorkspacePageRequestId) return
+      console.error('Lỗi xảy ra khi fetchWorkspacePage:', error)
+      set({ listLoading: false, error: getApiErrorMessage(error, 'Lỗi tải workspace') })
+    }
+  },
+
   createWorkspace: async (payload) => {
     try {
       set({ saving: true, error: null })
       const created = await workspaceService.createWorkspace(payload)
       set({ saving: false })
-      await get().fetchWorkspace()
+      const lastParams = get().lastPageParams
+      await Promise.all([
+        get().boards.length > 0 ? get().fetchWorkspace() : null,
+        lastParams ? get().fetchWorkspacePage({ ...lastParams, page: 1 }) : null,
+      ])
       toast.success('Đã tạo workspace mới')
       return created
     } catch (error) {
@@ -65,21 +98,22 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     try {
       set({ saving: true, error: null })
       const updated = await workspaceService.updateWorkspace(workspaceId, payload)
+      const patchBoard = (b: WorkspaceBoard): WorkspaceBoard =>
+        b._id === workspaceId
+          ? {
+              ...b,
+              name: updated.name,
+              description: updated.description,
+              project: updated.project,
+              lead: updated.lead,
+              memberCount: updated.memberCount,
+              myRole: updated.myRole,
+              canManage: updated.canManage,
+            }
+          : b
       set((state) => ({
-        boards: state.boards.map((b) =>
-          b._id === workspaceId
-            ? {
-                ...b,
-                name: updated.name,
-                description: updated.description,
-                project: updated.project,
-                lead: updated.lead,
-                memberCount: updated.memberCount,
-                myRole: updated.myRole,
-                canManage: updated.canManage,
-              }
-            : b
-        ),
+        boards: state.boards.map(patchBoard),
+        paginatedBoards: state.paginatedBoards.map(patchBoard),
         saving: false,
       }))
       syncMetaToBoard(workspaceId, updated)
@@ -98,10 +132,18 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     try {
       set({ saving: true, error: null })
       await workspaceService.archiveWorkspace(workspaceId)
+      const { lastPageParams, paginatedBoards, pagination } = get()
       set((state) => ({
         boards: state.boards.filter((b) => b._id !== workspaceId),
+        paginatedBoards: state.paginatedBoards.filter((b) => b._id !== workspaceId),
         saving: false,
       }))
+      if (lastPageParams) {
+        const currentPage = lastPageParams.page ?? pagination.page
+        const nextPage =
+          paginatedBoards.length <= 1 && currentPage > 1 ? currentPage - 1 : currentPage
+        await get().fetchWorkspacePage({ ...lastPageParams, page: nextPage })
+      }
       toast.success('Đã lưu trữ workspace')
       return true
     } catch (error) {
@@ -119,6 +161,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       const updated = await workspaceService.linkProject(workspaceId, projectId)
       set((state) => ({
         boards: state.boards.map((b) =>
+          b._id === workspaceId ? { ...b, project: updated.project } : b
+        ),
+        paginatedBoards: state.paginatedBoards.map((b) =>
           b._id === workspaceId ? { ...b, project: updated.project } : b
         ),
         saving: false,
@@ -141,6 +186,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       const updated = await workspaceService.unlinkProject(workspaceId)
       set((state) => ({
         boards: state.boards.map((b) =>
+          b._id === workspaceId ? { ...b, project: null } : b
+        ),
+        paginatedBoards: state.paginatedBoards.map((b) =>
           b._id === workspaceId ? { ...b, project: null } : b
         ),
         saving: false,

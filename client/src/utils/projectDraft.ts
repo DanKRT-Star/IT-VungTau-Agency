@@ -11,6 +11,8 @@ export interface DraftItem {
   // Có khi gói đã đăng ký trước đó (chỉ có ở form sửa)
   existingId?: string | null
   existingEndDate?: string
+  hasRenewals?: boolean
+  isInitial?: boolean
   serviceId: string
   serviceName: string
   vendorId: string
@@ -51,6 +53,7 @@ export interface DraftTotals {
   vatTotal: number // VAT sau khi trừ phần giảm VAT
   discountExVat: number
   discountVat: number
+  initialInvoiceTotal: number
   invoiceTotal: number
   grand: number
   profit: number
@@ -68,15 +71,25 @@ export const calcTotals = (
   const vatTotal = lines.reduce((s, l) => s + l.vat, 0)
   const costTotal = items.reduce((sum, item) => sum + item.costPrice * item.duration, 0)
   const invoiceTotal = websiteDevFee + serviceTotal + vatTotal
-  const appliedDiscount = Math.min(Math.max(discount, 0), invoiceTotal)
+
+  const initialLines = items.filter((item) => item.isInitial !== false).map(calcLine)
+  const initialServiceTotal = initialLines.reduce((s, l) => s + l.selling, 0)
+  const initialVatTotal = initialLines.reduce((s, l) => s + l.vat, 0)
+  const initialInvoiceTotal = websiteDevFee + initialServiceTotal + initialVatTotal
+
+  // Giảm giá chỉ phân bổ lên hóa đơn gốc (phí web + các gói ban đầu, không gồm gói thêm sau)
+  const appliedDiscount = Math.min(Math.max(discount, 0), initialInvoiceTotal)
   const discountExVat =
-    invoiceTotal > 0 ? (appliedDiscount * (websiteDevFee + serviceTotal)) / invoiceTotal : 0
+    initialInvoiceTotal > 0
+      ? (appliedDiscount * (websiteDevFee + initialServiceTotal)) / initialInvoiceTotal
+      : 0
   const discountVat = appliedDiscount - discountExVat
   return {
     serviceTotal,
     vatTotal: vatTotal - discountVat,
     discountExVat,
     discountVat,
+    initialInvoiceTotal,
     invoiceTotal,
     grand: Math.max(0, invoiceTotal - appliedDiscount),
     profit: websiteDevFee - websiteDevCost + (serviceTotal - costTotal) - discountExVat,

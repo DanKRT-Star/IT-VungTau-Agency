@@ -7,18 +7,23 @@ import { processExpirationReminders } from '#jobs/expirationReminderJob.js'
 import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
-import { buildBatchRenewalInvoiceData, makeInvoiceNumber } from '#utils/invoice.js'
+import { buildAddedItemsInvoiceData, buildBatchRenewalInvoiceData, makeInvoiceNumber } from '#utils/invoice.js'
+import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#utils/financials.js'
 import { recordLedgerEvents } from '#utils/ledger.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
-import { formatDate, unitLabel } from '#utils/format.js'
-import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
+import { calculateEndDate } from '#utils/serviceDates.js'
+import { formatDate, formatVND, unitLabel } from '#utils/format.js'
+import { DURATION_UNITS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import {
   RENEW_DURATION_ERROR,
+  SERVICE_ITEM_FIELDS,
   applyRenewal,
   isValidRenewDuration,
   loadProjectAndItem,
+  pick,
   readReason,
   respondWithProject,
+  validateServiceAndVendorRefs,
 } from '#services/projectService.js'
 
 // Gia hạn một hoặc nhiều gói trong cùng một lần: cập nhật gói, sinh sự kiện tài chính và hóa đơn gia hạn,
@@ -82,6 +87,144 @@ const executeRenewals = async (req, res, { project, customer, entries }) => {
 
   return respondWithProject(res, project._id)
 }
+
+// POST /projects/:id/items   body: { items: [...], reason? }
+const addServiceItems = asyncHandler(async (req, res) => {
+  const project = await Project.findOne({ _id: req.params.id, archivedAt: null })
+  if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+  if (project.status === 'CANCELLED') {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Dự án đã hủy, không thể thêm gói dịch vụ mới')
+  }
+
+  const customer = await Customer.findById(project.customerId)
+  if (!customer) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Không tìm thấy khách hàng của dự án')
+  }
+
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : req.body?.serviceItems
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Cần chọn ít nhất một gói dịch vụ để thêm')
+  }
+
+  const now = new Date()
+  const reason = readReason(req.body)
+  const normalizedItems = []
+  for (const rawItem of rawItems) {
+    const item = pick(rawItem, SERVICE_ITEM_FIELDS)
+    const packageName = typeof item.packageName === 'string' ? item.packageName.trim() : ''
+    const duration = Number(item.duration)
+    const costPrice = Number(item.costPrice ?? 0)
+    const sellingPrice = Number(item.sellingPrice ?? 0)
+    const vatRate = Number(item.vatRate ?? 0)
+    const start = item.startDate ? new Date(item.startDate) : now
+
+    if (
+      !packageName ||
+      !mongoose.isValidObjectId(item.serviceId) ||
+      !mongoose.isValidObjectId(item.vendorId) ||
+      !Number.isInteger(duration) ||
+      duration < 1 ||
+      !DURATION_UNITS.includes(item.durationUnit) ||
+      !Number.isFinite(costPrice) ||
+      costPrice < 0 ||
+      !Number.isFinite(sellingPrice) ||
+      sellingPrice < 0 ||
+      !Number.isFinite(vatRate) ||
+      vatRate < 0 ||
+      Number.isNaN(start.getTime())
+    ) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Thông tin gói dịch vụ thêm mới không hợp lệ')
+    }
+
+    normalizedItems.push({
+      ...item,
+      isInitial: false,
+      packageName,
+      duration,
+      costPrice,
+      sellingPrice,
+      vatRate,
+      startDate: start,
+      endDate: calculateEndDate(start, duration, item.durationUnit),
+      status: 'ACTIVE',
+      reminder30SentAt: null,
+    })
+  }
+
+  const refError = await validateServiceAndVendorRefs(normalizedItems)
+  if (refError) {
+    return fail(res, StatusCodes.BAD_REQUEST, refError)
+  }
+
+  const startIndex = project.serviceItems.length
+  project.serviceItems.push(...normalizedItems)
+  const addedItems = project.serviceItems.slice(startIndex)
+
+  applyAutoStatus(project, now)
+  const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
+  project.history.push({
+    updatedBy,
+    summary:
+      addedItems.length === 1
+        ? `Thêm gói ${addedItems[0].packageName}`
+        : `Thêm ${addedItems.length} gói dịch vụ mới`,
+    changes: addedItems.map((item) => {
+      const gross = Math.round(addVat(serviceCycleAmounts(item).revenue, item.vatRate))
+      return {
+        detail:
+          `Thêm gói ${item.packageName} (${item.duration} ${unitLabel(item.durationUnit)}, ` +
+          `${formatVND(Number(item.sellingPrice || 0))}/đơn vị, cộng thêm ${formatVND(gross)} gồm VAT ${item.vatRate}%)`,
+        reason,
+      }
+    }),
+  })
+
+  const invoice = new Invoice(buildAddedItemsInvoiceData(project, customer, addedItems, now))
+  invoice.invoiceNumber = makeInvoiceNumber(invoice._id, now)
+  const saleEvents = addedItems.map((item) => {
+    const event = createServiceSaleEvent(item, project.customerId, now)
+    event.invoiceId = invoice._id
+    return event
+  })
+
+  await mongoose.connection.transaction(async (session) => {
+    await project.save({ session })
+    await invoice.save({ session })
+    await recordLedgerEvents(
+      saleEvents,
+      {
+        projectId: project._id,
+        projectName: project.projectName,
+        leadId: project.leadId,
+        customerName: customer.fullName,
+        invoiceId: invoice._id,
+      },
+      session
+    )
+  })
+
+  await recordAuditLog({
+    req,
+    action: 'SERVICE_ITEM_ADD',
+    targetType: 'Project',
+    targetId: project._id,
+    targetName: project.projectName,
+    summary: `Thêm ${addedItems.length} gói dịch vụ mới vào dự án "${project.projectName}"`,
+    reason: reason || null,
+    details: {
+      projectName: project.projectName,
+      itemCount: addedItems.length,
+      invoiceNumber: invoice.invoiceNumber,
+      changes: addedItems.map(
+        (item) =>
+          `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
+          `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`
+      ),
+    },
+  })
+
+  return respondWithProject(res, project._id)
+})
 
 // POST /projects/:id/items/:itemId/renew   body: { duration, reason? }
 const renewServiceItem = asyncHandler(async (req, res) => {
@@ -258,7 +401,7 @@ const undoCancelServiceItem = asyncHandler(async (req, res) => {
 const runReminderCheck = asyncHandler(async (req, res) => {
   const s = await processExpirationReminders()
   const parts = [
-    `Đã gửi ${s.sent} email`,
+    `Đã gửi ${s.sent} email (nhắc ${s.sentItems} gói)`,
     s.failed && `${s.failed} gói gửi lỗi`,
     s.alreadySent && `${s.alreadySent} gói đã nhắc mốc này rồi`,
     s.notYet && `${s.notYet} gói chưa đến hạn nhắc (còn hơn 30 ngày)`,
@@ -282,6 +425,7 @@ const runReminderCheck = asyncHandler(async (req, res) => {
 })
 
 export {
+  addServiceItems,
   renewServiceItem,
   renewServiceItems,
   cancelServiceItem,

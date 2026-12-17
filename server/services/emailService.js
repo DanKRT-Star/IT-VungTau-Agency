@@ -25,6 +25,8 @@ const getUrgency = (daysRemaining) => {
   return { label: 'Nhắc hạn', color: '#1e293b' }
 }
 
+// Không còn được job nhắc hạn gọi (đã chuyển sang sendCustomerExpiringSummaryEmail).
+// Giữ lại phòng khi nơi khác còn dùng; nếu không thì có thể xóa.
 const sendExpirationEmail = async ({ customer, project, item, daysRemaining }) => {
   const renewalGross = item.sellingPrice * (1 + item.vatRate / 100) * item.duration
   const urgency = getUrgency(daysRemaining)
@@ -49,6 +51,85 @@ const sendExpirationEmail = async ({ customer, project, item, daysRemaining }) =
   await sendMail({
     to: customer.email,
     subject: `[${urgency.label} - ${daysText}] ${item.packageName} - ${project.projectName}`,
+    html,
+  })
+}
+
+// Mail tổng hợp gửi khách: mọi gói sắp hết hạn / đã quá hạn của khách, nhóm theo dự án
+const sendCustomerExpiringSummaryEmail = async ({ customer, entries }) => {
+  if (!customer?.email || !Array.isArray(entries) || entries.length === 0) return
+
+  // Gom theo dự án, trong mỗi dự án sắp theo số ngày còn lại tăng dần
+  const byProject = new Map()
+  for (const entry of entries) {
+    const key = String(entry.project._id)
+    if (!byProject.has(key)) byProject.set(key, { project: entry.project, rows: [] })
+    byProject.get(key).rows.push(entry)
+  }
+  const groups = [...byProject.values()]
+  for (const group of groups) group.rows.sort((a, b) => a.daysRemaining - b.daysRemaining)
+  groups.sort((a, b) => a.rows[0].daysRemaining - b.rows[0].daysRemaining)
+
+  const minDays = Math.min(...entries.map((e) => e.daysRemaining))
+  const urgency = getUrgency(minDays)
+  const expiredCount = entries.filter((e) => e.daysRemaining <= 0).length
+
+  const projectsHtml = groups
+    .map(({ project, rows }) => {
+      const rowsHtml = rows
+        .map(({ item, daysRemaining }) => {
+          const rowUrgency = getUrgency(daysRemaining)
+          const renewalGross = item.sellingPrice * (1 + item.vatRate / 100) * item.duration
+          const statusText =
+            daysRemaining <= 0
+              ? `Đã quá hạn ${Math.abs(daysRemaining)} ngày`
+              : daysRemaining === 1
+                ? 'Còn 1 ngày'
+                : `Còn ${daysRemaining} ngày`
+          return `
+            <tr>
+              <td style="padding: 8px; border: 1px solid #e2e8f0;">${escapeHtml(item.packageName)}</td>
+              <td style="padding: 8px; border: 1px solid #e2e8f0;">
+                <div style="color: ${rowUrgency.color}; font-weight: bold;">${statusText}</div>
+                <div style="color: #64748b; font-size: 13px;">Hết hạn: ${formatDate(item.endDate)}</div>
+              </td>
+              <td style="padding: 8px; border: 1px solid #e2e8f0;">
+                ${item.duration} ${item.durationUnit === 'YEAR' ? 'năm' : 'tháng'}
+              </td>
+              <td style="padding: 8px; border: 1px solid #e2e8f0;">${formatVND(renewalGross)}</td>
+            </tr>`
+        })
+        .join('')
+
+      return `
+        <h3 style="margin: 20px 0 8px;">Dự án: ${escapeHtml(project.projectName)}</h3>
+        <table style="border-collapse: collapse; width: 100%; font-size: 14px;">
+          <thead>
+            <tr style="background: #f8fafc; text-align: left;">
+              <th style="padding: 8px; border: 1px solid #e2e8f0;">Gói dịch vụ</th>
+              <th style="padding: 8px; border: 1px solid #e2e8f0;">Tình trạng</th>
+              <th style="padding: 8px; border: 1px solid #e2e8f0;">Thời hạn gia hạn</th>
+              <th style="padding: 8px; border: 1px solid #e2e8f0;">Chi phí dự kiến (gồm VAT)</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>`
+    })
+    .join('')
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b;">
+      <h2 style="color: ${urgency.color};">Thông báo dịch vụ sắp hết hạn / đã hết hạn (${entries.length} gói)</h2>
+      <p>Xin chào <strong>${escapeHtml(customer.fullName)}</strong>,</p>
+      <p>Dưới đây là tổng hợp các gói dịch vụ của bạn sắp hết hạn${expiredCount ? ' hoặc đã hết hạn' : ''}, theo từng dự án:</p>
+      ${projectsHtml}
+      <p style="margin-top: 20px;">Vui lòng phản hồi email này để được hỗ trợ gia hạn kịp thời.</p>
+    </div>
+  `
+
+  await sendMail({
+    to: customer.email,
+    subject: `[${urgency.label}] ${entries.length} gói dịch vụ sắp hết hạn / đã hết hạn của bạn`,
     html,
   })
 }
@@ -149,4 +230,9 @@ const sendCompanyExpiringSummaryEmail = async ({ to, items }) => {
   })
 }
 
-export { sendExpirationEmail, sendProjectPausedEmail, sendCompanyExpiringSummaryEmail }
+export {
+  sendExpirationEmail,
+  sendCustomerExpiringSummaryEmail,
+  sendProjectPausedEmail,
+  sendCompanyExpiringSummaryEmail,
+}

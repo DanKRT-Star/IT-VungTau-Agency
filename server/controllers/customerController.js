@@ -1,9 +1,18 @@
+import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
+import Invoice from '#models/Invoice.js'
 import Project from '#models/Project.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { fail, ok, okMessage } from '#utils/response.js'
+import {
+  buildPaginationMeta,
+  buildSearchRegex,
+  getAsString,
+  parsePagination,
+  readSearchQuery,
+} from '#utils/pagination.js'
 
 const CUSTOMER_AUDIT_FIELDS = [
   'customerType',
@@ -62,8 +71,75 @@ const createCustomer = asyncHandler(async (req, res) => {
 })
 
 const getCustomers = asyncHandler(async (req, res) => {
-  const customers = await Customer.find().sort({ createdAt: -1 })
-  return ok(res, customers)
+  const paging = parsePagination(req.query, { defaultPageSize: 20 })
+  if (paging.error) return fail(res, StatusCodes.BAD_REQUEST, paging.error)
+
+  const search = readSearchQuery(req.query.q)
+  if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
+
+  const conditions = []
+
+  const customerType = getAsString(req.query.customerType)
+  if (customerType && customerType !== 'all') {
+    if (!['individual', 'business'].includes(customerType)) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Loại khách hàng không hợp lệ')
+    }
+    if (customerType === 'individual') {
+      conditions.push({
+        $or: [
+          { customerType: 'individual' },
+          { customerType: { $exists: false } },
+          { customerType: null },
+        ],
+      })
+    } else {
+      conditions.push({ customerType: 'business' })
+    }
+  }
+
+  const addressStatus = getAsString(req.query.addressStatus)
+  if (addressStatus && addressStatus !== 'all') {
+    if (addressStatus === 'has-address') {
+      conditions.push({ address: { $exists: true, $nin: [null, ''], $regex: /\S/ } })
+    } else if (addressStatus === 'no-address') {
+      conditions.push({
+        $or: [{ address: { $exists: false } }, { address: null }, { address: /^\s*$/ }],
+      })
+    } else {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Bộ lọc địa chỉ không hợp lệ')
+    }
+  }
+
+  const regex = buildSearchRegex(search.value)
+  if (regex) {
+    conditions.push({
+      $or: [
+        { fullName: regex },
+        { phone: regex },
+        { email: regex },
+        { address: regex },
+        { cccd: regex },
+        { taxCode: regex },
+        { representativeName: regex },
+        { representativePhone: regex },
+      ],
+    })
+  }
+
+  const filter = conditions.length > 0 ? { $and: conditions } : {}
+  const listQuery = Customer.find(filter).sort({ createdAt: -1, _id: -1 })
+  if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
+
+  const [customers, total] = await Promise.all([
+    listQuery.lean(),
+    Customer.countDocuments(filter),
+  ])
+
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    data: customers,
+    pagination: buildPaginationMeta(paging, total),
+  })
 })
 
 const getCustomerById = asyncHandler(async (req, res) => {
@@ -73,6 +149,32 @@ const getCustomerById = asyncHandler(async (req, res) => {
   }
   return ok(res, customer)
 })
+
+const INVOICE_CUSTOMER_FIELDS = ['fullName', 'phone', 'email', 'address']
+
+export const hasInvoiceCustomerFieldsChanged = (previous, next) =>
+  INVOICE_CUSTOMER_FIELDS.some(
+    (field) => String(previous?.[field] ?? '') !== String(next?.[field] ?? '')
+  )
+
+export const applyCustomerSnapshotToInvoice = (invoice, customer) => {
+  invoice.customerName = customer.fullName
+  invoice.customerPhone = customer.phone || ''
+  invoice.customerEmail = customer.email || ''
+  invoice.customerAddress = customer.address || ''
+  if (invoice.$locals) invoice.$locals.allowProjectCorrection = true
+  return invoice
+}
+
+export const getDeleteCustomerBlockReason = ({ projectCount = 0, unpaidInvoiceCount = 0 }) => {
+  if (projectCount > 0) {
+    return `Không thể xóa: khách hàng đang có ${projectCount} dự án. Hãy xóa hoặc chuyển các dự án này trước.`
+  }
+  if (unpaidInvoiceCount > 0) {
+    return `Không thể xóa: khách hàng đang có ${unpaidInvoiceCount} hóa đơn chưa thanh toán.`
+  }
+  return null
+}
 
 const updateCustomer = asyncHandler(async (req, res) => {
   const customer = await Customer.findById(req.params.id)
@@ -89,7 +191,25 @@ const updateCustomer = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.CONFLICT, duplicateMessage)
   }
 
-  await customer.save() // chạy đầy đủ validator có điều kiện + pre('validate')
+  const invoiceFieldsChanged = hasInvoiceCustomerFieldsChanged(previous, customer)
+  let syncedUnpaidInvoices = 0
+  if (invoiceFieldsChanged) {
+    await mongoose.connection.transaction(async (session) => {
+      await customer.save({ session }) // chạy đầy đủ validator có điều kiện + pre('validate')
+      // Chỉ đồng bộ sang hóa đơn UNPAID; hóa đơn PAID giữ nguyên snapshot tại thời điểm thu tiền
+      const unpaidInvoices = await Invoice.find({
+        customerId: customer._id,
+        paymentStatus: 'UNPAID',
+      }).session(session)
+      for (const invoice of unpaidInvoices) {
+        applyCustomerSnapshotToInvoice(invoice, customer)
+        await invoice.save({ session })
+      }
+      syncedUnpaidInvoices = unpaidInvoices.length
+    })
+  } else {
+    await customer.save() // chạy đầy đủ validator có điều kiện + pre('validate')
+  }
 
   // Đổi loại khách hàng thì so sánh toàn bộ field, vì field của loại cũ bị xóa
   const changedFields = Object.hasOwn(payload, 'customerType')
@@ -104,6 +224,7 @@ const updateCustomer = asyncHandler(async (req, res) => {
     summary: 'Cập nhật khách hàng',
     details: {
       targetName: customer.fullName,
+      syncedUnpaidInvoices,
       changes: getAuditChanges(previous, customer, changedFields),
     },
   })
@@ -116,14 +237,14 @@ const deleteCustomer = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
   }
 
-  // Chỉ cho xóa khi khách hàng không còn dự án nào (kể cả dự án đã lưu trữ)
-  const projectCount = await Project.countDocuments({ customerId: customer._id })
-  if (projectCount > 0) {
-    return fail(
-      res,
-      StatusCodes.CONFLICT,
-      `Không thể xóa: khách hàng đang có ${projectCount} dự án. Hãy xóa hoặc chuyển các dự án này trước.`
-    )
+  // Chỉ cho xóa khi khách hàng không còn dự án nào (kể cả dự án đã lưu trữ) và không còn hóa đơn UNPAID
+  const [projectCount, unpaidInvoiceCount] = await Promise.all([
+    Project.countDocuments({ customerId: customer._id }),
+    Invoice.countDocuments({ customerId: customer._id, paymentStatus: 'UNPAID' }),
+  ])
+  const blockReason = getDeleteCustomerBlockReason({ projectCount, unpaidInvoiceCount })
+  if (blockReason) {
+    return fail(res, StatusCodes.CONFLICT, blockReason)
   }
 
   await customer.deleteOne()

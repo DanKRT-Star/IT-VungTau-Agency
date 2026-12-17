@@ -1,19 +1,29 @@
 import { useEffect, useState } from 'react'
 import { usePermissions } from '../hooks/usePermissions'
+import { usePagedListState } from '../hooks/usePagedListState'
 import { useCustomerStore } from '../stores/useCustomerStore'
 import { CreateCustomerModal } from '../components/Customer/CustomerCreateModal'
 import { CustomerEditModal } from '../components/Customer/CustomerEditModal'
 import { CustomerTable } from '../components/Customer/CustomerTable'
 import { Reveal } from '../components/Animation/Reveal'
 import { ListToolbar } from '../components/ui/ListToolbar'
-import { matchesSearch } from '../utils/search'
+import { PaginationBar } from '../components/ui/PaginationBar'
+import { DEFAULT_PAGE_SIZE } from '../types/pagination'
 import type { Customer } from '../types/customer'
 
 export function CustomersPage() {
   const { canEdit, canDelete } = usePermissions()
 
-  const { customers, loading, fetchCustomers, deleteCustomer, error } = useCustomerStore()
-  const [query, setQuery] = useState('')
+  const {
+    paginatedCustomers: customers,
+    pagination,
+    listLoading,
+    loading: mutating,
+    fetchCustomersPage,
+    deleteCustomer,
+    error,
+  } = useCustomerStore()
+  const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
   const [showForm, setShowForm] = useState(false)
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
 
@@ -21,8 +31,14 @@ export function CustomersPage() {
   const [typeFilter, setTypeFilter] = useState('all')
 
   useEffect(() => {
-    fetchCustomers()
-  }, [fetchCustomers])
+    void fetchCustomersPage({
+      page,
+      pageSize: DEFAULT_PAGE_SIZE,
+      ...(debouncedQuery ? { q: debouncedQuery } : {}),
+      ...(typeFilter !== 'all' ? { customerType: typeFilter } : {}),
+      ...(addressFilter !== 'all' ? { addressStatus: addressFilter } : {}),
+    })
+  }, [page, debouncedQuery, typeFilter, addressFilter, fetchCustomersPage])
 
   const handleDeleteCustomer = async (customer: Customer) => {
     if (!canDelete) return
@@ -30,27 +46,7 @@ export function CustomersPage() {
     await deleteCustomer(customer._id)
   }
 
-  const visibleCustomers = customers.filter((customer) => {
-    const hasAddress = Boolean(customer.address?.trim())
-    if (addressFilter === 'has-address' && !hasAddress) return false
-    if (addressFilter === 'no-address' && hasAddress) return false
-
-    // Khách hàng cũ chưa có customerType được coi là cá nhân
-    const type = customer.customerType ?? 'individual'
-    if (typeFilter !== 'all' && type !== typeFilter) return false
-
-    return matchesSearch(
-      query,
-      customer.fullName,
-      customer.phone,
-      customer.email,
-      customer.address,
-      customer.cccd,
-      customer.taxCode,
-      customer.representativeName,
-      customer.representativePhone
-    )
-  })
+  const hasFilter = Boolean(debouncedQuery || typeFilter !== 'all' || addressFilter !== 'all')
 
   return (
     <div className="min-w-0 space-y-5">
@@ -66,13 +62,17 @@ export function CustomersPage() {
             <ListToolbar
               query={query}
               onQueryChange={setQuery}
+              onSubmit={submitSearch}
               placeholder="Tên, SĐT, email, địa chỉ, CCCD, MST, người đại diện..."
             >
               <label className="grid gap-1.5 text-xs font-medium text-mist-300">
                 Loại khách hàng
                 <select
                   value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
+                  onChange={(e) => {
+                    setTypeFilter(e.target.value)
+                    setPage(1)
+                  }}
                   className="field h-10 min-w-44"
                 >
                   <option value="all">Tất cả</option>
@@ -84,7 +84,10 @@ export function CustomersPage() {
                 Địa chỉ
                 <select
                   value={addressFilter}
-                  onChange={(e) => setAddressFilter(e.target.value)}
+                  onChange={(e) => {
+                    setAddressFilter(e.target.value)
+                    setPage(1)
+                  }}
                   className="field h-10 min-w-44"
                 >
                   <option value="all">Tất cả</option>
@@ -107,19 +110,27 @@ export function CustomersPage() {
       </Reveal>
 
       <Reveal delay={80}>
-        <CustomerTable
-          customers={visibleCustomers}
-          loading={loading}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          onEdit={(customer) => setEditingCustomer(customer)}
-          onDelete={handleDeleteCustomer}
-          emptyMessage={
-            customers.length === 0
-              ? 'Chưa có khách hàng nào.'
-              : 'Không tìm thấy khách hàng phù hợp với tìm kiếm hoặc bộ lọc.'
-          }
-        />
+        <div className="space-y-4">
+          <CustomerTable
+            customers={customers}
+            loading={listLoading || mutating}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            onEdit={(customer) => setEditingCustomer(customer)}
+            onDelete={handleDeleteCustomer}
+            emptyMessage={
+              !hasFilter
+                ? 'Chưa có khách hàng nào.'
+                : 'Không tìm thấy khách hàng phù hợp với tìm kiếm hoặc bộ lọc.'
+            }
+          />
+          <PaginationBar
+            pagination={pagination}
+            loading={listLoading}
+            itemLabel="khách hàng"
+            onPageChange={setPage}
+          />
+        </div>
       </Reveal>
 
       {showForm && <CreateCustomerModal onClose={() => setShowForm(false)} />}

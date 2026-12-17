@@ -49,7 +49,7 @@ export const getProjectPermissions = (
 ) => {
   const isAdmin = user?.role === 'admin'
   const leadId = getLeadId(project.leadId)
-  const isLead = !!user && !!leadId && leadId === user._id
+  const isLead = !!user && user.role === 'pm' && !!leadId && leadId === user._id
   const canSeeFinance = isAdmin || isLead
   const deleteBlockReason = isAdmin ? getDeleteProjectBlockReason(project, nowMs) : null
 

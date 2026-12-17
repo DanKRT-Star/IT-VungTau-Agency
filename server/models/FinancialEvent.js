@@ -34,6 +34,7 @@ const financialEventSchema = new mongoose.Schema(
     customerId: { type: ObjectId, ref: 'Customer', default: null },
     customerName: { type: String, default: '', trim: true },
     invoiceId: { type: ObjectId, ref: 'Invoice', default: null }, // SALE/RENEWAL có hóa đơn; ADJUSTMENT/CHURN thì null
+    supersedes: { type: ObjectId, ref: 'FinancialEvent', default: null, index: true }, // Trỏ về _id sự kiện gốc bị thay thế khi sửa dự án
 
     // --- Giống financialEventSchema cũ trong Project.js ---
     eventType: { type: String, enum: ['SALE', 'RENEWAL', 'ADJUSTMENT', 'CHURN'], required: true },

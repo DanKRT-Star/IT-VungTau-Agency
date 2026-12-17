@@ -5,20 +5,26 @@ import { staffService } from '../services/staffService'
 import { staffKpiService } from '../services/staffKpiService'
 import { kpiFileName } from '../utils/staffKpi'
 import { staffPresenceService } from '../services/staffPresenceService'
+import { createInitialPagination } from '../types/pagination'
 import { useAuthStore } from './useAuthStore'
 import type { StaffState } from '../types/store'
 
-// Chỉ nhận kết quả của lần gọi KPI mới nhất (đổi kỳ liên tục không bị kết quả cũ ghi đè)
+// Chỉ nhận kết quả của lần gọi KPI / trang mới nhất (đổi kỳ/trang liên tục không bị kết quả cũ ghi đè)
 let kpiRequestId = 0
 let myKpiRequestId = 0
+let staffPageRequestId = 0
 
 export const useStaffStore = create<StaffState>()((set, get) => ({
   staffAccounts: [],
+  paginatedStaffAccounts: [],
+  pagination: createInitialPagination(),
+  lastPageParams: null,
   selectedStaff: null,
   presencePeriods: [],
   kpi: null,
   myKpi: null,
-  loading: true,
+  loading: false,
+  listLoading: false,
   presenceLoading: false,
   kpiLoading: false,
   myKpiLoading: false,
@@ -50,6 +56,24 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
     }
   },
 
+  fetchStaffAccountsPage: async (params = {}) => {
+    const requestId = ++staffPageRequestId
+    try {
+      set({ listLoading: true, error: null, lastPageParams: params })
+      const { data: paginatedStaffAccounts, pagination } =
+        await staffService.getStaffAccountsPage(params)
+      if (requestId !== staffPageRequestId) return
+      set({ paginatedStaffAccounts, pagination, listLoading: false })
+    } catch (error) {
+      if (requestId !== staffPageRequestId) return
+      console.error('Lỗi xảy ra khi fetchStaffAccountsPage:', error)
+      set({
+        listLoading: false,
+        error: getAuthErrorMessage(error, 'Không thể tải danh sách nhân sự.'),
+      })
+    }
+  },
+
   fetchPresenceForDay: async (id, from, to) => {
     if (!useAuthStore.getState().accessToken) {
       set({ presenceLoading: false, presenceError: 'Phiên đăng nhập không hợp lệ.' })
@@ -68,6 +92,9 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
         selectedStaff: user,
         presencePeriods: periods,
         staffAccounts: state.staffAccounts.map((staff) => (staff._id === id ? user : staff)),
+        paginatedStaffAccounts: state.paginatedStaffAccounts.map((staff) =>
+          staff._id === id ? user : staff
+        ),
         presenceLoading: false,
       }))
     } catch (error) {
@@ -148,8 +175,13 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
       set({ saving: true, error: null })
       await staffService.createStaffAccount(payload)
       toast.success('Đã cấp tài khoản nhân viên')
-      // Tải lại để danh sách có tài khoản mới (kèm createdAt từ server)
-      await get().fetchStaffAccounts()
+      const lastParams = get().lastPageParams
+      if (lastParams) {
+        await get().fetchStaffAccountsPage({ ...lastParams, page: 1 })
+      }
+      if (get().staffAccounts.length > 0) {
+        await get().fetchStaffAccounts()
+      }
       set({ saving: false })
       return true
     } catch (error) {
@@ -167,9 +199,16 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
       const updated = await staffService.updateStaffAccount(id, payload)
       set((state) => ({
         staffAccounts: state.staffAccounts.map((staff) => (staff._id === id ? updated : staff)),
+        paginatedStaffAccounts: state.paginatedStaffAccounts.map((staff) =>
+          staff._id === id ? updated : staff
+        ),
         selectedStaff: state.selectedStaff?._id === id ? updated : state.selectedStaff,
         saving: false,
       }))
+      const lastParams = get().lastPageParams
+      if (lastParams) {
+        await get().fetchStaffAccountsPage(lastParams)
+      }
       toast.success('Đã cập nhật tài khoản nhân viên')
       return true
     } catch (error) {
@@ -187,6 +226,9 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
       const updated = await staffService.deactivateStaffAccount(id)
       set((state) => ({
         staffAccounts: state.staffAccounts.map((staff) => (staff._id === id ? updated : staff)),
+        paginatedStaffAccounts: state.paginatedStaffAccounts.map((staff) =>
+          staff._id === id ? updated : staff
+        ),
         selectedStaff: state.selectedStaff?._id === id ? updated : state.selectedStaff,
         busyUserId: null,
       }))

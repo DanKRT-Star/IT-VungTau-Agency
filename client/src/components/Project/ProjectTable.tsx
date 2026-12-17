@@ -13,6 +13,7 @@ import {
   RowActions,
   RowButton,
   TableEmptyRow,
+  TableLoadingRow,
   Td,
   Tr,
 } from '../ui/DataTable'
@@ -27,9 +28,11 @@ const COLUMNS = [
 
 export function ProjectTable({
   projects,
+  loading = false,
   emptyMessage = 'Chưa có dự án nào.',
 }: {
   projects: Project[]
+  loading?: boolean
   emptyMessage?: string
 }) {
   const { deleteProject } = useProjectStore()
@@ -62,7 +65,9 @@ export function ProjectTable({
     <>
       {/* Mobile Card View */}
       <div className="space-y-3 md:hidden">
-        {projects.length === 0 ? (
+        {loading && projects.length === 0 ? (
+          <div className="rounded-xl p-4 text-sm text-mist-400">Đang tải dự án...</div>
+        ) : projects.length === 0 ? (
           <div className="rounded-xl  p-4 text-sm text-mist-400">
             {emptyMessage}
           </div>
@@ -143,7 +148,9 @@ export function ProjectTable({
       {/* Desktop Table View */}
       <div className="hidden md:block">
         <DataTable columns={COLUMNS}>
-          {projects.length === 0 ? (
+          {loading ? (
+            <TableLoadingRow colSpan={5} label="Đang tải dự án" />
+          ) : projects.length === 0 ? (
             <TableEmptyRow colSpan={5}>{emptyMessage}</TableEmptyRow>
           ) : (
             projects.map((p, i) => {

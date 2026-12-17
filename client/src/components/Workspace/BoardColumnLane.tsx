@@ -171,7 +171,8 @@ export function BoardColumnLane(props: Props) {
     type: 'column',
     accept: ['column', 'card'],
     collisionPriority: CollisionPriority.Low,
-    disabled: !canManage,
+    // Dev không kéo (sắp xếp) cột được, nhưng cột vẫn phải nhận thẻ thả vào
+    disabled: canManage ? false : { draggable: true, droppable: false },
     data: { entityType: 'column', columnId: column._id },
   })
 

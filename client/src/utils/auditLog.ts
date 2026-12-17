@@ -25,6 +25,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PROJECT_DELETE: 'Xóa dự án',
   PROJECT_STATUS_CHANGE: 'Đổi trạng thái dự án',
   PROJECT_DEADLINE_UPDATE: 'Cập nhật hạn bàn giao',
+  SERVICE_ITEM_ADD: 'Thêm gói dịch vụ',
   SERVICE_ITEM_RENEW: 'Gia hạn gói',
   SERVICE_ITEM_CANCEL: 'Yêu cầu hủy gói',
   SERVICE_ITEM_UNDO_CANCEL: 'Bỏ yêu cầu hủy',

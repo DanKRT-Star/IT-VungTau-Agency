@@ -64,7 +64,8 @@ export function BoardCardItem({ card, index, columnId, canDragCard, onOpen }: Pr
     type: 'card',
     accept: ['card'],
     group: columnId,
-    disabled: !canDragCard,
+    // Thẻ không kéo được vẫn phải là điểm thả để thẻ khác chèn vào cột này
+    disabled: canDragCard ? false : { draggable: true, droppable: false },
     data: { entityType: 'card', cardId: card._id, columnId },
   })
 

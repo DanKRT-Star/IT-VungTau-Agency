@@ -1,4 +1,5 @@
 import type { UserRole } from './auth'
+import type { PaginationMeta } from './pagination'
 
 export interface AuditActor {
   _id: string
@@ -37,9 +38,4 @@ export interface AuditLogFilters {
   to?: string
 }
 
-export interface AuditLogPagination {
-  page: number
-  pageSize: number
-  total: number
-  totalPages: number
-}
+export type AuditLogPagination = PaginationMeta

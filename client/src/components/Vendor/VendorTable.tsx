@@ -23,11 +23,14 @@ const COLUMNS = [
 export function VendorTable({
   vendors,
   emptyMessage,
+  loading: listLoading,
 }: {
   vendors: Vendor[]
   emptyMessage: string
+  loading?: boolean
 }) {
-  const { loading, deleteVendor } = useVendorStore()
+  const { loading: storeLoading, deleteVendor } = useVendorStore()
+  const loading = listLoading ?? storeLoading
   const { canDelete } = usePermissions()
 
   const handleDelete = (v: Vendor) => {

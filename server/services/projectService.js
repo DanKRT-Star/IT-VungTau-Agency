@@ -1,15 +1,23 @@
+import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
+import FinancialEvent from '#models/FinancialEvent.js'
 import Project from '#models/Project.js'
+import Service from '#models/Service.js'
+import Vendor from '#models/Vendor.js'
 import Workspace from '#models/Workspace.js'
 import { getWorkspaceMembersList, getLinkedWorkspace } from '#services/workspaceService.js'
 import {
   computeFinancials,
+  computeFinancialsFromEvents,
   addVat,
   createRenewalEvent,
   serviceCycleAmounts,
 } from '#utils/financials.js'
+import { getActiveEventsFilter, getActiveProjectEvents } from '#utils/ledger.js'
+import { toIdString } from '#utils/ids.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
 import { calculateEndDate } from '#utils/serviceDates.js'
+import { formatVnDateKey } from '#utils/time.js'
 import { fail } from '#utils/response.js'
 import { MAX_RENEW_DURATION } from '#utils/constants.js'
 
@@ -43,6 +51,7 @@ export const SERVICE_ITEM_FIELDS = [
 
 // Các trường do hệ thống quản lý, luôn giữ theo DB khi sửa dự án
 export const SYSTEM_ITEM_FIELDS = [
+  'isInitial',
   'status',
   'renewals',
   'reminders',
@@ -51,6 +60,51 @@ export const SYSTEM_ITEM_FIELDS = [
   'cancelRequestedAt',
   'cancelReason',
 ]
+
+// Kiểm tra mọi serviceId / vendorId của danh sách gói đều tồn tại trong DB trước khi lưu
+export const validateServiceAndVendorRefs = async (
+  items = [],
+  { ServiceModel = Service, VendorModel = Vendor } = {}
+) => {
+  if (!Array.isArray(items) || items.length === 0) return null
+
+  const serviceIds = new Set()
+  const vendorIds = new Set()
+  for (const item of items) {
+    const serviceId = toIdString(item?.serviceId)
+    const vendorId = toIdString(item?.vendorId)
+    if (!mongoose.isValidObjectId(serviceId) || !mongoose.isValidObjectId(vendorId)) {
+      return 'Loại dịch vụ hoặc nhà cung cấp không hợp lệ'
+    }
+    serviceIds.add(serviceId)
+    vendorIds.add(vendorId)
+  }
+
+  const [services, vendors] = await Promise.all([
+    ServiceModel.find({ _id: { $in: [...serviceIds] } })
+      .select('_id')
+      .lean(),
+    VendorModel.find({ _id: { $in: [...vendorIds] } })
+      .select('_id')
+      .lean(),
+  ])
+
+  const foundServiceIds = new Set(services.map((s) => String(s._id)))
+  for (const id of serviceIds) {
+    if (!foundServiceIds.has(id)) {
+      return 'Không tìm thấy loại dịch vụ của gói đã chọn'
+    }
+  }
+
+  const foundVendorIds = new Set(vendors.map((v) => String(v._id)))
+  for (const id of vendorIds) {
+    if (!foundVendorIds.has(id)) {
+      return 'Không tìm thấy nhà cung cấp của gói đã chọn'
+    }
+  }
+
+  return null
+}
 
 export const pick = (source, fields) =>
   Object.fromEntries(
@@ -73,7 +127,6 @@ export const describeProjectChanges = (current, payload) => {
   const changes = []
   const projectFields = [
     ['projectName', 'Tên dự án', formattedValue],
-    ['customerId', 'Mã khách hàng', formattedValue],
     ['websiteDevFee', 'Phí làm web', (value) => formatVND(Number(value || 0))],
     ['websiteDevCost', 'Chi phí làm web', (value) => formatVND(Number(value || 0))],
     ['discount', 'Giảm giá', (value) => formatVND(Number(value || 0))],
@@ -88,6 +141,16 @@ export const describeProjectChanges = (current, payload) => {
         detail: `${label}: ${format(current[field])} → ${format(payload[field])}`,
       })
     }
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(payload, 'deadline') &&
+    !valuesMatch(current.deadline, payload.deadline)
+  ) {
+    const dayText = (value) => (value ? formatVnDateKey(value, '-') : 'chưa đặt')
+    changes.push({
+      detail: `Hạn bàn giao: ${dayText(current.deadline)} → ${dayText(payload.deadline)}`,
+    })
   }
 
   if (Array.isArray(payload.serviceItems)) {
@@ -180,15 +243,54 @@ export const populateProject = (query) =>
     .populate('serviceItems.serviceId', 'name code')
     .populate('serviceItems.vendorId', 'name taxCode')
 
-export const withFinancials = (project) => ({
-  ...project.toObject(),
-  financials: computeFinancials(
-    project.websiteDevFee,
-    project.discount,
-    project.serviceItems,
-    project.websiteDevCost
-  ),
-})
+export const loadActiveLedgerByProject = async (projectIds = []) => {
+  const byProject = new Map()
+  if (projectIds.length === 0) return byProject
+
+  const filter = await getActiveEventsFilter({ projectId: { $in: projectIds } })
+  const events = await FinancialEvent.find(filter)
+    .select('projectId eventType isInitial serviceItemId lines')
+    .lean()
+  for (const event of events) {
+    const key = String(event.projectId)
+    if (!byProject.has(key)) byProject.set(key, [])
+    byProject.get(key).push(event)
+  }
+  return byProject
+}
+
+export const withFinancials = (project, ledgerEvents = null) => {
+  const plain = typeof project.toObject === 'function' ? project.toObject() : { ...project }
+
+  if (Array.isArray(ledgerEvents) && ledgerEvents.length > 0) {
+    const addedItemIds = new Set(
+      ledgerEvents
+        .filter((ev) => ev.eventType === 'SALE' && !ev.isInitial)
+        .map((ev) => String(ev.serviceItemId || ev.lines?.[0]?.serviceItemId || ''))
+        .filter(Boolean)
+    )
+    if (addedItemIds.size > 0 && Array.isArray(plain.serviceItems)) {
+      plain.serviceItems = plain.serviceItems.map((item) => ({
+        ...item,
+        isInitial: item.isInitial !== false && !addedItemIds.has(String(item._id)),
+      }))
+    }
+    return {
+      ...plain,
+      financials: computeFinancialsFromEvents(ledgerEvents),
+    }
+  }
+
+  return {
+    ...plain,
+    financials: computeFinancials(
+      plain.websiteDevFee,
+      plain.discount,
+      plain.serviceItems,
+      plain.websiteDevCost
+    ),
+  }
+}
 
 // Thành viên giờ thuộc workspace: trả danh sách của workspace đang liên kết với dự án
 // (rỗng nếu dự án chưa có workspace). Giữ tên hàm và dạng dữ liệu cũ để code gọi không phải đổi.
@@ -200,12 +302,13 @@ export const getProjectMembersList = async (projectId, { includeEmail = true } =
 // Trả về dự án đã populate; financials nằm trong data (và lặp ở ngoài để tương thích FE cũ)
 export const respondWithProject = async (res, projectId, status = StatusCodes.OK) => {
   const fresh = await populateProject(Project.findById(projectId))
-  const [members, workspace] = await Promise.all([
+  const [members, workspace, activeEvents] = await Promise.all([
     getProjectMembersList(projectId),
     getLinkedWorkspace(projectId),
+    getActiveProjectEvents(projectId),
   ])
   const data = {
-    ...withFinancials(fresh),
+    ...withFinancials(fresh, activeEvents),
     members,
     workspace: workspace ? { _id: workspace._id, name: workspace.name } : null,
   }

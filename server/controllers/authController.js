@@ -18,6 +18,13 @@ import {
 import { STAFF_ROLES, BCRYPT_COST, MIN_PASSWORD_LENGTH } from '#utils/constants.js'
 import { revokeSessions } from '#utils/sessions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import {
+  buildPaginationMeta,
+  buildSearchRegex,
+  getAsString,
+  parsePagination,
+  readSearchQuery,
+} from '#utils/pagination.js'
 
 const ACCESS_TOKEN_TTL = '15m'
 const MAX_PASSWORD_BYTES = 72
@@ -61,19 +68,64 @@ const toStaffUser = (user) => ({
 const countManagedProjects = (userId) =>
   Project.countDocuments({ leadId: userId, archivedAt: null })
 
+const STAFF_ROLE_SEARCH_LABELS = {
+  pm: 'Project Manager',
+  dev: 'Developer',
+}
+
 const getStaffAccounts = asyncHandler(async (req, res) => {
+  const paging = parsePagination(req.query, { defaultPageSize: 20 })
+  if (paging.error) return fail(res, StatusCodes.BAD_REQUEST, paging.error)
+
+  const search = readSearchQuery(req.query.q)
+  if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
+
+  const roleParam = getAsString(req.query.role).toLowerCase()
+  let roleFilter = { $in: STAFF_ROLES }
+  if (roleParam && roleParam !== 'all') {
+    if (!STAFF_ROLES.includes(roleParam)) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò lọc không hợp lệ.')
+    }
+    roleFilter = roleParam
+  }
+
   const isAdmin = req.user.role === 'admin'
-  const users = await User.find({
-    role: { $in: STAFF_ROLES },
+  const filter = {
+    role: roleFilter,
     ...(isAdmin ? {} : { isActive: true }),
-  })
+  }
+
+  const regex = buildSearchRegex(search.value)
+  if (regex) {
+    const orConditions = [
+      { displayName: regex },
+      { username: regex },
+      { email: regex },
+      { phone: regex },
+    ]
+    const matchingRoles = STAFF_ROLES.filter(
+      (role) => regex.test(role) || regex.test(STAFF_ROLE_SEARCH_LABELS[role])
+    )
+    if (matchingRoles.length > 0 && typeof roleFilter !== 'string') {
+      orConditions.push({ role: { $in: matchingRoles } })
+    }
+    filter.$or = orConditions
+  }
+
+  const listQuery = User.find(filter)
     .select('_id username email displayName phone role isActive createdAt')
     .sort({ createdAt: -1, _id: -1 })
-    .lean()
+  if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
+
+  const [users, total] = await Promise.all([
+    listQuery.lean(),
+    User.countDocuments(filter),
+  ])
 
   return res.status(StatusCodes.OK).json({
     success: true,
     users: users.map(isAdmin ? toStaffUser : toPublicUser),
+    pagination: buildPaginationMeta(paging, total),
   })
 })
 

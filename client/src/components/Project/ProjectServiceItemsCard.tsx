@@ -5,7 +5,9 @@ import { ServiceItemsTable } from './ServiceItemTable'
 interface Props {
   items: ProjectServiceItem[]
   canEdit: boolean
+  canAddItems?: boolean
   selectedItemIds: string[]
+  onAddItems?: () => void
   onToggleItem: (itemId: string) => void
   onRenewSingle: (item: ProjectServiceItem) => void
   onCancelSingle: (item: ProjectServiceItem) => void
@@ -18,7 +20,9 @@ interface Props {
 export function ProjectServiceItemsCard({
   items,
   canEdit,
+  canAddItems = false,
   selectedItemIds,
+  onAddItems,
   onToggleItem,
   onRenewSingle,
   onCancelSingle,
@@ -36,9 +40,16 @@ export function ProjectServiceItemsCard({
 
   return (
     <div className="surface p-6">
-      <h2 className="mb-4 text-base font-semibold text-mist-100">
-        Danh Sách Gói Dịch Vụ Đang Đăng Ký ({items.length})
-      </h2>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base font-semibold text-mist-100">
+          Danh Sách Gói Dịch Vụ Đang Đăng Ký ({items.length})
+        </h2>
+        {canAddItems && onAddItems && (
+          <button type="button" onClick={onAddItems} className="btn btn-soft text-xs">
+            + Thêm gói mới
+          </button>
+        )}
+      </div>
 
       {items.length === 0 ? (
         <p className="py-6 text-center text-sm text-mist-400">

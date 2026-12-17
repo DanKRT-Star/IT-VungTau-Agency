@@ -1,4 +1,5 @@
 import api from './axios'
+import type { PaginatedResponse } from '../types/pagination'
 import type {
   WorkspaceBoard,
   WorkspaceCreatePayload,
@@ -8,12 +9,30 @@ import type {
   WorkspaceUpdatePayload,
 } from '../types/workspace'
 
+export interface WorkspaceListParams {
+  page?: number
+  pageSize?: number
+  q?: string
+  status?: string
+  projectId?: string
+}
+
 export const workspaceService = {
   fetchWorkspaces: async (projectId?: string): Promise<WorkspaceBoard[]> => {
     const res = await api.get('/workspace', {
-      params: projectId ? { projectId } : undefined,
+      params: { ...(projectId ? { projectId } : {}), all: true },
     })
     return res.data.data || []
+  },
+
+  fetchWorkspacesPage: async (
+    params: WorkspaceListParams
+  ): Promise<PaginatedResponse<WorkspaceBoard>> => {
+    const res = await api.get('/workspace', { params })
+    return {
+      data: res.data.data || [],
+      pagination: res.data.pagination,
+    }
   },
 
   fetchWorkspaceById: async (workspaceId: string): Promise<WorkspaceMeta> => {

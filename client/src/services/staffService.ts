@@ -1,5 +1,13 @@
 import api from './axios'
 import type { CreateStaffPayload, StaffAccount, UpdateStaffPayload } from '../types/auth'
+import type { PaginatedResponse, PaginationMeta } from '../types/pagination'
+
+export interface StaffListParams {
+  page?: number
+  pageSize?: number
+  q?: string
+  role?: string
+}
 
 // Quản lý tài khoản nhân sự (chỉ admin; GET danh sách cả pm). Dùng `api` nên tự gắn token và tự refresh khi 401.
 export const staffService = {
@@ -9,8 +17,18 @@ export const staffService = {
   },
 
   async getStaffAccounts() {
-    const res = await api.get<{ users: StaffAccount[] }>('/auth/users')
+    const res = await api.get<{ users: StaffAccount[] }>('/auth/users', { params: { all: true } })
     return res.data.users
+  },
+
+  async getStaffAccountsPage(params: StaffListParams): Promise<PaginatedResponse<StaffAccount>> {
+    const res = await api.get<{ users: StaffAccount[]; pagination: PaginationMeta }>('/auth/users', {
+      params,
+    })
+    return {
+      data: res.data.users || [],
+      pagination: res.data.pagination,
+    }
   },
 
   async updateStaffAccount(id: string, payload: UpdateStaffPayload) {

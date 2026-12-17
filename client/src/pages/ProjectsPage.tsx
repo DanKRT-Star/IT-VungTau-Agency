@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { usePermissions } from '../hooks/usePermissions'
+import { usePagedListState } from '../hooks/usePagedListState'
 import { useProjectStore } from '../stores/useProjectStore'
 import { useCustomerStore } from '../stores/useCustomerStore'
 import { useServiceStore } from '../stores/useServiceStore'
@@ -8,16 +9,19 @@ import { ProjectTable } from '../components/Project/ProjectTable'
 import { ProjectCreateModal } from '../components/Project/ProjectCreateModal'
 import { Reveal } from '../components/Animation/Reveal'
 import { ListToolbar } from '../components/ui/ListToolbar'
+import { PaginationBar } from '../components/ui/PaginationBar'
+import { DEFAULT_PAGE_SIZE } from '../types/pagination'
 import { PROJECT_STATUS } from '../utils/serviceItem'
-import { matchesSearch } from '../utils/search'
 
 export function ProjectsPage() {
   const {
-    projects,
+    paginatedProjects: projects,
+    pagination,
+    listLoading,
     reminderLoading,
     lastReminderMessage,
     error,
-    fetchProjects,
+    fetchProjectsPage,
     runExpirationReminders,
   } = useProjectStore()
   const { canCreateProject: canCreate, canRunReminders } = usePermissions()
@@ -26,34 +30,27 @@ export function ProjectsPage() {
   const { fetchVendorsAndSupporters } = useVendorStore()
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
   const [statusFilter, setStatusFilter] = useState('')
 
   useEffect(() => {
-    fetchProjects()
+    void fetchProjectsPage({
+      page,
+      pageSize: DEFAULT_PAGE_SIZE,
+      ...(debouncedQuery ? { q: debouncedQuery } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+    })
+  }, [page, debouncedQuery, statusFilter, fetchProjectsPage])
+
+  useEffect(() => {
     // Dữ liệu phục vụ form tạo dự án; thành viên (dev) không cần và có thể không có quyền
     if (!canCreate) return
     fetchCustomers()
     fetchServices()
     fetchVendorsAndSupporters()
-  }, [canCreate, fetchProjects, fetchCustomers, fetchServices, fetchVendorsAndSupporters])
+  }, [canCreate, fetchCustomers, fetchServices, fetchVendorsAndSupporters])
 
-  const visibleProjects = projects.filter((project) => {
-    if (statusFilter && project.status !== statusFilter) return false
-    const customerName =
-      typeof project.customerId === 'object' && project.customerId
-        ? project.customerId.fullName
-        : project.customerId
-    return matchesSearch(
-      query,
-      project.projectName,
-      customerName,
-      ...project.serviceItems.flatMap((item) => [
-        item.packageName,
-        typeof item.serviceId === 'object' ? item.serviceId.name : item.serviceId,
-      ])
-    )
-  })
+  const hasFilter = Boolean(debouncedQuery || statusFilter)
 
   return (
     <div className="space-y-5">
@@ -101,13 +98,17 @@ export function ProjectsPage() {
         <ListToolbar
           query={query}
           onQueryChange={setQuery}
+          onSubmit={submitSearch}
           placeholder="Tên dự án, khách hàng, dịch vụ..."
         >
           <label className="grid gap-1.5 text-xs font-medium text-mist-300">
             Trạng thái
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value)
+                setPage(1)
+              }}
               className="field h-10 min-w-44"
             >
               <option value="">Tất cả trạng thái</option>
@@ -122,14 +123,23 @@ export function ProjectsPage() {
       </Reveal>
 
       <Reveal>
-        <ProjectTable
-          projects={visibleProjects}
-          emptyMessage={
-            projects.length === 0
-              ? 'Chưa có dự án nào.'
-              : 'Không tìm thấy dự án phù hợp với tìm kiếm hoặc bộ lọc.'
-          }
-        />
+        <div className="space-y-4">
+          <ProjectTable
+            projects={projects}
+            loading={listLoading}
+            emptyMessage={
+              !hasFilter
+                ? 'Chưa có dự án nào.'
+                : 'Không tìm thấy dự án phù hợp với tìm kiếm hoặc bộ lọc.'
+            }
+          />
+          <PaginationBar
+            pagination={pagination}
+            loading={listLoading}
+            itemLabel="dự án"
+            onPageChange={setPage}
+          />
+        </div>
       </Reveal>
 
       {canCreate && isCreateOpen && (

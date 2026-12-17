@@ -14,4 +14,5 @@ export interface Supporter {
   phone: string
   email: string
   note?: string
+  vendors?: Array<{ _id: string; name: string }>
 }

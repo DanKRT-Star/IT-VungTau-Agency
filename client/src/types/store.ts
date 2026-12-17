@@ -1,5 +1,6 @@
 import type { Customer } from "./customer"
 import type {
+  AddServiceItemsPayload,
   Project,
   ProjectCreatePayload,
   ProjectStatus,
@@ -17,6 +18,13 @@ import type {
 } from './auth'
 import type { AuditLog, AuditLogFilters, AuditLogPagination } from './auditLog'
 import type { Invoice } from './invoice'
+import type { PaginationMeta } from './pagination'
+import type { CustomerListParams } from '../services/customerService'
+import type { InvoiceListParams } from '../services/invoiceService'
+import type { ProjectListParams } from '../services/projectService'
+import type { StaffListParams } from '../services/staffService'
+import type { SupporterListParams, VendorListParams } from '../services/vendorService'
+import type { WorkspaceListParams } from '../services/workspaceService'
 import type { StatsOverview } from './stats'
 import type { Board } from "./board"
 import type {
@@ -40,12 +48,17 @@ import type {
 
 export interface CustomerState {
   customers: Customer[]
+  paginatedCustomers: Customer[]
+  pagination: PaginationMeta
+  lastPageParams: CustomerListParams | null
   selectedCustomer: Customer | null
   loading: boolean
+  listLoading: boolean
   error: string | null
   reset: () => void
   setSelectedCustomer: (customer: Customer | null) => void
   fetchCustomers: () => Promise<void>
+  fetchCustomersPage: (params?: CustomerListParams) => Promise<void>
   fetchCustomerById: (id: string) => Promise<Customer | null>
   createCustomer: (payload: Omit<Customer, '_id'>) => Promise<Customer | null>
   updateCustomer: (id: string, payload: Partial<Omit<Customer, '_id'>>) => Promise<boolean>
@@ -55,10 +68,21 @@ export interface CustomerState {
 export interface VendorState {
   vendors: Vendor[]
   supporters: Supporter[]
+  paginatedVendors: Vendor[]
+  vendorPagination: PaginationMeta
+  lastVendorPageParams: VendorListParams | null
+  paginatedSupporters: Supporter[]
+  supporterPagination: PaginationMeta
+  lastSupporterPageParams: SupporterListParams | null
   loading: boolean
+  vendorListLoading: boolean
+  supporterListLoading: boolean
   error: string | null
   reset: () => void
   fetchVendorsAndSupporters: () => Promise<void>
+  fetchSupporters: () => Promise<void>
+  fetchVendorsPage: (params?: VendorListParams) => Promise<void>
+  fetchSupportersPage: (params?: SupporterListParams) => Promise<void>
   fetchVendorById: (id: string) => Promise<Vendor | null>
   createVendor: (payload: {
     name: string
@@ -100,17 +124,26 @@ export interface ServiceState {
 
 export interface ProjectState {
   projects: Project[]
+  paginatedProjects: Project[]
+  pagination: PaginationMeta
+  lastPageParams: ProjectListParams | null
   loading: boolean
+  listLoading: boolean
   reminderLoading: boolean
   lastReminderMessage: string | null
   error: string | null
   reset: () => void
   fetchProjects: () => Promise<void>
+  fetchProjectsPage: (params?: ProjectListParams) => Promise<void>
   fetchProjectById: (id: string) => Promise<Project | null>
   createProject: (payload: ProjectCreatePayload) => Promise<Project | null>
   updateProject: (id: string, payload: ProjectUpdatePayload) => Promise<Project | null>
   deleteProject: (id: string) => Promise<boolean>
   runExpirationReminders: () => Promise<void>
+  addServiceItems: (
+    projectId: string,
+    payload: AddServiceItemsPayload
+  ) => Promise<Project | null>
   renewServiceItem: (
     projectId: string,
     itemId: string,
@@ -158,11 +191,13 @@ export interface AuditLogState {
 
 export interface InvoiceState {
   invoices: Invoice[]
+  pagination: PaginationMeta
+  lastPageParams: InvoiceListParams | null
   loading: boolean
   updatingPayment: boolean
   error: string | null
   clearError: () => void
-  fetchInvoices: () => Promise<void>
+  fetchInvoices: (params?: InvoiceListParams) => Promise<void>
   updatePaymentStatus: (
     id: string,
     paymentStatus: Invoice['paymentStatus']
@@ -180,12 +215,16 @@ export interface StatsState {
 
 export interface StaffState {
   staffAccounts: StaffAccount[]
+  paginatedStaffAccounts: StaffAccount[]
+  pagination: PaginationMeta
+  lastPageParams: StaffListParams | null
   selectedStaff: StaffAccount | null
   presencePeriods: StaffPresencePeriod[]
   kpi: StaffKpi | null
   // KPI của chính người đang đăng nhập (trang cá nhân)
   myKpi: StaffKpi | null
   loading: boolean
+  listLoading: boolean
   presenceLoading: boolean
   kpiLoading: boolean
   myKpiLoading: boolean
@@ -198,6 +237,7 @@ export interface StaffState {
   myKpiError: string | null
   clearError: () => void
   fetchStaffAccounts: () => Promise<void>
+  fetchStaffAccountsPage: (params?: StaffListParams) => Promise<void>
   recordPresenceHeartbeat: () => Promise<void>
   fetchPresenceForDay: (id: string, from: string, to: string) => Promise<void>
   fetchStaffKpi: (id: string, from: string, to: string) => Promise<void>
@@ -210,15 +250,20 @@ export interface StaffState {
 
 export interface WorkspaceState {
   boards: WorkspaceBoard[]
+  paginatedBoards: WorkspaceBoard[]
+  pagination: PaginationMeta
+  lastPageParams: WorkspaceListParams | null
   membersByWorkspace: Record<string, WorkspaceMemberItem[]>
   // Người dùng sở hữu dữ liệu đang lưu. Khác người đang đăng nhập thì coi như rỗng (tránh lộ dữ liệu giữa các tài khoản)
   ownerId: string | null
   loading: boolean
+  listLoading: boolean
   saving: boolean
   loadingMembers: boolean
   error: string | null
   reset: () => void
   fetchWorkspace: (projectId?: string) => Promise<void>
+  fetchWorkspacePage: (params?: WorkspaceListParams) => Promise<void>
   createWorkspace: (payload: WorkspaceCreatePayload) => Promise<WorkspaceMeta | null>
   updateWorkspace: (workspaceId: string, payload: WorkspaceUpdatePayload) => Promise<WorkspaceMeta | null>
   archiveWorkspace: (workspaceId: string) => Promise<boolean>

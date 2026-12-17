@@ -7,6 +7,7 @@ import {
   deleteProject,
 } from '#controllers/projectController.js'
 import {
+  addServiceItems,
   renewServiceItem,
   renewServiceItems,
   cancelServiceItem,
@@ -35,6 +36,7 @@ router.delete('/:id', authorizeRole('admin'), deleteProject)
 router.patch('/:id/status', authorizeRole('admin', 'pm'), leadOrAdmin, updateProjectStatus)
 router.patch('/:id/deadline', authorizeRole('admin', 'pm'), leadOrAdmin, updateProjectDeadline)
 
+router.post('/:id/items', authorizeRole('admin', 'pm'), leadOrAdmin, addServiceItems)
 router.post('/:id/items/renew', authorizeRole('admin', 'pm'), leadOrAdmin, renewServiceItems)
 router.post('/:id/items/:itemId/renew', authorizeRole('admin', 'pm'), leadOrAdmin, renewServiceItem)
 router.post('/:id/items/:itemId/cancel', authorizeRole('admin', 'pm'), leadOrAdmin, cancelServiceItem)
@@ -47,4 +49,4 @@ router.post(
 
 // Thành viên và bảng công việc đã chuyển sang workspace: xem routes/workspaceRoute.js
 
-export default router
+export default router

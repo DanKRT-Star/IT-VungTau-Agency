@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { InvoiceDetailModal } from '../components/Invoice/InvoiceDetailModal'
 import { InvoiceTable } from '../components/Invoice/InvoiceTable'
 import { ListToolbar } from '../components/ui/ListToolbar'
+import { PaginationBar } from '../components/ui/PaginationBar'
 import { usePermissions } from '../hooks/usePermissions'
+import { usePagedListState } from '../hooks/usePagedListState'
 import { useInvoiceStore } from '../stores/useInvoiceStore'
+import { DEFAULT_PAGE_SIZE } from '../types/pagination'
 import type { Invoice } from '../types/invoice'
-import { matchesSearch } from '../utils/search'
 import { Reveal } from '../components/Animation/Reveal'
 
 export function InvoicesPage() {
   const { canUpdatePayment } = usePermissions()
   const {
     invoices,
+    pagination,
     loading,
     updatingPayment,
     error,
@@ -20,22 +23,17 @@ export function InvoicesPage() {
     clearError,
   } = useInvoiceStore()
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
-  const [query, setQuery] = useState('')
+  const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
   const [statusFilter, setStatusFilter] = useState('')
 
   useEffect(() => {
-    void fetchInvoices()
-  }, [fetchInvoices])
-
-  const visibleInvoices = useMemo(
-    () =>
-      invoices.filter(
-        (invoice) =>
-          (!statusFilter || invoice.paymentStatus === statusFilter) &&
-          matchesSearch(query, invoice.invoiceNumber, invoice.customerName, invoice.projectName)
-      ),
-    [invoices, query, statusFilter]
-  )
+    void fetchInvoices({
+      page,
+      pageSize: DEFAULT_PAGE_SIZE,
+      ...(debouncedQuery ? { q: debouncedQuery } : {}),
+      ...(statusFilter ? { paymentStatus: statusFilter } : {}),
+    })
+  }, [page, debouncedQuery, statusFilter, fetchInvoices])
 
   const updatePaymentStatus = async (paymentStatus: Invoice['paymentStatus']) => {
     if (!selectedInvoice) return
@@ -44,19 +42,25 @@ export function InvoicesPage() {
     if (updated) setSelectedInvoice(updated)
   }
 
+  const hasFilter = Boolean(debouncedQuery || statusFilter)
+
   return (
     <div className="space-y-5">
       <Reveal delay={40}>
         <ListToolbar
           query={query}
           onQueryChange={setQuery}
+          onSubmit={submitSearch}
           placeholder="Tìm mã hóa đơn, khách hàng, dự án..."
         >
           <label className="grid gap-1.5 text-xs font-medium text-mist-300">
             Trạng thái thanh toán
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value)
+                setPage(1)
+              }}
               className="field h-10 min-w-44"
             >
               <option value="">Tất cả</option>
@@ -73,17 +77,24 @@ export function InvoicesPage() {
       )}
 
       <Reveal delay={80}>
-        <InvoiceTable
-          invoices={visibleInvoices}
-          hasAnyInvoices={invoices.length > 0}
-          loading={loading}
-          selectedInvoiceId={selectedInvoice?._id}
-          onSelectInvoice={(invoice) => {
-            clearError()
-            setSelectedInvoice(invoice)
-          }}
-          
-        />
+        <div className="space-y-4">
+          <InvoiceTable
+            invoices={invoices}
+            hasAnyInvoices={hasFilter || pagination.total > 0}
+            loading={loading}
+            selectedInvoiceId={selectedInvoice?._id}
+            onSelectInvoice={(invoice) => {
+              clearError()
+              setSelectedInvoice(invoice)
+            }}
+          />
+          <PaginationBar
+            pagination={pagination}
+            loading={loading}
+            itemLabel="hóa đơn"
+            onPageChange={setPage}
+          />
+        </div>
       </Reveal>
       {selectedInvoice && (
         <InvoiceDetailModal

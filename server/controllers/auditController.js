@@ -4,32 +4,25 @@ import AuditLog from '#models/AuditLog.js'
 import User from '#models/User.js'
 import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-const getAsString = (val) => (typeof val === 'string' ? val.trim() : '')
+import {
+  buildPaginationMeta,
+  buildSearchRegex,
+  getAsString,
+  parsePagination,
+  readSearchQuery,
+} from '#utils/pagination.js'
 
 const getAuditLogs = asyncHandler(async (req, res) => {
-  const page = Number(req.query.page ?? 1)
-  const pageSize = Number(req.query.pageSize ?? 25)
-  if (
-    !Number.isSafeInteger(page) ||
-    page < 1 ||
-    page > 100000 ||
-    !Number.isSafeInteger(pageSize) ||
-    pageSize < 1 ||
-    pageSize > 100
-  ) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Thông tin phân trang không hợp lệ')
-  }
+  const paging = parsePagination(req.query, { defaultPageSize: 25 })
+  if (paging.error) return fail(res, StatusCodes.BAD_REQUEST, paging.error)
+  const { page, pageSize, skip } = paging
+
+  const search = readSearchQuery(req.query.q)
+  if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
 
   const filter = {}
-  const query = getAsString(req.query.q)
-  if (query.length > 100) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Từ khóa tìm kiếm không được vượt quá 100 ký tự')
-  }
-  if (query) {
-    const regex = new RegExp(escapeRegex(query), 'i')
+  const regex = buildSearchRegex(search.value)
+  if (regex) {
     const matchingActors = await User.find({
       $or: [{ displayName: regex }, { username: regex }],
     })
@@ -92,13 +85,13 @@ const getAuditLogs = asyncHandler(async (req, res) => {
   }
   if (Object.keys(occurredAt).length > 0) filter.occurredAt = occurredAt
 
+  const listQuery = AuditLog.find(filter)
+    .populate('actorId', 'displayName username role')
+    .sort({ occurredAt: -1, _id: -1 })
+  if (!paging.all) listQuery.skip(skip).limit(pageSize)
+
   const [logs, total] = await Promise.all([
-    AuditLog.find(filter)
-      .populate('actorId', 'displayName username role')
-      .sort({ occurredAt: -1, _id: -1 })
-      .skip((page - 1) * pageSize)
-      .limit(pageSize)
-      .lean(),
+    listQuery.lean(),
     AuditLog.countDocuments(filter),
   ])
 
@@ -123,12 +116,7 @@ const getAuditLogs = asyncHandler(async (req, res) => {
   return res.status(StatusCodes.OK).json({
     success: true,
     data,
-    pagination: {
-      page,
-      pageSize,
-      total,
-      totalPages: Math.ceil(total / pageSize),
-    },
+    pagination: buildPaginationMeta(paging, total),
   })
 })
 
