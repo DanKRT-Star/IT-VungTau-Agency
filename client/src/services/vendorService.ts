@@ -1,6 +1,6 @@
 import api from './axios'
 import type { Supporter, Vendor } from '../types/vendor'
-import type { PaginatedResponse } from '../types/pagination'
+import type { BulkDeleteResult, PaginatedResponse } from '../types/pagination'
 
 export interface VendorListParams {
   page?: number
@@ -54,6 +54,11 @@ export const vendorService = {
     await api.delete(`/vendors/${id}`)
   },
 
+  bulkDeleteVendors: async (ids: string[]): Promise<BulkDeleteResult> => {
+    const res = await api.post('/vendors/bulk-delete', { ids })
+    return res.data.data
+  },
+
   fetchSupporters: async (): Promise<Supporter[]> => {
     const res = await api.get('/supporters', { params: { all: true } })
     return res.data.data || []
@@ -84,5 +89,10 @@ export const vendorService = {
 
   deleteSupporter: async (id: string): Promise<void> => {
     await api.delete(`/supporters/${id}`)
+  },
+
+  bulkDeleteSupporters: async (ids: string[]): Promise<BulkDeleteResult> => {
+    const res = await api.post('/supporters/bulk-delete', { ids })
+    return res.data.data
   },
 }

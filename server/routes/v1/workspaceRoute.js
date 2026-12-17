@@ -4,7 +4,8 @@ import {
   getWorkspace,
   createWorkspace,
   updateWorkspace,
-  archiveWorkspace,
+  deleteWorkspace,
+  bulkDeleteWorkspaces,
   linkProject,
   unlinkProject,
 } from '#controllers/workspaceController.js'
@@ -22,7 +23,8 @@ import {
   updateTarget,
   addTargetLog,
   deleteTargetLog,
-  archiveTarget,
+  deleteTarget,
+  bulkDeleteTargets,
   listTargetStaff,
 } from '#controllers/targetController.js'
 import boardRoutes from './boardRoutes.js'
@@ -37,8 +39,9 @@ const anyMember = requireWorkspaceAccess()
 
 // Chỉ tiêu (đăng ký TRƯỚC các route /:id để "targets" không bị hiểu là id workspace)
 router.get('/targets', listTargetsWithProgress)
-// Chỉ admin / PM được tạo và lưu trữ chỉ tiêu
+// Chỉ admin / PM được tạo và xóa chỉ tiêu
 router.post('/targets', manager, createTarget)
+router.post('/targets/bulk-delete', manager, bulkDeleteTargets)
 // Controller tự trả danh sách rỗng cho người không phải admin / PM
 router.get('/targets/staff', listTargetStaff)
 // Người được giao hoặc admin / PM (kiểm tra trong controller)
@@ -47,17 +50,19 @@ router.post('/targets/:id/logs', addTargetLog)
 router.patch('/targets/:id', manager, updateTarget)
 // Xóa lượt nộp nhầm: admin / PM hoặc chính người nộp (kiểm tra trong controller)
 router.delete('/targets/:id/logs/:logId', deleteTargetLog)
-router.delete('/targets/:id', manager, archiveTarget)
+router.delete('/targets/:id', manager, deleteTarget)
 
 // Danh sách workspace (/boards giữ lại làm alias cho FE cũ)
 router.get('/', listWorkspaces)
 router.get('/boards', listWorkspaces)
 router.post('/', manager, createWorkspace)
+router.post('/bulk-delete', manager, bulkDeleteWorkspaces)
+router.post('/bulk-archive', manager, bulkDeleteWorkspaces)
 
 // Một workspace
 router.get('/:id', anyMember, getWorkspace)
 router.patch('/:id', manager, leadOrAdmin, updateWorkspace)
-router.delete('/:id', manager, leadOrAdmin, archiveWorkspace)
+router.delete('/:id', manager, leadOrAdmin, deleteWorkspace)
 
 // Liên kết / gỡ liên kết dự án
 router.put('/:id/project', manager, leadOrAdmin, linkProject)

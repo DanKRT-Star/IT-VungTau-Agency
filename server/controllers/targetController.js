@@ -7,6 +7,7 @@ import { fail, ok } from '#utils/response.js'
 import { resolvePeriodKey } from '#utils/periodKey.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 
 const canManageTargets = (user) => ['admin', 'pm'].includes(user?.role)
 
@@ -221,30 +222,79 @@ const addTargetLog = asyncHandler(async (req, res) => {
 })
 
 // DELETE /api/v1/workspace/targets/:id
-const archiveTarget = asyncHandler(async (req, res) => {
+const deleteTarget = asyncHandler(async (req, res) => {
   if (!canManageTargets(req.user)) {
-    return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền lưu trữ chỉ tiêu')
+    return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền xóa chỉ tiêu')
   }
   if (!mongoose.isValidObjectId(req.params.id)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy chỉ tiêu')
   }
 
-  // Điều kiện isActive: chỉ lưu trữ chỉ tiêu đang hoạt động (không ghi log lặp khi bấm lại)
-  const target = await RecurringTarget.findOneAndUpdate(
-    { _id: req.params.id, isActive: true },
-    { isActive: false },
-    { returnDocument: 'after' }
-  )
+  const target = await RecurringTarget.findById(req.params.id)
   if (!target) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy chỉ tiêu')
   }
 
-  await logTargetAction(req, 'TARGET_ARCHIVE', target, `Lưu trữ chỉ tiêu "${target.title}"`, {
+  await TargetLog.deleteMany({ targetId: target._id })
+  await RecurringTarget.deleteOne({ _id: target._id })
+
+  await logTargetAction(req, 'TARGET_DELETE', target, `Xóa chỉ tiêu "${target.title}"`, {
     frequency: target.frequency,
     targetCount: target.targetCount,
   })
 
   return ok(res, { _id: target._id })
+})
+
+// POST /api/v1/workspace/targets/bulk-delete
+const bulkDeleteTargets = asyncHandler(async (req, res) => {
+  if (!canManageTargets(req.user)) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền xóa chỉ tiêu')
+  }
+  const parsed = parseBulkIds(req.body?.ids)
+  if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, parsed.error)
+
+  const { validIds, invalidFailures } = partitionObjectIds(
+    parsed.ids,
+    'Không tìm thấy chỉ tiêu'
+  )
+  const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
+
+  const targets =
+    objectIds.length > 0 ? await RecurringTarget.find({ _id: { $in: objectIds } }) : []
+  const targetMap = new Map(targets.map((t) => [String(t._id), t]))
+
+  const deletable = []
+  const failed = [...invalidFailures]
+
+  for (const id of validIds) {
+    const target = targetMap.get(id)
+    if (!target) {
+      failed.push({ id, name: id, reason: 'Không tìm thấy chỉ tiêu' })
+      continue
+    }
+    deletable.push(target)
+  }
+
+  const deletedIds = deletable.map((t) => String(t._id))
+  if (deletable.length > 0) {
+    const deletableIds = deletable.map((t) => t._id)
+    await TargetLog.deleteMany({ targetId: { $in: deletableIds } })
+    await RecurringTarget.deleteMany({ _id: { $in: deletableIds } })
+
+    for (const target of deletable) {
+      await logTargetAction(req, 'TARGET_DELETE', target, `Xóa chỉ tiêu "${target.title}"`, {
+        frequency: target.frequency,
+        targetCount: target.targetCount,
+      })
+    }
+  }
+
+  return respondBulkDelete(res, {
+    deletedIds,
+    failed,
+    entityLabel: 'chỉ tiêu',
+  })
 })
 
 // GET /api/v1/workspace/targets/staff
@@ -378,6 +428,7 @@ export {
   updateTarget,
   addTargetLog,
   deleteTargetLog,
-  archiveTarget,
+  deleteTarget,
+  bulkDeleteTargets,
   listTargetStaff,
 }

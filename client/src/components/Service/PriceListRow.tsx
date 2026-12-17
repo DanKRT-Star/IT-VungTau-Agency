@@ -2,21 +2,29 @@ import { useState, type KeyboardEvent } from 'react'
 import type { ServiceCatalog, ServicePackage } from '../../types/service'
 // Đổi đường dẫn cho đúng vị trí DataTable.tsx trong dự án của bạn
 import { AvatarCell, RowActions, RowButton, Td, Tr } from '../ui/DataTable'
+import { SelectionCheckbox } from '../ui/BulkActionBar'
 
 export interface PriceRow {
-  service: ServiceCatalog
+  service: Pick<ServiceCatalog, '_id' | 'name' | 'code'>
   pkg: ServicePackage & { _id: string }
   vendorName: string
 }
 
+const VAT_RATE = 8
 const parsePrice = (value: string) => (value.trim() === '' ? NaN : Number(value))
 const isValidPrice = (n: number) => Number.isFinite(n) && n >= 0
+const formatVND = (amount: number) =>
+  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount)
 
 export function PriceListRow({
   row,
   index = 0,
   canEdit,
   canDelete,
+  selectionEnabled = false,
+  selected = false,
+  selectDisabledReason = null,
+  onToggleSelect,
   onSave,
   onDelete,
 }: {
@@ -25,6 +33,10 @@ export function PriceListRow({
   index?: number
   canEdit: boolean
   canDelete: boolean
+  selectionEnabled?: boolean
+  selected?: boolean
+  selectDisabledReason?: string | null
+  onToggleSelect?: () => void
   onSave: (row: PriceRow, values: { costPrice: number; sellingPrice: number }) => Promise<void>
   onDelete: (row: PriceRow) => void
 }) {
@@ -39,6 +51,11 @@ export function PriceListRow({
   const dirty = valid && (costNum !== pkg.costPrice || sellingNum !== pkg.sellingPrice)
   const loss = valid && sellingNum < costNum
   const showActions = canEdit || canDelete
+
+  const vatRate = pkg.vatRate ?? VAT_RATE
+  const sellingWithVat = isValidPrice(sellingNum)
+    ? Math.round(sellingNum * (1 + vatRate / 100))
+    : null
 
   const save = async () => {
     if (!canEdit || !dirty || busy) return
@@ -55,25 +72,46 @@ export function PriceListRow({
     if (e.key === 'Enter') void save()
   }
 
-  const priceInput = (label: string, value: string, onChange: (v: string) => void) => (
-    <div className="flex items-center justify-end gap-2">
-      <input
-        type="number"
-        min={0}
-        inputMode="numeric"
-        aria-label={`${label} - ${pkg.packageName}`}
-        value={value}
-        readOnly={!canEdit}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onKeyDown}
-        className="field w-fit"
-      />
-      <span className="text-xs text-mist-400">VND</span>
+  const priceInput = (
+    label: string,
+    value: string,
+    onChange: (v: string) => void,
+    helperText?: string
+  ) => (
+    <div className="flex flex-col items-start justify-start gap-1">
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          min={0}
+          inputMode="numeric"
+          aria-label={`${label} - ${pkg.packageName}`}
+          value={value}
+          readOnly={!canEdit}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          className="field w-fit"
+        />
+        <span className="text-xs text-mist-400">VND</span>
+      </div>
+      {helperText && (
+        <span className="text-xs text-mist-500">{helperText}</span>
+      )}
     </div>
   )
 
   return (
-    <Tr index={index}>
+    <Tr index={index} className={selected ? 'bg-rev/5' : ''}>
+      {selectionEnabled && (
+        <Td className="w-10">
+          <SelectionCheckbox
+            checked={selected}
+            disabled={busy || Boolean(selectDisabledReason)}
+            title={selectDisabledReason || undefined}
+            onChange={onToggleSelect}
+            aria-label={`Chọn gói ${pkg.packageName}`}
+          />
+        </Td>
+      )}
       <Td>
         <AvatarCell
           name={pkg.packageName}
@@ -86,8 +124,17 @@ export function PriceListRow({
           }
         />
       </Td>
-      <Td align="right">{priceInput('Giá nhập', cost, setCost)}</Td>
-      <Td align="right">{priceInput('Giá bán', selling, setSelling)}</Td>
+      <Td align="left">{priceInput('Giá nhập', cost, setCost)}</Td>
+      <Td align="left">
+        {priceInput(
+          'Giá bán',
+          selling,
+          setSelling,
+          sellingWithVat !== null
+            ? `Gồm ${vatRate}% VAT: ${formatVND(sellingWithVat)}`
+            : 'Nhập giá hợp lệ'
+        )}
+      </Td>
       {showActions && (
         <Td>
           <RowActions>

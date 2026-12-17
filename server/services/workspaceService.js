@@ -1,6 +1,8 @@
 import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
+import Card from '#models/Card.js'
+import CardComment from '#models/CardComment.js'
 import { ensureBoard } from '#utils/board.js'
 import { canManageWorkspace } from '#utils/workspaceAccess.js'
 
@@ -85,6 +87,17 @@ export const getLinkedWorkspace = (projectId) =>
 // Gỡ liên kết mọi workspace khỏi dự án (gọi khi lưu trữ / xóa dự án)
 export const detachWorkspacesFromProject = (projectId) =>
   Workspace.updateMany({ projectId }, { $set: { projectId: null } })
+
+// Xóa thật một workspace cùng toàn bộ bảng, cột, thẻ, bình luận và thành viên (KPI đã lưu ở StaffKpiEvent)
+export const deleteWorkspaceCascade = async (workspaceId, session = null) => {
+  const opts = session ? { session } : {}
+
+  await CardComment.deleteMany({ workspaceId }, opts)
+  await Card.deleteMany({ workspaceId }, opts)
+  await Board.deleteMany({ workspaceId }, opts)
+  await WorkspaceMember.deleteMany({ workspaceId }, opts)
+  await Workspace.deleteOne({ _id: workspaceId }, opts)
+}
 
 // Thông tin workspace + danh sách thành viên cho một người xem cụ thể
 export const loadWorkspaceMeta = async (workspaceId, user, role) => {

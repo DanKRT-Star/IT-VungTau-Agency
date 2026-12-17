@@ -1,5 +1,5 @@
 import api from './axios'
-import type { PaginatedResponse } from '../types/pagination'
+import type { BulkDeleteResult, PaginatedResponse } from '../types/pagination'
 import type {
   WorkspaceBoard,
   WorkspaceCreatePayload,
@@ -55,6 +55,11 @@ export const workspaceService = {
 
   archiveWorkspace: async (workspaceId: string): Promise<void> => {
     await api.delete(`/workspace/${workspaceId}`)
+  },
+
+  bulkArchiveWorkspaces: async (ids: string[]): Promise<BulkDeleteResult> => {
+    const res = await api.post('/workspace/bulk-archive', { ids })
+    return res.data.data
   },
 
   linkProject: async (workspaceId: string, projectId: string): Promise<WorkspaceMeta> => {

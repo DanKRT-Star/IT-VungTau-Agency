@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { vendorService } from '../services/vendorService'
 import { createInitialPagination } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
+import { notifyBulkDeleteResult } from '../utils/bulkDelete'
 import type { VendorState } from '../types/store'
 import { toast } from 'sonner'
 
@@ -207,6 +208,42 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
     }
   },
 
+  bulkDeleteVendors: async (ids) => {
+    try {
+      set({ loading: true, error: null })
+      const result = await vendorService.bulkDeleteVendors(ids)
+      const deletedSet = new Set(result.deletedIds)
+      const {
+        lastVendorPageParams,
+        lastSupporterPageParams,
+        paginatedVendors,
+        vendorPagination,
+      } = get()
+      const remainingOnPage = paginatedVendors.filter((v) => !deletedSet.has(v._id)).length
+      set((state) => ({
+        vendors: state.vendors.filter((v) => !deletedSet.has(v._id)),
+        paginatedVendors: state.paginatedVendors.filter((v) => !deletedSet.has(v._id)),
+        loading: false,
+      }))
+      const currentPage = lastVendorPageParams?.page ?? vendorPagination.page
+      const nextPage = remainingOnPage === 0 && currentPage > 1 ? currentPage - 1 : currentPage
+      await Promise.all([
+        lastVendorPageParams
+          ? get().fetchVendorsPage({ ...lastVendorPageParams, page: nextPage })
+          : null,
+        lastSupporterPageParams ? get().fetchSupportersPage(lastSupporterPageParams) : null,
+      ])
+      notifyBulkDeleteResult(result, `Đã xóa ${result.deletedCount} nhà cung cấp`)
+      return result
+    } catch (error) {
+      console.error('Lỗi xảy ra khi bulkDeleteVendors:', error)
+      const message = getApiErrorMessage(error, 'Lỗi xóa hàng loạt nhà cung cấp')
+      set({ loading: false, error: message })
+      toast.error(message)
+      return null
+    }
+  },
+
   createSupporter: async (payload) => {
     try {
       set({ loading: true, error: null })
@@ -273,6 +310,34 @@ export const useVendorStore = create<VendorState>()((set, get) => ({
       set({ loading: false, error: message })
       toast.error(message)
       return false
+    }
+  },
+
+  bulkDeleteSupporters: async (ids) => {
+    try {
+      set({ loading: true, error: null })
+      const result = await vendorService.bulkDeleteSupporters(ids)
+      const deletedSet = new Set(result.deletedIds)
+      const { lastSupporterPageParams, paginatedSupporters, supporterPagination } = get()
+      const remainingOnPage = paginatedSupporters.filter((s) => !deletedSet.has(s._id)).length
+      set((state) => ({
+        supporters: state.supporters.filter((s) => !deletedSet.has(s._id)),
+        paginatedSupporters: state.paginatedSupporters.filter((s) => !deletedSet.has(s._id)),
+        loading: false,
+      }))
+      if (lastSupporterPageParams) {
+        const currentPage = lastSupporterPageParams.page ?? supporterPagination.page
+        const nextPage = remainingOnPage === 0 && currentPage > 1 ? currentPage - 1 : currentPage
+        await get().fetchSupportersPage({ ...lastSupporterPageParams, page: nextPage })
+      }
+      notifyBulkDeleteResult(result, `Đã xóa ${result.deletedCount} người hỗ trợ`)
+      return result
+    } catch (error) {
+      console.error('Lỗi xảy ra khi bulkDeleteSupporters:', error)
+      const message = getApiErrorMessage(error, 'Lỗi xóa hàng loạt người hỗ trợ')
+      set({ loading: false, error: message })
+      toast.error(message)
+      return null
     }
   },
 }))

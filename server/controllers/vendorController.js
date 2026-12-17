@@ -8,6 +8,7 @@ import { fail, ok, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import {
   buildPaginationMeta,
   buildSearchRegex,
@@ -204,4 +205,93 @@ const deleteVendor = asyncHandler(async (req, res) => {
   return okMessage(res, 'Đã xóa nhà cung cấp')
 })
 
-export { createVendor, getVendors, getVendorById, updateVendor, deleteVendor }
+const bulkDeleteVendors = asyncHandler(async (req, res) => {
+  const parsed = parseBulkIds(req.body?.ids)
+  if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, parsed.error)
+
+  const { validIds, invalidFailures } = partitionObjectIds(
+    parsed.ids,
+    'Không tìm thấy nhà cung cấp'
+  )
+  const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
+
+  const [vendors, serviceCounts, projectCounts] =
+    objectIds.length > 0
+      ? await Promise.all([
+          Vendor.find({ _id: { $in: objectIds } }),
+          Service.aggregate([
+            { $unwind: '$packages' },
+            { $match: { 'packages.vendorId': { $in: objectIds } } },
+            { $group: { _id: { vendorId: '$packages.vendorId', serviceId: '$_id' } } },
+            { $group: { _id: '$_id.vendorId', count: { $sum: 1 } } },
+          ]),
+          Project.aggregate([
+            { $unwind: '$serviceItems' },
+            { $match: { 'serviceItems.vendorId': { $in: objectIds } } },
+            { $group: { _id: { vendorId: '$serviceItems.vendorId', projectId: '$_id' } } },
+            { $group: { _id: '$_id.vendorId', count: { $sum: 1 } } },
+          ]),
+        ])
+      : [[], [], []]
+
+  const vendorMap = new Map(vendors.map((v) => [String(v._id), v]))
+  const serviceCountMap = new Map(serviceCounts.map((r) => [String(r._id), r.count]))
+  const projectCountMap = new Map(projectCounts.map((r) => [String(r._id), r.count]))
+
+  const deletable = []
+  const failed = [...invalidFailures]
+
+  for (const id of validIds) {
+    const vendor = vendorMap.get(id)
+    if (!vendor) {
+      failed.push({ id, name: id, reason: 'Không tìm thấy nhà cung cấp' })
+      continue
+    }
+    const packageServiceCount = serviceCountMap.get(id) || 0
+    const projectCount = projectCountMap.get(id) || 0
+    if (packageServiceCount > 0 || projectCount > 0) {
+      const usedBy = [
+        packageServiceCount > 0 && `${packageServiceCount} loại dịch vụ có gói của nhà cung cấp này`,
+        projectCount > 0 && `${projectCount} dự án`,
+      ].filter(Boolean)
+      failed.push({
+        id,
+        name: vendor.name,
+        reason: `${vendor.name}: đang được dùng bởi ${usedBy.join(' và ')}`,
+      })
+      continue
+    }
+    deletable.push(vendor)
+  }
+
+  const deletedIds = deletable.map((v) => String(v._id))
+  if (deletable.length > 0) {
+    await Vendor.deleteMany({ _id: { $in: deletable.map((v) => v._id) } })
+    for (const vendor of deletable) {
+      await recordAuditLog({
+        req,
+        action: 'VENDOR_DELETE',
+        targetType: 'Vendor',
+        targetId: vendor._id,
+        targetName: vendor.name,
+        summary: `Xóa nhà cung cấp "${vendor.name}"`,
+        details: { changes: getAuditChanges(vendor, null, VENDOR_AUDIT_FIELDS) },
+      })
+    }
+  }
+
+  return respondBulkDelete(res, {
+    deletedIds,
+    failed,
+    entityLabel: 'nhà cung cấp',
+  })
+})
+
+export {
+  createVendor,
+  getVendors,
+  getVendorById,
+  updateVendor,
+  deleteVendor,
+  bulkDeleteVendors,
+}

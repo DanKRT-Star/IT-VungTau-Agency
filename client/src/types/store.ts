@@ -6,7 +6,7 @@ import type {
   ProjectStatus,
   ProjectUpdatePayload,
 } from "./project"
-import type { ServiceCatalog, ServicePackage } from "./service"
+import type { ServiceCatalog, ServicePackage, ServicePackageItem } from "./service"
 import type { Supporter, Vendor } from "./vendor"
 import type {
   AuthUser,
@@ -18,10 +18,11 @@ import type {
 } from './auth'
 import type { AuditLog, AuditLogFilters, AuditLogPagination } from './auditLog'
 import type { Invoice } from './invoice'
-import type { PaginationMeta } from './pagination'
+import type { BulkDeleteResult, PaginationMeta } from './pagination'
 import type { CustomerListParams } from '../services/customerService'
 import type { InvoiceListParams } from '../services/invoiceService'
 import type { ProjectListParams } from '../services/projectService'
+import type { ServicePackageListParams } from '../services/serviceCatalogService'
 import type { StaffListParams } from '../services/staffService'
 import type { SupporterListParams, VendorListParams } from '../services/vendorService'
 import type { WorkspaceListParams } from '../services/workspaceService'
@@ -63,6 +64,7 @@ export interface CustomerState {
   createCustomer: (payload: Omit<Customer, '_id'>) => Promise<Customer | null>
   updateCustomer: (id: string, payload: Partial<Omit<Customer, '_id'>>) => Promise<boolean>
   deleteCustomer: (id: string) => Promise<boolean>
+  bulkDeleteCustomers: (ids: string[]) => Promise<BulkDeleteResult | null>
 }
 
 export interface VendorState {
@@ -100,17 +102,24 @@ export interface VendorState {
     }
   ) => Promise<boolean>
   deleteVendor: (id: string) => Promise<boolean>
+  bulkDeleteVendors: (ids: string[]) => Promise<BulkDeleteResult | null>
   createSupporter: (payload: Omit<Supporter, '_id'>) => Promise<boolean>
   updateSupporter: (id: string, payload: Partial<Omit<Supporter, '_id'>>) => Promise<boolean>
   deleteSupporter: (id: string) => Promise<boolean>
+  bulkDeleteSupporters: (ids: string[]) => Promise<BulkDeleteResult | null>
 }
 
 export interface ServiceState {
   services: ServiceCatalog[]
+  paginatedPackages: ServicePackageItem[]
+  packagePagination: PaginationMeta
+  lastPackagePageParams: ServicePackageListParams | null
   loading: boolean
+  packageListLoading: boolean
   error: string | null
   reset: () => void
   fetchServices: () => Promise<void>
+  fetchPackagesPage: (params?: ServicePackageListParams) => Promise<void>
   createService: (payload: Omit<ServiceCatalog, '_id'>) => Promise<boolean>
   deleteService: (id: string) => Promise<boolean>
   addPackage: (serviceId: string, pkg: ServicePackage) => Promise<boolean>
@@ -120,6 +129,9 @@ export interface ServiceState {
     pkg: Partial<ServicePackage>
   ) => Promise<boolean>
   removePackage: (serviceId: string, packageId: string) => Promise<boolean>
+  bulkRemovePackages: (
+    items: Array<{ serviceId: string; packageId: string }>
+  ) => Promise<BulkDeleteResult | null>
 }
 
 export interface ProjectState {
@@ -139,6 +151,7 @@ export interface ProjectState {
   createProject: (payload: ProjectCreatePayload) => Promise<Project | null>
   updateProject: (id: string, payload: ProjectUpdatePayload) => Promise<Project | null>
   deleteProject: (id: string) => Promise<boolean>
+  bulkDeleteProjects: (ids: string[]) => Promise<BulkDeleteResult | null>
   runExpirationReminders: () => Promise<void>
   addServiceItems: (
     projectId: string,
@@ -267,6 +280,7 @@ export interface WorkspaceState {
   createWorkspace: (payload: WorkspaceCreatePayload) => Promise<WorkspaceMeta | null>
   updateWorkspace: (workspaceId: string, payload: WorkspaceUpdatePayload) => Promise<WorkspaceMeta | null>
   archiveWorkspace: (workspaceId: string) => Promise<boolean>
+  bulkArchiveWorkspaces: (ids: string[]) => Promise<BulkDeleteResult | null>
   linkProject: (workspaceId: string, projectId: string) => Promise<WorkspaceMeta | null>
   unlinkProject: (workspaceId: string) => Promise<WorkspaceMeta | null>
   fetchMembers: (workspaceId: string) => Promise<WorkspaceMemberItem[]>

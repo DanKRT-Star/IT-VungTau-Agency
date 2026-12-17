@@ -21,6 +21,33 @@ export const buildDefaultBoard = (workspaceId, createdBy = null) => ({
   })),
 })
 
+// Xóa index cũ (như `projectId_1` từ thời Board gắn với Project) khiến mọi Board mới không có projectId bị lỗi trùng `null`
+export const cleanupLegacyBoardIndexes = async () => {
+  let indexes = []
+  try {
+    indexes = await Board.collection.indexes()
+  } catch (error) {
+    // Collection chưa tồn tại trên DB mới
+    if (error?.code === 26 || error?.codeName === 'NamespaceNotFound') return
+    throw error
+  }
+
+  for (const idx of indexes) {
+    const keys = Object.keys(idx?.key || {})
+    if (idx?.name === '_id_') continue
+    if (keys.length === 1 && keys[0] === 'workspaceId') continue
+    if (keys.includes('projectId') || idx?.unique) {
+      try {
+        await Board.collection.dropIndex(idx.name)
+      } catch (error) {
+        if (error?.code !== 27 && error?.codeName !== 'IndexNotFound') throw error
+      }
+    }
+  }
+
+  await Board.syncIndexes()
+}
+
 // Lấy Board của workspace; chưa có thì tạo luôn bảng mặc định.
 // Index unique trên workspaceId đảm bảo không bao giờ có hai Board cho một workspace.
 export const ensureBoard = async (workspaceId, userId = null) => {
@@ -30,8 +57,22 @@ export const ensureBoard = async (workspaceId, userId = null) => {
   try {
     return await Board.create(buildDefaultBoard(workspaceId, userId))
   } catch (error) {
-    // Có request khác vừa tạo xong: đọc lại bản đó
-    if (error?.code === 11000) return Board.findOne({ workspaceId })
+    if (error?.code === 11000) {
+      const race = await Board.findOne({ workspaceId })
+      if (race) return race
+
+      // Nếu lỗi 11000 không đến từ workspaceId (vd: index cũ projectId_1), dọn index cũ rồi tạo lại
+      await cleanupLegacyBoardIndexes()
+      try {
+        return await Board.create(buildDefaultBoard(workspaceId, userId))
+      } catch (retryError) {
+        if (retryError?.code === 11000) {
+          const retryRace = await Board.findOne({ workspaceId })
+          if (retryRace) return retryRace
+        }
+        throw retryError
+      }
+    }
     throw error
   }
 }
@@ -52,4 +93,4 @@ export const serializeBoard = (board) => {
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   }
-}
+}

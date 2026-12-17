@@ -18,6 +18,21 @@ const formatDate = (date) =>
     year: 'numeric',
   })
 
+const formatServiceItemName = (item) => {
+  const pkgName = item.packageName || ''
+  const service = item.serviceId
+
+  const isDomain =
+    service &&
+    typeof service === 'object' &&
+    (service.code === 'DOMAIN' || /tên miền|domain/i.test(service.name || ''))
+
+  if (isDomain && !/^tên miền/i.test(pkgName.trim())) {
+    return `Tên miền ${pkgName}`
+  }
+  return pkgName
+}
+
 const getUrgency = (daysRemaining) => {
   if (daysRemaining <= 0) return { label: 'Đã hết hạn', color: '#991b1b' }
   if (daysRemaining <= 3) return { label: 'KHẨN', color: '#dc2626' }
@@ -31,6 +46,7 @@ const sendExpirationEmail = async ({ customer, project, item, daysRemaining }) =
   const renewalGross = item.sellingPrice * (1 + item.vatRate / 100) * item.duration
   const urgency = getUrgency(daysRemaining)
   const daysText = daysRemaining === 1 ? 'còn 1 ngày' : `còn ${daysRemaining} ngày`
+  const displayName = formatServiceItemName(item)
 
   const html = `
     <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b;">
@@ -38,7 +54,7 @@ const sendExpirationEmail = async ({ customer, project, item, daysRemaining }) =
       <p>Xin chào <strong>${escapeHtml(customer.fullName)}</strong>,</p>
       <p>Gói dịch vụ thuộc dự án <strong>${escapeHtml(project.projectName)}</strong> sẽ hết hạn sau <strong>${daysRemaining} ngày</strong>:</p>
       <ul>
-        <li><strong>Gói dịch vụ:</strong> ${escapeHtml(item.packageName)}</li>
+        <li><strong>Gói dịch vụ:</strong> ${escapeHtml(displayName)}</li>
         <li><strong>Ngày đăng ký:</strong> ${formatDate(item.startDate)}</li>
         <li><strong>Ngày hết hạn:</strong> ${formatDate(item.endDate)}</li>
         <li><strong>Thời hạn gia hạn:</strong> ${item.duration} ${item.durationUnit === 'YEAR' ? 'năm' : 'tháng'}</li>
@@ -50,7 +66,7 @@ const sendExpirationEmail = async ({ customer, project, item, daysRemaining }) =
 
   await sendMail({
     to: customer.email,
-    subject: `[${urgency.label} - ${daysText}] ${item.packageName} - ${project.projectName}`,
+    subject: `[${urgency.label} - ${daysText}] ${displayName} - ${project.projectName}`,
     html,
   })
 }
@@ -74,21 +90,31 @@ const sendCustomerExpiringSummaryEmail = async ({ customer, entries }) => {
   const urgency = getUrgency(minDays)
   const expiredCount = entries.filter((e) => e.daysRemaining <= 0).length
 
+  let grandTotal = 0
+
   const projectsHtml = groups
     .map(({ project, rows }) => {
+      let projectTotal = 0
+
       const rowsHtml = rows
         .map(({ item, daysRemaining }) => {
           const rowUrgency = getUrgency(daysRemaining)
           const renewalGross = item.sellingPrice * (1 + item.vatRate / 100) * item.duration
+          projectTotal += renewalGross
+          grandTotal += renewalGross
+
           const statusText =
             daysRemaining <= 0
               ? `Đã quá hạn ${Math.abs(daysRemaining)} ngày`
               : daysRemaining === 1
                 ? 'Còn 1 ngày'
                 : `Còn ${daysRemaining} ngày`
+
+          const displayName = formatServiceItemName(item)
+
           return `
             <tr>
-              <td style="padding: 8px; border: 1px solid #e2e8f0;">${escapeHtml(item.packageName)}</td>
+              <td style="padding: 8px; border: 1px solid #e2e8f0;">${escapeHtml(displayName)}</td>
               <td style="padding: 8px; border: 1px solid #e2e8f0;">
                 <div style="color: ${rowUrgency.color}; font-weight: bold;">${statusText}</div>
                 <div style="color: #64748b; font-size: 13px;">Hết hạn: ${formatDate(item.endDate)}</div>
@@ -113,9 +139,28 @@ const sendCustomerExpiringSummaryEmail = async ({ customer, entries }) => {
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
+          <tfoot>
+            <tr style="background: #f8fafc; font-weight: bold;">
+              <td colspan="3" style="padding: 8px; border: 1px solid #e2e8f0; text-align: right;">
+                Tổng dự án (gồm VAT)
+              </td>
+              <td style="padding: 8px; border: 1px solid #e2e8f0;">
+                ${formatVND(projectTotal)}
+              </td>
+            </tr>
+          </tfoot>
         </table>`
     })
     .join('')
+
+  const grandTotalHtml =
+    groups.length > 1
+      ? `
+        <div style="margin-top: 16px; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; text-align: right; font-size: 15px;">
+          <strong>Tổng thanh toán (${entries.length} gói, gồm VAT):</strong>
+          <span style="color: ${urgency.color}; font-weight: bold; margin-left: 8px;">${formatVND(grandTotal)}</span>
+        </div>`
+      : ''
 
   const html = `
     <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b;">
@@ -123,6 +168,7 @@ const sendCustomerExpiringSummaryEmail = async ({ customer, entries }) => {
       <p>Xin chào <strong>${escapeHtml(customer.fullName)}</strong>,</p>
       <p>Dưới đây là tổng hợp các gói dịch vụ của bạn sắp hết hạn${expiredCount ? ' hoặc đã hết hạn' : ''}, theo từng dự án:</p>
       ${projectsHtml}
+      ${grandTotalHtml}
       <p style="margin-top: 20px;">Vui lòng phản hồi email này để được hỗ trợ gia hạn kịp thời.</p>
     </div>
   `
@@ -138,7 +184,7 @@ const sendProjectPausedEmail = async ({ customer, project, expiredItems }) => {
   const rows = expiredItems
     .map(
       (item) =>
-        `<li><strong>${escapeHtml(item.packageName)}</strong> – đã hết hạn ngày ${formatDate(item.endDate)}</li>`
+        `<li><strong>${escapeHtml(formatServiceItemName(item))}</strong> – đã hết hạn ngày ${formatDate(item.endDate)}</li>`
     )
     .join('')
 
@@ -168,6 +214,7 @@ const sendCompanyExpiringSummaryEmail = async ({ to, items }) => {
       const renewalGross = item.sellingPrice * (1 + item.vatRate / 100) * item.duration
       const customerName = escapeHtml(project.customerId?.fullName || '-')
       const projectName = escapeHtml(project.projectName)
+      const displayName = formatServiceItemName(item)
       const deadlineText =
         daysRemaining <= 0
           ? `Quá hạn ${Math.abs(daysRemaining)} ngày`
@@ -191,7 +238,7 @@ const sendCompanyExpiringSummaryEmail = async ({ to, items }) => {
             <div style="color: #64748b; font-size: 13px;">KH: ${customerName}</div>
           </td>
           <td style="padding: 8px; border: 1px solid #e2e8f0;">
-            <div>${escapeHtml(item.packageName)}</div>
+            <div>${escapeHtml(displayName)}</div>
             ${statusBadge}
           </td>
           <td style="padding: 8px; border: 1px solid #e2e8f0;">

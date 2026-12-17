@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { customerService } from '../services/customerService'
 import { createInitialPagination } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
+import { notifyBulkDeleteResult } from '../utils/bulkDelete'
 import type { CustomerState } from '../types/store'
 import { toast } from 'sonner'
 
@@ -151,6 +152,36 @@ export const useCustomerStore = create<CustomerState>()((set, get) => ({
       set({ loading: false, error: message })
       toast.error(message)
       return false
+    }
+  },
+
+  bulkDeleteCustomers: async (ids) => {
+    try {
+      set({ loading: true, error: null })
+      const result = await customerService.bulkDeleteCustomers(ids)
+      const deletedSet = new Set(result.deletedIds)
+      const { selectedCustomer, lastPageParams, paginatedCustomers, pagination } = get()
+      const remainingOnPage = paginatedCustomers.filter((c) => !deletedSet.has(c._id)).length
+      set((state) => ({
+        customers: state.customers.filter((c) => !deletedSet.has(c._id)),
+        paginatedCustomers: state.paginatedCustomers.filter((c) => !deletedSet.has(c._id)),
+        selectedCustomer:
+          selectedCustomer && deletedSet.has(selectedCustomer._id) ? null : selectedCustomer,
+        loading: false,
+      }))
+      if (lastPageParams) {
+        const currentPage = lastPageParams.page ?? pagination.page
+        const nextPage = remainingOnPage === 0 && currentPage > 1 ? currentPage - 1 : currentPage
+        await get().fetchCustomersPage({ ...lastPageParams, page: nextPage })
+      }
+      notifyBulkDeleteResult(result, `Đã xóa ${result.deletedCount} khách hàng`)
+      return result
+    } catch (error) {
+      console.error('Lỗi xảy ra khi bulkDeleteCustomers:', error)
+      const message = getApiErrorMessage(error, 'Lỗi xóa hàng loạt khách hàng')
+      set({ loading: false, error: message })
+      toast.error(message)
+      return null
     }
   },
 }))

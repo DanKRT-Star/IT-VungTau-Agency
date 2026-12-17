@@ -18,6 +18,7 @@ import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import {
   buildPaginationMeta,
   buildSearchRegex,
@@ -27,6 +28,7 @@ import {
 } from '#utils/pagination.js'
 import {
   createWorkspaceWithLead,
+  deleteWorkspaceCascade,
   linkedProjectPopulate,
   serializeLinkedProject,
   loadWorkspaceMeta,
@@ -399,33 +401,113 @@ const updateWorkspace = handle(async (req, res) => {
 })
 
 // DELETE /workspace/:id
-// Lưu trữ (không xóa dữ liệu) và gỡ liên kết dự án để dự án có thể liên kết workspace khác.
-const archiveWorkspace = handle(async (req, res) => {
+// Xóa vĩnh viễn workspace cùng bảng/thẻ/thành viên (sổ cái KPI vẫn được giữ nguyên).
+const deleteWorkspace = handle(async (req, res) => {
   const { workspaceId } = req.workspaceAccess
-  const workspace = await Workspace.findById(workspaceId)
+  const workspace = await Workspace.findById(workspaceId).lean()
   if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
 
   const previousProjectId = workspace.projectId
-  workspace.archivedAt = new Date()
-  workspace.projectId = null
-  await workspace.save()
+  await mongoose.connection.transaction(async (session) => {
+    await deleteWorkspaceCascade(workspace._id, session)
+  })
 
   if (previousProjectId) {
     await pushProjectHistory(
       req,
       previousProjectId,
-      'Lưu trữ workspace liên kết',
-      `Lưu trữ workspace "${workspace.name}"`
+      'Xóa workspace liên kết',
+      `Xóa workspace "${workspace.name}"`
     )
   }
   await logWorkspaceAction(
     req,
-    'WORKSPACE_ARCHIVE',
+    'WORKSPACE_DELETE',
     workspace,
-    `Lưu trữ workspace "${workspace.name}"`,
+    `Xóa workspace "${workspace.name}"`,
     { workspaceId: workspace._id, projectId: previousProjectId }
   )
   return ok(res, { _id: workspace._id })
+})
+
+// POST /workspace/bulk-delete (và alias /bulk-archive)   body: { ids: string[] }
+const bulkDeleteWorkspaces = handle(async (req, res) => {
+  const parsed = parseBulkIds(req.body?.ids)
+  if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, parsed.error)
+
+  const { validIds, invalidFailures } = partitionObjectIds(
+    parsed.ids,
+    'Không tìm thấy workspace'
+  )
+  const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
+
+  const isAdmin = req.user.role === 'admin'
+  const [workspaces, memberships] =
+    objectIds.length > 0
+      ? await Promise.all([
+          Workspace.find({ _id: { $in: objectIds }, archivedAt: null }).lean(),
+          isAdmin
+            ? []
+            : WorkspaceMember.find({
+                workspaceId: { $in: objectIds },
+                userId: req.user._id,
+              })
+                .select('workspaceId role')
+                .lean(),
+        ])
+      : [[], []]
+
+  const workspaceMap = new Map(workspaces.map((w) => [String(w._id), w]))
+  const roleMap = new Map(memberships.map((m) => [String(m.workspaceId), m.role]))
+
+  const deletedIds = []
+  const failed = [...invalidFailures]
+
+  for (const id of validIds) {
+    const workspace = workspaceMap.get(id)
+    if (!workspace) {
+      failed.push({ id, name: id, reason: 'Không tìm thấy workspace' })
+      continue
+    }
+
+    const myRole = isAdmin ? 'ADMIN' : roleMap.get(id) || null
+    if (!canManageWorkspace(req.user, myRole)) {
+      failed.push({
+        id,
+        name: workspace.name,
+        reason: `${workspace.name}: Bạn không có quyền xóa workspace này`,
+      })
+      continue
+    }
+
+    const previousProjectId = workspace.projectId
+    await mongoose.connection.transaction(async (session) => {
+      await deleteWorkspaceCascade(workspace._id, session)
+    })
+
+    if (previousProjectId) {
+      await pushProjectHistory(
+        req,
+        previousProjectId,
+        'Xóa workspace liên kết',
+        `Xóa workspace "${workspace.name}"`
+      )
+    }
+    await logWorkspaceAction(
+      req,
+      'WORKSPACE_DELETE',
+      workspace,
+      `Xóa workspace "${workspace.name}"`,
+      { workspaceId: workspace._id, projectId: previousProjectId }
+    )
+    deletedIds.push(id)
+  }
+
+  return respondBulkDelete(res, {
+    deletedIds,
+    failed,
+    entityLabel: 'workspace',
+  })
 })
 
 // PUT /workspace/:id/project   body: { projectId }
@@ -511,7 +593,8 @@ export {
   getWorkspace,
   createWorkspace,
   updateWorkspace,
-  archiveWorkspace,
+  deleteWorkspace,
+  bulkDeleteWorkspaces,
   linkProject,
   unlinkProject,
 }

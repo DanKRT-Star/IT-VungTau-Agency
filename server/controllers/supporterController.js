@@ -6,6 +6,7 @@ import { fail, ok, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import {
   buildPaginationMeta,
   buildSearchRegex,
@@ -203,4 +204,78 @@ const deleteSupporter = asyncHandler(async (req, res) => {
   return okMessage(res, 'Đã xóa người hỗ trợ')
 })
 
-export { createSupporter, getSupporters, updateSupporter, deleteSupporter }
+const bulkDeleteSupporters = asyncHandler(async (req, res) => {
+  const parsed = parseBulkIds(req.body?.ids)
+  if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, parsed.error)
+
+  const { validIds, invalidFailures } = partitionObjectIds(
+    parsed.ids,
+    'Không tìm thấy người hỗ trợ'
+  )
+  const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
+
+  const [supporters, vendorCounts] =
+    objectIds.length > 0
+      ? await Promise.all([
+          Supporter.find({ _id: { $in: objectIds } }),
+          Vendor.aggregate([
+            { $match: { supporterId: { $in: objectIds } } },
+            { $group: { _id: '$supporterId', count: { $sum: 1 } } },
+          ]),
+        ])
+      : [[], []]
+
+  const supporterMap = new Map(supporters.map((s) => [String(s._id), s]))
+  const vendorCountMap = new Map(vendorCounts.map((r) => [String(r._id), r.count]))
+
+  const deletable = []
+  const failed = [...invalidFailures]
+
+  for (const id of validIds) {
+    const supporter = supporterMap.get(id)
+    if (!supporter) {
+      failed.push({ id, name: id, reason: 'Không tìm thấy người hỗ trợ' })
+      continue
+    }
+    const vendorCount = vendorCountMap.get(id) || 0
+    if (vendorCount > 0) {
+      failed.push({
+        id,
+        name: supporter.fullName,
+        reason: `${supporter.fullName}: đang phụ trách ${vendorCount} nhà cung cấp`,
+      })
+      continue
+    }
+    deletable.push(supporter)
+  }
+
+  const deletedIds = deletable.map((s) => String(s._id))
+  if (deletable.length > 0) {
+    await Supporter.deleteMany({ _id: { $in: deletable.map((s) => s._id) } })
+    for (const supporter of deletable) {
+      await recordAuditLog({
+        req,
+        action: 'SUPPORTER_DELETE',
+        targetType: 'Supporter',
+        targetId: supporter._id,
+        targetName: supporter.fullName,
+        summary: `Xóa người hỗ trợ "${supporter.fullName}"`,
+        details: { changes: getAuditChanges(supporter, null, SUPPORTER_AUDIT_FIELDS) },
+      })
+    }
+  }
+
+  return respondBulkDelete(res, {
+    deletedIds,
+    failed,
+    entityLabel: 'người hỗ trợ',
+  })
+})
+
+export {
+  createSupporter,
+  getSupporters,
+  updateSupporter,
+  deleteSupporter,
+  bulkDeleteSupporters,
+}

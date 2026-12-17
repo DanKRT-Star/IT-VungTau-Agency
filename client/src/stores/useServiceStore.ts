@@ -1,18 +1,31 @@
 import { create } from 'zustand'
 import { serviceCatalogService } from '../services/serviceCatalogService'
+import { createInitialPagination } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
+import { notifyBulkDeleteResult } from '../utils/bulkDelete'
 import type { ServiceState } from '../types/store'
 import { toast } from 'sonner'
 
+let latestPackagePageRequestId = 0
+
 export const useServiceStore = create<ServiceState>()((set, get) => ({
   services: [],
+  paginatedPackages: [],
+  packagePagination: createInitialPagination(),
+  lastPackagePageParams: null,
   loading: false,
+  packageListLoading: false,
   error: null,
 
   reset: () => {
+    latestPackagePageRequestId++
     set({
       services: [],
+      paginatedPackages: [],
+      packagePagination: createInitialPagination(),
+      lastPackagePageParams: null,
       loading: false,
+      packageListLoading: false,
       error: null,
     })
   },
@@ -25,6 +38,24 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
     } catch (error) {
       console.error('Lỗi xảy ra khi fetchServices:', error)
       set({ loading: false, error: getApiErrorMessage(error, 'Lỗi tải danh mục dịch vụ') })
+    }
+  },
+
+  fetchPackagesPage: async (params = {}) => {
+    const requestId = ++latestPackagePageRequestId
+    try {
+      set({ packageListLoading: true, error: null, lastPackagePageParams: params })
+      const { data: paginatedPackages, pagination: packagePagination } =
+        await serviceCatalogService.fetchPackagesPage(params)
+      if (requestId !== latestPackagePageRequestId) return
+      set({ paginatedPackages, packagePagination, packageListLoading: false })
+    } catch (error) {
+      if (requestId !== latestPackagePageRequestId) return
+      console.error('Lỗi xảy ra khi fetchPackagesPage:', error)
+      set({
+        packageListLoading: false,
+        error: getApiErrorMessage(error, 'Lỗi tải bảng giá gói dịch vụ'),
+      })
     }
   },
 
@@ -87,7 +118,11 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
       set({ loading: true, error: null })
       await serviceCatalogService.updatePackage(serviceId, packageId, pkg)
       toast.success('Đã cập nhật gói dịch vụ')
-      await get().fetchServices()
+      const lastParams = get().lastPackagePageParams
+      await Promise.all([
+        get().fetchServices(),
+        lastParams ? get().fetchPackagesPage(lastParams) : null,
+      ])
       return true
     } catch (error) {
       console.error('Lỗi xảy ra khi updatePackage:', error)
@@ -102,8 +137,17 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
     try {
       set({ loading: true, error: null })
       await serviceCatalogService.removePackage(serviceId, packageId)
+      const { lastPackagePageParams, paginatedPackages, packagePagination } = get()
       toast.success('Đã xóa gói dịch vụ')
-      await get().fetchServices()
+      const currentPage = lastPackagePageParams?.page ?? packagePagination.page
+      const nextPage =
+        paginatedPackages.length <= 1 && currentPage > 1 ? currentPage - 1 : currentPage
+      await Promise.all([
+        get().fetchServices(),
+        lastPackagePageParams
+          ? get().fetchPackagesPage({ ...lastPackagePageParams, page: nextPage })
+          : null,
+      ])
       return true
     } catch (error) {
       console.error('Lỗi xảy ra khi removePackage:', error)
@@ -111,6 +155,33 @@ export const useServiceStore = create<ServiceState>()((set, get) => ({
       set({ loading: false, error: message })
       toast.error(message)
       return false
+    }
+  },
+
+  bulkRemovePackages: async (items) => {
+    try {
+      set({ loading: true, error: null })
+      const result = await serviceCatalogService.bulkRemovePackages(items)
+      const { lastPackagePageParams, paginatedPackages, packagePagination } = get()
+      const deletedSet = new Set(result.deletedIds)
+      const remainingOnPage = paginatedPackages.filter((p) => !deletedSet.has(p._id)).length
+      const currentPage = lastPackagePageParams?.page ?? packagePagination.page
+      const nextPage = remainingOnPage === 0 && currentPage > 1 ? currentPage - 1 : currentPage
+      await Promise.all([
+        get().fetchServices(),
+        lastPackagePageParams
+          ? get().fetchPackagesPage({ ...lastPackagePageParams, page: nextPage })
+          : null,
+      ])
+      set({ loading: false })
+      notifyBulkDeleteResult(result, `Đã xóa ${result.deletedCount} gói dịch vụ`)
+      return result
+    } catch (error) {
+      console.error('Lỗi xảy ra khi bulkRemovePackages:', error)
+      const message = getApiErrorMessage(error, 'Lỗi xóa hàng loạt gói dịch vụ')
+      set({ loading: false, error: message })
+      toast.error(message)
+      return null
     }
   },
 

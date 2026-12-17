@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { workspaceService } from '../services/workspaceService'
 import { createInitialPagination, WORKSPACE_PAGE_SIZE } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
+import { notifyBulkDeleteResult } from '../utils/bulkDelete'
 import { useAuthStore } from './useAuthStore'
 import { useBoardStore } from './useBoardStore'
 import type { WorkspaceState } from '../types/store'
@@ -152,6 +153,34 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       set({ saving: false, error: message })
       toast.error(message)
       return false
+    }
+  },
+
+  bulkArchiveWorkspaces: async (ids) => {
+    try {
+      set({ saving: true, error: null })
+      const result = await workspaceService.bulkArchiveWorkspaces(ids)
+      const deletedSet = new Set(result.deletedIds)
+      const { lastPageParams, paginatedBoards, pagination } = get()
+      const remainingOnPage = paginatedBoards.filter((b) => !deletedSet.has(b._id)).length
+      set((state) => ({
+        boards: state.boards.filter((b) => !deletedSet.has(b._id)),
+        paginatedBoards: state.paginatedBoards.filter((b) => !deletedSet.has(b._id)),
+        saving: false,
+      }))
+      if (lastPageParams) {
+        const currentPage = lastPageParams.page ?? pagination.page
+        const nextPage = remainingOnPage === 0 && currentPage > 1 ? currentPage - 1 : currentPage
+        await get().fetchWorkspacePage({ ...lastPageParams, page: nextPage })
+      }
+      notifyBulkDeleteResult(result, `Đã lưu trữ ${result.deletedCount} workspace`)
+      return result
+    } catch (error) {
+      console.error('Lỗi xảy ra khi bulkArchiveWorkspaces:', error)
+      const message = getApiErrorMessage(error, 'Lỗi lưu trữ hàng loạt workspace')
+      set({ saving: false, error: message })
+      toast.error(message)
+      return null
     }
   },
 

@@ -10,6 +10,19 @@ export interface PaginatedResponse<T> {
   pagination: PaginationMeta
 }
 
+export interface BulkDeleteFailure {
+  id: string
+  name: string
+  reason: string
+}
+
+export interface BulkDeleteResult {
+  deletedIds: string[]
+  failed: BulkDeleteFailure[]
+  deletedCount: number
+  failedCount: number
+}
+
 export const DEFAULT_PAGE_SIZE = 20
 export const WORKSPACE_PAGE_SIZE = 12
 

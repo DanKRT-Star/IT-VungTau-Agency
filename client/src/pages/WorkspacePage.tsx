@@ -6,10 +6,12 @@ import { WorkspaceCreateModal } from '../components/Workspace/WorkspaceCreateMod
 import { RecurringTargetsTab } from '../components/Workspace/RecurringTargetsTab'
 import { ListToolbar } from '../components/ui/ListToolbar'
 import { PaginationBar } from '../components/ui/PaginationBar'
+import { BulkActionBar } from '../components/ui/BulkActionBar'
 import { SegmentedTabs } from '../components/ui/SegmentedTabs'
 import { useAuthStore } from '../stores/useAuthStore'
 import { usePermissions } from '../hooks/usePermissions'
 import { usePagedListState } from '../hooks/usePagedListState'
+import { useMultiSelect } from '../hooks/useMultiSelect'
 import { useTargetStore } from '../stores/useTargetStore'
 import { useWorkspaceStore } from '../stores/useWorkspaceStore'
 import { WORKSPACE_PAGE_SIZE } from '../types/pagination'
@@ -28,8 +30,10 @@ export function WorkspacePage() {
     pagination,
     ownerId,
     listLoading,
+    saving,
     error,
     fetchWorkspacePage,
+    bulkArchiveWorkspaces,
   } = useWorkspaceStore()
   const { staffOptions, fetchStaff } = useTargetStore()
 
@@ -57,6 +61,37 @@ export function WorkspacePage() {
     () => (ownerId !== null && ownerId === user?._id ? paginatedBoards : []),
     [paginatedBoards, ownerId, user?._id]
   )
+
+  const selectableBoardIds = useMemo(
+    () => (isManagerOrAdmin ? myBoards.filter((b) => b.canManage).map((b) => b._id) : []),
+    [isManagerOrAdmin, myBoards]
+  )
+
+  const {
+    selectedIds,
+    selectedCount,
+    allSelected,
+    someSelected,
+    isSelected,
+    toggleOne,
+    toggleAll,
+    clearSelection,
+  } = useMultiSelect(selectableBoardIds)
+
+  const handleBulkArchive = async () => {
+    if (!isManagerOrAdmin || selectedCount === 0) return
+    if (
+      !window.confirm(
+        `Lưu trữ ${selectedCount} workspace đã chọn?\n\nCác workspace này sẽ bị ẩn khỏi danh sách và gỡ liên kết khỏi dự án (nếu có).`
+      )
+    ) {
+      return
+    }
+    const result = await bulkArchiveWorkspaces(selectedIds)
+    if (result && result.deletedCount > 0) {
+      clearSelection()
+    }
+  }
 
   const hasFilter = Boolean(debouncedQuery || statusFilter)
 
@@ -133,6 +168,22 @@ export function WorkspacePage() {
             </div>
           </Reveal>
 
+          {isManagerOrAdmin && selectableBoardIds.length > 0 && (
+            <BulkActionBar
+              selectedCount={selectedCount}
+              totalSelectable={selectableBoardIds.length}
+              allSelected={allSelected}
+              someSelected={someSelected}
+              loading={listLoading || saving}
+              itemLabel="workspace"
+              actionLabel="Lưu trữ đã chọn"
+              alwaysShowSelectAll
+              onToggleAll={toggleAll}
+              onClear={clearSelection}
+              onDeleteSelected={() => void handleBulkArchive()}
+            />
+          )}
+
           {listLoading ? (
             <div
               className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
@@ -154,7 +205,15 @@ export function WorkspacePage() {
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {myBoards.map((board, i) => (
-                <WorkspaceBoardCard key={board._id} board={board} index={i} />
+                <WorkspaceBoardCard
+                  key={board._id}
+                  board={board}
+                  index={i}
+                  selectionEnabled={isManagerOrAdmin}
+                  selected={isSelected(board._id)}
+                  disabled={listLoading || saving}
+                  onToggleSelect={() => toggleOne(board._id)}
+                />
               ))}
             </div>
           )}

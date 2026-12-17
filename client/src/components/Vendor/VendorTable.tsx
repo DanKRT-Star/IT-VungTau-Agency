@@ -1,6 +1,9 @@
+import { useMemo } from 'react'
 import { usePermissions } from '../../hooks/usePermissions'
+import { useMultiSelect } from '../../hooks/useMultiSelect'
 import { useVendorStore } from '../../stores/useVendorStore'
 import type { Vendor } from '../../types/vendor'
+import { BulkActionBar, SelectionCheckbox } from '../ui/BulkActionBar'
 import {
   AvatarCell,
   DataTable,
@@ -10,15 +13,8 @@ import {
   TableLoadingRow,
   Td,
   Tr,
+  type TableColumn,
 } from '../ui/DataTable'
-
-const COLUMNS = [
-  { label: 'Tên NCC' },
-  { label: 'Mã số thuế' },
-  { label: 'Người hỗ trợ phụ trách' },
-  { label: 'Địa chỉ' },
-  { label: 'Thao tác' },
-]
 
 export function VendorTable({
   vendors,
@@ -29,9 +25,25 @@ export function VendorTable({
   emptyMessage: string
   loading?: boolean
 }) {
-  const { loading: storeLoading, deleteVendor } = useVendorStore()
-  const loading = listLoading ?? storeLoading
+  const { loading: storeLoading, deleteVendor, bulkDeleteVendors } = useVendorStore()
+  const loading = Boolean(listLoading) || storeLoading
   const { canDelete } = usePermissions()
+
+  const selectableIds = useMemo(
+    () => (canDelete ? vendors.map((v) => v._id) : []),
+    [canDelete, vendors]
+  )
+
+  const {
+    selectedIds,
+    selectedCount,
+    allSelected,
+    someSelected,
+    isSelected,
+    toggleOne,
+    toggleAll,
+    clearSelection,
+  } = useMultiSelect(selectableIds)
 
   const handleDelete = (v: Vendor) => {
     if (window.confirm(`Xóa nhà cung cấp "${v.name}"?`)) {
@@ -39,8 +51,56 @@ export function VendorTable({
     }
   }
 
+  const handleBulkDelete = async () => {
+    if (!canDelete || selectedCount === 0) return
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa ${selectedCount} nhà cung cấp đã chọn?`)) return
+    const result = await bulkDeleteVendors(selectedIds)
+    if (result && result.deletedCount > 0) {
+      clearSelection()
+    }
+  }
+
+  const columns: TableColumn[] = [
+    ...(canDelete
+      ? [
+          {
+            label: (
+              <SelectionCheckbox
+                checked={allSelected}
+                indeterminate={someSelected}
+                disabled={loading || selectableIds.length === 0}
+                onChange={toggleAll}
+                aria-label="Chọn tất cả nhà cung cấp trên trang này"
+              />
+            ),
+            className: 'w-10',
+          },
+        ]
+      : []),
+    { label: 'Tên NCC' },
+    { label: 'Mã số thuế' },
+    { label: 'Người hỗ trợ phụ trách' },
+    { label: 'Địa chỉ' },
+    { label: 'Thao tác' },
+  ]
+
   return (
-    <>
+    <div className="space-y-3">
+      {canDelete && (
+        <BulkActionBar
+          selectedCount={selectedCount}
+          totalSelectable={selectableIds.length}
+          allSelected={allSelected}
+          someSelected={someSelected}
+          loading={loading}
+          itemLabel="nhà cung cấp"
+          mobileOnlySelectAll
+          onToggleAll={toggleAll}
+          onClear={clearSelection}
+          onDeleteSelected={() => void handleBulkDelete()}
+        />
+      )}
+
       {/* Mobile Card View */}
       <div className="space-y-3 md:hidden">
         {vendors.length === 0 ? (
@@ -51,19 +111,33 @@ export function VendorTable({
           vendors.map((v) => {
             const supporter =
               typeof v.supporterId === 'object' && v.supporterId !== null ? v.supporterId : null
+            const selected = isSelected(v._id)
 
             return (
               <div
                 key={v._id}
-                className="space-y-2.5 surface rounded-xl p-3.5"
+                className={`space-y-2.5 surface rounded-xl p-3.5 ${
+                  selected ? 'border-rev bg-rev/5' : ''
+                }`}
               >
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-mist-100">{v.name}</p>
-                  <p className="mt-0.5 truncate text-xs text-mist-400">
-                    {supporter
-                      ? `Hỗ trợ: ${supporter.fullName} (${supporter.phone})`
-                      : 'Chưa gán người hỗ trợ'}
-                  </p>
+                <div className="flex items-start gap-2.5">
+                  {canDelete && (
+                    <SelectionCheckbox
+                      checked={selected}
+                      disabled={loading}
+                      onChange={() => toggleOne(v._id)}
+                      aria-label={`Chọn nhà cung cấp ${v.name}`}
+                      className="mt-0.5 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-mist-100">{v.name}</p>
+                    <p className="mt-0.5 truncate text-xs text-mist-400">
+                      {supporter
+                        ? `Hỗ trợ: ${supporter.fullName} (${supporter.phone})`
+                        : 'Chưa gán người hỗ trợ'}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
@@ -84,20 +158,31 @@ export function VendorTable({
 
       {/* Desktop Table View */}
       <div className="hidden md:block">
-        <DataTable columns={COLUMNS}>
+        <DataTable columns={columns}>
           {vendors.length === 0 ? (
             loading ? (
-              <TableLoadingRow colSpan={5} label="Đang tải nhà cung cấp" />
+              <TableLoadingRow colSpan={columns.length} label="Đang tải nhà cung cấp" />
             ) : (
-              <TableEmptyRow colSpan={5}>{emptyMessage}</TableEmptyRow>
+              <TableEmptyRow colSpan={columns.length}>{emptyMessage}</TableEmptyRow>
             )
           ) : (
             vendors.map((v, i) => {
               const supporter =
                 typeof v.supporterId === 'object' && v.supporterId !== null ? v.supporterId : null
+              const selected = isSelected(v._id)
 
               return (
-                <Tr key={v._id} index={i}>
+                <Tr key={v._id} index={i} className={selected ? 'bg-rev/5' : ''}>
+                  {canDelete && (
+                    <Td className="w-10">
+                      <SelectionCheckbox
+                        checked={selected}
+                        disabled={loading}
+                        onChange={() => toggleOne(v._id)}
+                        aria-label={`Chọn nhà cung cấp ${v.name}`}
+                      />
+                    </Td>
+                  )}
                   <Td>
                     <AvatarCell name={v.name} to={`/vendors/${v._id}`} />
                   </Td>
@@ -135,6 +220,6 @@ export function VendorTable({
           )}
         </DataTable>
       </div>
-    </>
+    </div>
   )
 }

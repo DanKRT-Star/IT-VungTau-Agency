@@ -3,6 +3,7 @@ import { projectService } from '../services/projectService'
 import { useBoardStore } from './useBoardStore'
 import { createInitialPagination } from '../types/pagination'
 import { getApiErrorMessage } from '../utils/apiError'
+import { notifyBulkDeleteResult } from '../utils/bulkDelete'
 import type { ProjectState } from '../types/store'
 import type { Project } from '../types/project'
 import { toast } from 'sonner'
@@ -158,6 +159,34 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
       set({ loading: false, error: message })
       toast.error(message)
       return false
+    }
+  },
+
+  bulkDeleteProjects: async (ids) => {
+    try {
+      set({ loading: true, error: null })
+      const result = await projectService.bulkDeleteProjects(ids)
+      const deletedSet = new Set(result.deletedIds)
+      const { lastPageParams, paginatedProjects, pagination } = get()
+      const remainingOnPage = paginatedProjects.filter((p) => !deletedSet.has(p._id)).length
+      set((state) => ({
+        projects: state.projects.filter((p) => !deletedSet.has(p._id)),
+        paginatedProjects: state.paginatedProjects.filter((p) => !deletedSet.has(p._id)),
+        loading: false,
+      }))
+      if (lastPageParams) {
+        const currentPage = lastPageParams.page ?? pagination.page
+        const nextPage = remainingOnPage === 0 && currentPage > 1 ? currentPage - 1 : currentPage
+        await get().fetchProjectsPage({ ...lastPageParams, page: nextPage })
+      }
+      notifyBulkDeleteResult(result, `Đã xóa ${result.deletedCount} dự án`)
+      return result
+    } catch (error) {
+      console.error('Lỗi xảy ra khi bulkDeleteProjects:', error)
+      const message = getApiErrorMessage(error, 'Lỗi xóa hàng loạt dự án')
+      set({ loading: false, error: message })
+      toast.error(message)
+      return null
     }
   },
 

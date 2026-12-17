@@ -1,5 +1,5 @@
 import api from './axios'
-import type { PaginatedResponse } from '../types/pagination'
+import type { BulkDeleteResult, PaginatedResponse } from '../types/pagination'
 import type {
   AddServiceItemsPayload,
   Project,
@@ -68,6 +68,11 @@ export const projectService = {
 
   deleteProject: async (id: string): Promise<void> => {
     await api.delete(`/projects/${id}`)
+  },
+
+  bulkDeleteProjects: async (ids: string[]): Promise<BulkDeleteResult> => {
+    const res = await api.post('/projects/bulk-delete', { ids })
+    return res.data.data
   },
 
   runExpirationReminders: async (): Promise<string> => {

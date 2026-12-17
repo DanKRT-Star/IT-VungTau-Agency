@@ -10,7 +10,7 @@ const ALIGN: Record<Align, string> = {
 }
 
 export interface TableColumn {
-  label: string
+  label: ReactNode
   /** left: chữ · right: số tiền và cột Thao tác · center: hầu như không cần */
   align?: Align
   className?: string

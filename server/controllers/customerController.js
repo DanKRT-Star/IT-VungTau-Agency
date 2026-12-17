@@ -5,6 +5,7 @@ import Invoice from '#models/Invoice.js'
 import Project from '#models/Project.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import { fail, ok, okMessage } from '#utils/response.js'
 import {
   buildPaginationMeta,
@@ -260,4 +261,83 @@ const deleteCustomer = asyncHandler(async (req, res) => {
   return okMessage(res, 'Đã xóa khách hàng')
 })
 
-export { createCustomer, getCustomers, getCustomerById, updateCustomer, deleteCustomer }
+const bulkDeleteCustomers = asyncHandler(async (req, res) => {
+  const parsed = parseBulkIds(req.body?.ids)
+  if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, parsed.error)
+
+  const { validIds, invalidFailures } = partitionObjectIds(
+    parsed.ids,
+    'Không tìm thấy khách hàng'
+  )
+  const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
+
+  const [customers, projectCounts, unpaidCounts] =
+    objectIds.length > 0
+      ? await Promise.all([
+          Customer.find({ _id: { $in: objectIds } }),
+          Project.aggregate([
+            { $match: { customerId: { $in: objectIds } } },
+            { $group: { _id: '$customerId', count: { $sum: 1 } } },
+          ]),
+          Invoice.aggregate([
+            { $match: { customerId: { $in: objectIds }, paymentStatus: 'UNPAID' } },
+            { $group: { _id: '$customerId', count: { $sum: 1 } } },
+          ]),
+        ])
+      : [[], [], []]
+
+  const customerMap = new Map(customers.map((c) => [String(c._id), c]))
+  const projectCountMap = new Map(projectCounts.map((r) => [String(r._id), r.count]))
+  const unpaidCountMap = new Map(unpaidCounts.map((r) => [String(r._id), r.count]))
+
+  const deletable = []
+  const failed = [...invalidFailures]
+
+  for (const id of validIds) {
+    const customer = customerMap.get(id)
+    if (!customer) {
+      failed.push({ id, name: id, reason: 'Không tìm thấy khách hàng' })
+      continue
+    }
+    const blockReason = getDeleteCustomerBlockReason({
+      projectCount: projectCountMap.get(id) || 0,
+      unpaidInvoiceCount: unpaidCountMap.get(id) || 0,
+    })
+    if (blockReason) {
+      failed.push({ id, name: customer.fullName, reason: `${customer.fullName}: ${blockReason}` })
+      continue
+    }
+    deletable.push(customer)
+  }
+
+  const deletedIds = deletable.map((c) => String(c._id))
+  if (deletable.length > 0) {
+    await Customer.deleteMany({ _id: { $in: deletable.map((c) => c._id) } })
+    for (const customer of deletable) {
+      await recordAuditLog({
+        req,
+        action: 'CUSTOMER_DELETE',
+        targetType: 'Customer',
+        targetId: customer._id,
+        targetName: customer.fullName,
+        summary: `Xóa khách hàng "${customer.fullName}"`,
+        details: { changes: getAuditChanges(customer, null, CUSTOMER_AUDIT_FIELDS) },
+      })
+    }
+  }
+
+  return respondBulkDelete(res, {
+    deletedIds,
+    failed,
+    entityLabel: 'khách hàng',
+  })
+})
+
+export {
+  createCustomer,
+  getCustomers,
+  getCustomerById,
+  updateCustomer,
+  deleteCustomer,
+  bulkDeleteCustomers,
+}

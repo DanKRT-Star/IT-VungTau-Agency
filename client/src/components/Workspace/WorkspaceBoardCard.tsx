@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   PROJECT_STATUS_LABEL,
   PROJECT_STATUS_STYLE,
@@ -6,35 +6,72 @@ import {
   ROLE_STYLE,
   idx,
 } from '../../utils/workspace'
+import { SelectionCheckbox } from '../ui/BulkActionBar'
 import type { WorkspaceBoard } from '../../types/workspace'
 
 const MAX_VISIBLE_COLUMNS = 4
 
-export function WorkspaceBoardCard({ board, index }: { board: WorkspaceBoard; index: number }) {
+export function WorkspaceBoardCard({
+  board,
+  index,
+  selectionEnabled = false,
+  selected = false,
+  disabled = false,
+  onToggleSelect,
+}: {
+  board: WorkspaceBoard
+  index: number
+  selectionEnabled?: boolean
+  selected?: boolean
+  disabled?: boolean
+  onToggleSelect?: () => void
+}) {
+  const navigate = useNavigate()
   const visibleColumns = board.columns.slice(0, MAX_VISIBLE_COLUMNS)
   const hiddenCount = board.columns.length - visibleColumns.length
 
   return (
-    <Link
-      to={`/workspace/${board._id}`}
+    <div
       style={idx(index)}
-      className="row-in surface group flex min-w-0 flex-col gap-3 p-4 transition-colors hover:border-rev"
+      onClick={() => navigate(`/workspace/${board._id}`)}
+      className={`row-in surface group flex min-w-0 cursor-pointer flex-col gap-3 p-4 transition-colors hover:border-rev ${
+        selected ? 'border-rev bg-rev/5' : ''
+      }`}
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate text-base font-semibold text-mist-100 hover:text-rev hover:underline">
-            {board.name}
-          </h3>
-          {board.project ? (
-            <p className="truncate text-xs text-mist-400">
-              Dự án: {board.project.projectName}
-              {board.project.customerName ? ` · ${board.project.customerName}` : ''}
-            </p>
-          ) : (
-            <p className="truncate text-xs text-mist-400">
-              {board.description || 'Workspace độc lập'}
-            </p>
+        <div className="flex min-w-0 items-start gap-2.5">
+          {selectionEnabled && board.canManage && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mt-0.5 shrink-0"
+            >
+              <SelectionCheckbox
+                checked={selected}
+                disabled={disabled}
+                onChange={onToggleSelect}
+                aria-label={`Chọn workspace ${board.name}`}
+              />
+            </div>
           )}
+          <div className="min-w-0">
+            <Link
+              to={`/workspace/${board._id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="block truncate text-base font-semibold text-mist-100 hover:text-rev hover:underline"
+            >
+              {board.name}
+            </Link>
+            {board.project ? (
+              <p className="truncate text-xs text-mist-400">
+                Dự án: {board.project.projectName}
+                {board.project.customerName ? ` · ${board.project.customerName}` : ''}
+              </p>
+            ) : (
+              <p className="truncate text-xs text-mist-400">
+                {board.description || 'Workspace độc lập'}
+              </p>
+            )}
+          </div>
         </div>
         <span
           className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${ROLE_STYLE[board.myRole]}`}
@@ -78,8 +115,14 @@ export function WorkspaceBoardCard({ board, index }: { board: WorkspaceBoard; in
           {' · '}
           {board.memberCount} thành viên
         </span>
-        <span className="shrink-0 font-medium text-rev group-hover:underline">Mở bảng →</span>
+        <Link
+          to={`/workspace/${board._id}`}
+          onClick={(e) => e.stopPropagation()}
+          className="shrink-0 font-medium text-rev group-hover:underline"
+        >
+          Mở bảng →
+        </Link>
       </div>
-    </Link>
+    </div>
   )
 }

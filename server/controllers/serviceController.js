@@ -7,6 +7,14 @@ import { fail, ok, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { MAX_BULK_ITEMS, respondBulkDelete } from '#utils/bulkDelete.js'
+import {
+  buildPaginationMeta,
+  buildSearchRegex,
+  getAsString,
+  parsePagination,
+  readSearchQuery,
+} from '#utils/pagination.js'
 
 const VENDOR_FIELDS = 'name taxCode'
 const SERVICE_AUDIT_FIELDS = ['name', 'code', 'description', 'packages']
@@ -156,6 +164,90 @@ const getServices = asyncHandler(async (req, res) => {
     res,
     services.map((s) => withUsage(s, usage))
   )
+})
+
+const parseServiceIdsFilter = (raw) => {
+  if (!raw) return []
+  const parts = Array.isArray(raw) ? raw : String(raw).split(',')
+  return parts.map((item) => String(item).trim()).filter(Boolean)
+}
+
+const getServicePackages = asyncHandler(async (req, res) => {
+  const paging = parsePagination(req.query, { defaultPageSize: 20 })
+  if (paging.error) return fail(res, StatusCodes.BAD_REQUEST, paging.error)
+
+  const search = readSearchQuery(req.query.q)
+  if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
+
+  const serviceIds = parseServiceIdsFilter(req.query.serviceIds)
+  for (const id of serviceIds) {
+    if (!mongoose.isValidObjectId(id)) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Loại dịch vụ lọc không hợp lệ')
+    }
+  }
+
+  const vendorId = getAsString(req.query.vendorId)
+  if (vendorId && !mongoose.isValidObjectId(vendorId)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Nhà cung cấp lọc không hợp lệ')
+  }
+
+  const unitPeriod = getAsString(req.query.unitPeriod)
+  if (unitPeriod && unitPeriod !== 'all' && !['MONTH', 'YEAR'].includes(unitPeriod)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Chu kỳ lọc không hợp lệ')
+  }
+
+  const serviceQuery = serviceIds.length > 0 ? { _id: { $in: serviceIds } } : {}
+  const [services, usage] = await Promise.all([
+    populateService(Service.find(serviceQuery)).sort({ createdAt: -1, _id: -1 }).lean(),
+    getPackageUsage(),
+  ])
+
+  const regex = buildSearchRegex(search.value)
+  const flattened = []
+
+  for (const service of services) {
+    const serviceInfo = {
+      _id: service._id,
+      name: service.name,
+      code: service.code,
+    }
+
+    for (const pkg of service.packages || []) {
+      if (!pkg?._id) continue
+      const pkgVendorId = idString(pkg.vendorId)
+      if (vendorId && pkgVendorId !== vendorId) continue
+      if (unitPeriod && unitPeriod !== 'all' && pkg.unitPeriod !== unitPeriod) continue
+
+      const vendorName =
+        typeof pkg.vendorId === 'object' && pkg.vendorId !== null ? pkg.vendorId.name : ''
+      if (
+        regex &&
+        !regex.test(pkg.packageName || '') &&
+        !regex.test(vendorName || '') &&
+        !regex.test(service.name || '') &&
+        !regex.test(service.code || '')
+      ) {
+        continue
+      }
+
+      flattened.push({
+        ...pkg,
+        activeProjectCount: usage.get(String(pkg._id)) || 0,
+        service: serviceInfo,
+      })
+    }
+  }
+
+  const total = flattened.length
+  const data = paging.all
+    ? flattened
+    : flattened.slice(paging.skip, paging.skip + paging.pageSize)
+
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    data,
+    pagination: buildPaginationMeta(paging, total),
+  })
 })
 
 const updateService = asyncHandler(async (req, res) => {
@@ -389,12 +481,127 @@ const removeServicePackage = asyncHandler(async (req, res) => {
   return ok(res, service)
 })
 
+const bulkRemoveServicePackages = asyncHandler(async (req, res) => {
+  const rawItems = req.body?.items
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng chọn ít nhất một gói dịch vụ để xóa')
+  }
+
+  const seen = new Set()
+  const items = []
+  for (const raw of rawItems) {
+    const serviceId = String(raw?.serviceId ?? '').trim()
+    const packageId = String(raw?.packageId ?? '').trim()
+    if (!serviceId || !packageId) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Danh sách gói dịch vụ không hợp lệ')
+    }
+    const key = `${serviceId}:${packageId}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      items.push({ serviceId, packageId, key })
+    }
+  }
+
+  if (items.length > MAX_BULK_ITEMS) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      `Chỉ có thể xóa tối đa ${MAX_BULK_ITEMS} gói dịch vụ mỗi lượt`
+    )
+  }
+
+  const validServiceIds = [
+    ...new Set(items.filter((i) => mongoose.isValidObjectId(i.serviceId)).map((i) => i.serviceId)),
+  ]
+  const [services, usage] = await Promise.all([
+    validServiceIds.length > 0 ? Service.find({ _id: { $in: validServiceIds } }) : [],
+    getPackageUsage(),
+  ])
+
+  const serviceMap = new Map(services.map((s) => [String(s._id), s]))
+  const deletedIds = []
+  const failed = []
+  const removedByService = new Map()
+
+  for (const item of items) {
+    if (!mongoose.isValidObjectId(item.serviceId) || !mongoose.isValidObjectId(item.packageId)) {
+      failed.push({ id: item.packageId, name: item.packageId, reason: 'Không tìm thấy gói dịch vụ' })
+      continue
+    }
+
+    const service = serviceMap.get(item.serviceId)
+    if (!service) {
+      failed.push({
+        id: item.packageId,
+        name: item.packageId,
+        reason: 'Không tìm thấy loại dịch vụ',
+      })
+      continue
+    }
+
+    const pkg = service.packages.id(item.packageId)
+    if (!pkg) {
+      failed.push({
+        id: item.packageId,
+        name: item.packageId,
+        reason: 'Không tìm thấy gói dịch vụ',
+      })
+      continue
+    }
+
+    const usingCount = usage.get(String(pkg._id)) || 0
+    if (usingCount > 0) {
+      failed.push({
+        id: String(pkg._id),
+        name: pkg.packageName,
+        reason: `Gói "${pkg.packageName}" đang được dùng trong ${usingCount} dự án`,
+      })
+      continue
+    }
+
+    const removedSnapshot = pkg.toObject()
+    service.packages.pull({ _id: pkg._id })
+    deletedIds.push(String(pkg._id))
+    if (!removedByService.has(item.serviceId)) {
+      removedByService.set(item.serviceId, { service, removedPackages: [] })
+    }
+    removedByService.get(item.serviceId).removedPackages.push(removedSnapshot)
+  }
+
+  for (const { service, removedPackages } of removedByService.values()) {
+    await service.save()
+    for (const removedPackage of removedPackages) {
+      await recordAuditLog({
+        req,
+        action: 'SERVICE_PACKAGE_REMOVE',
+        targetType: 'Service',
+        targetId: service._id,
+        targetName: `${service.name} / ${removedPackage.packageName}`,
+        summary: `Xóa gói dịch vụ "${removedPackage.packageName}"`,
+        details: {
+          packageId: removedPackage._id,
+          serviceId: service._id,
+          changes: getAuditChanges(removedPackage, null, PACKAGE_AUDIT_FIELDS),
+        },
+      })
+    }
+  }
+
+  return respondBulkDelete(res, {
+    deletedIds,
+    failed,
+    entityLabel: 'gói dịch vụ',
+  })
+})
+
 export {
   createService,
   getServices,
+  getServicePackages,
   updateService,
   deleteService,
   addServicePackage,
   updateServicePackage,
   removeServicePackage,
+  bulkRemoveServicePackages,
 }

@@ -116,7 +116,9 @@ const processExpirationReminders = async () => {
       // Dự án bị hệ thống tạm dừng: quét tiếp để nhắc các gói còn lại và tự bật lại khi đủ điều kiện
       { status: 'PAUSED', autoPaused: true },
     ],
-  }).populate('customerId')
+  })
+    .populate('customerId')
+    .populate('serviceItems.serviceId')
 
   for (const project of projects) {
     const customerEmail = project.customerId?.email

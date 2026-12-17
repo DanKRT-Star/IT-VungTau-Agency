@@ -21,6 +21,7 @@ export function CustomersPage() {
     loading: mutating,
     fetchCustomersPage,
     deleteCustomer,
+    bulkDeleteCustomers,
     error,
   } = useCustomerStore()
   const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
@@ -118,6 +119,7 @@ export function CustomersPage() {
             canDelete={canDelete}
             onEdit={(customer) => setEditingCustomer(customer)}
             onDelete={handleDeleteCustomer}
+            onBulkDelete={bulkDeleteCustomers}
             emptyMessage={
               !hasFilter
                 ? 'Chưa có khách hàng nào.'

@@ -11,6 +11,15 @@ export interface ServicePackage {
   unitPeriod: 'MONTH' | 'YEAR'
 }
 
+export interface ServicePackageItem extends ServicePackage {
+  _id: string
+  service: {
+    _id: string
+    name: string
+    code: string
+  }
+}
+
 export interface ServiceCatalog {
   _id: string
   name: string

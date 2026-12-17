@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { ServicePackage } from '../../types/service'
 import { formatVND } from '../../utils/format'
 import { Badge } from '../ui/Badge'
+import { SelectionCheckbox } from '../ui/BulkActionBar'
 import { RowActions, RowButton } from '../ui/DataTable'
 
 interface Props {
@@ -13,6 +14,10 @@ interface Props {
   index: number
   canEdit: boolean
   canDelete: boolean
+  selectionEnabled?: boolean
+  selected?: boolean
+  selectDisabledReason?: string | null
+  onToggleSelect?: () => void
   onEdit: () => void
   onRemove: () => void
 }
@@ -24,6 +29,10 @@ export function ServicePackageCard({
   index,
   canEdit,
   canDelete,
+  selectionEnabled = false,
+  selected = false,
+  selectDisabledReason = null,
+  onToggleSelect,
   onEdit,
   onRemove,
 }: Props) {
@@ -32,11 +41,24 @@ export function ServicePackageCard({
   return (
     <div
       style={{ '--i': Math.min(index, 10) } as CSSProperties}
-      className="row-in surface flex flex-col justify-between gap-4 p-4 transition-colors duration-200 hover:border-warning"
+      className={`row-in surface flex flex-col justify-between gap-4 p-4 transition-colors duration-200 hover:border-warning ${
+        selected ? 'border-rev bg-rev/5' : ''
+      }`}
     >
       <div>
         <div className="mb-3 flex items-center justify-between gap-2 border-b border-ink-700 pb-3">
-          <Badge tone="brand">{vendorName}</Badge>
+          <div className="flex min-w-0 items-center gap-2">
+            {selectionEnabled && pkg._id && (
+              <SelectionCheckbox
+                checked={selected}
+                disabled={Boolean(selectDisabledReason)}
+                title={selectDisabledReason || undefined}
+                onChange={onToggleSelect}
+                aria-label={`Chọn gói ${pkg.packageName}`}
+              />
+            )}
+            <Badge tone="brand">{vendorName}</Badge>
+          </div>
           <span className="shrink-0 text-xs text-mist-400">
             {pkg.unitPeriod === 'YEAR' ? 'Theo năm' : 'Theo tháng'}
           </span>

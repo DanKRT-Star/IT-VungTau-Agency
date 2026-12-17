@@ -5,6 +5,7 @@ import {
   getProjectById,
   updateProject,
   deleteProject,
+  bulkDeleteProjects,
 } from '#controllers/projectController.js'
 import {
   addServiceItems,
@@ -27,6 +28,7 @@ const leadOrAdmin = requireProjectAccess(['ADMIN', 'LEAD'])
 
 router.get('/', authorizeRole('admin', 'pm', 'dev'), getProjects)
 router.post('/', authorizeRole('admin', 'pm'), createProject)
+router.post('/bulk-delete', authorizeRole('admin'), bulkDeleteProjects)
 router.post('/reminders/run', authorizeRole('admin'), runReminderCheck)
 
 router.get('/:id', requireProjectAccess(), getProjectById)

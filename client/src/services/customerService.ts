@@ -1,6 +1,6 @@
 import api from './axios'
 import type { Customer } from '../types/customer'
-import type { PaginatedResponse } from '../types/pagination'
+import type { BulkDeleteResult, PaginatedResponse } from '../types/pagination'
 
 export interface CustomerListParams {
   page?: number
@@ -46,5 +46,10 @@ export const customerService = {
 
   deleteCustomer: async (id: string): Promise<void> => {
     await api.delete(`/customers/${id}`)
+  },
+
+  bulkDeleteCustomers: async (ids: string[]): Promise<BulkDeleteResult> => {
+    const res = await api.post('/customers/bulk-delete', { ids })
+    return res.data.data
   },
 }

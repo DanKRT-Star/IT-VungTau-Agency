@@ -50,6 +50,7 @@ import {
 import { getLinkedWorkspace } from '#services/workspaceService.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import {
   buildPaginationMeta,
   buildSearchRegex,
@@ -658,6 +659,26 @@ const updateProject = asyncHandler(async (req, res) => {
   return respondWithProject(res, current._id)
 })
 
+const buildDeleteProjectAuditDetails = (project) => ({
+  projectName: project.projectName,
+  customerId: project.customerId,
+  itemCount: project.serviceItems?.length || 0,
+  changes: [
+    { field: 'projectName', before: project.projectName, after: null },
+    { field: 'customerId', before: project.customerId, after: null },
+    { field: 'websiteDevFee', before: project.websiteDevFee, after: null },
+    { field: 'websiteDevCost', before: project.websiteDevCost, after: null },
+    { field: 'discount', before: project.discount, after: null },
+    ...(project.serviceItems || []).map((item, index) => ({
+      field: `Gói dịch vụ ${index + 1}`,
+      before:
+        `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
+        `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`,
+      after: null,
+    })),
+  ],
+})
+
 const deleteProject = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
@@ -683,27 +704,75 @@ const deleteProject = asyncHandler(async (req, res) => {
     targetId: project._id,
     targetName: project.projectName,
     summary: `Xóa dự án "${project.projectName}"`,
-    details: {
-      projectName: project.projectName,
-      customerId: project.customerId,
-      itemCount: project.serviceItems?.length || 0,
-      changes: [
-        { field: 'projectName', before: project.projectName, after: null },
-        { field: 'customerId', before: project.customerId, after: null },
-        { field: 'websiteDevFee', before: project.websiteDevFee, after: null },
-        { field: 'websiteDevCost', before: project.websiteDevCost, after: null },
-        { field: 'discount', before: project.discount, after: null },
-        ...(project.serviceItems || []).map((item, index) => ({
-          field: `Gói dịch vụ ${index + 1}`,
-          before:
-            `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
-            `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`,
-          after: null,
-        })),
-      ],
-    },
+    details: buildDeleteProjectAuditDetails(project),
   })
   return okMessage(res, 'Đã xóa dự án')
 })
 
-export { createProject, getProjects, getProjectById, updateProject, deleteProject }
+const bulkDeleteProjects = asyncHandler(async (req, res) => {
+  const parsed = parseBulkIds(req.body?.ids)
+  if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, parsed.error)
+
+  const { validIds, invalidFailures } = partitionObjectIds(parsed.ids, 'Không tìm thấy dự án')
+  const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
+
+  const projects = objectIds.length > 0 ? await Project.find({ _id: { $in: objectIds } }) : []
+  const projectMap = new Map(projects.map((p) => [String(p._id), p]))
+
+  const deletable = []
+  const failed = [...invalidFailures]
+  const now = new Date()
+
+  for (const id of validIds) {
+    const project = projectMap.get(id)
+    if (!project) {
+      failed.push({ id, name: id, reason: 'Không tìm thấy dự án' })
+      continue
+    }
+    const blockReason = getDeleteProjectBlockReason(project, now)
+    if (blockReason) {
+      failed.push({ id, name: project.projectName, reason: `${project.projectName}: ${blockReason}` })
+      continue
+    }
+    deletable.push(project)
+  }
+
+  const deletedIds = deletable.map((p) => String(p._id))
+  if (deletable.length > 0) {
+    const deletableObjectIds = deletable.map((p) => p._id)
+    await mongoose.connection.transaction(async (session) => {
+      await Workspace.updateMany(
+        { projectId: { $in: deletableObjectIds } },
+        { $set: { projectId: null } },
+        { session }
+      )
+      await Project.deleteMany({ _id: { $in: deletableObjectIds } }, { session })
+    })
+    for (const project of deletable) {
+      await recordAuditLog({
+        req,
+        action: 'PROJECT_DELETE',
+        targetType: 'Project',
+        targetId: project._id,
+        targetName: project.projectName,
+        summary: `Xóa dự án "${project.projectName}"`,
+        details: buildDeleteProjectAuditDetails(project),
+      })
+    }
+  }
+
+  return respondBulkDelete(res, {
+    deletedIds,
+    failed,
+    entityLabel: 'dự án',
+  })
+})
+
+export {
+  createProject,
+  getProjects,
+  getProjectById,
+  updateProject,
+  deleteProject,
+  bulkDeleteProjects,
+}
