@@ -1,6 +1,7 @@
 import api from './axios'
 import type { BulkDeleteResult, PaginatedResponse } from '../types/pagination'
 import type {
+  BulkAddMembersResult,
   WorkspaceBoard,
   WorkspaceCreatePayload,
   WorkspaceMemberItem,
@@ -83,6 +84,14 @@ export const workspaceService = {
   ): Promise<WorkspaceMemberItem[]> => {
     const res = await api.post(`/workspace/${workspaceId}/members`, payload)
     return res.data.data || []
+  },
+
+  addMembersBulk: async (
+    workspaceId: string,
+    members: { userId: string; role?: WorkspaceMemberRole }[]
+  ): Promise<BulkAddMembersResult> => {
+    const res = await api.post(`/workspace/${workspaceId}/members/bulk`, { members })
+    return res.data.data
   },
 
   updateMemberRole: async (

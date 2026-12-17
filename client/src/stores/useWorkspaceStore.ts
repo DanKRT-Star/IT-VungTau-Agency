@@ -268,6 +268,29 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     }
   },
 
+  addMembersBulk: async (workspaceId, members) => {
+    try {
+      set({ saving: true, error: null })
+      const result = await workspaceService.addMembersBulk(workspaceId, members)
+      set((state) => ({
+        membersByWorkspace: { ...state.membersByWorkspace, [workspaceId]: result.members },
+        saving: false,
+      }))
+      if (result.addedCount > 0) toast.success(`Đã thêm ${result.addedCount} thành viên`)
+      if (result.skipped.length > 0) {
+        toast.warning(`Bỏ qua ${result.skipped.length} người`, {
+          description: result.skipped.map((s) => s.reason).join('; '),
+        })
+      }
+      return result
+    } catch (error) {
+      const message = getApiErrorMessage(error, 'Lỗi thêm thành viên')
+      set({ saving: false, error: message })
+      toast.error(message)
+      return null
+    }
+  },
+
   updateMemberRole: async (workspaceId, memberId, role) => {
     try {
       set({ saving: true, error: null })

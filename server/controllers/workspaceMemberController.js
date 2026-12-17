@@ -163,4 +163,100 @@ const removeMember = asyncHandler(async (req, res) => {
   return ok(res, await getWorkspaceMembersList(workspaceId))
 })
 
-export { listMembers, addMember, updateMemberRole, removeMember }
+const MAX_BULK_MEMBERS = 50
+
+// POST /workspace/:id/members/bulk
+// body: { members: [{ userId, role? }, ...] }
+const addMembersBulk = asyncHandler(async (req, res) => {
+  const { workspaceId } = req.workspaceAccess
+  const input = req.body?.members
+
+  if (!Array.isArray(input) || input.length === 0) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Danh sách thành viên không hợp lệ')
+  }
+  if (input.length > MAX_BULK_MEMBERS) {
+    return fail(res, StatusCodes.BAD_REQUEST, `Mỗi lượt mời tối đa ${MAX_BULK_MEMBERS} người`)
+  }
+
+  const skipped = [] // { userId, reason }
+
+  // Chuẩn hóa + bỏ trùng + loại id sai định dạng
+  const wanted = new Map() // userId -> role
+  for (const item of input) {
+    const userId = String(item?.userId ?? '')
+    if (!mongoose.isValidObjectId(userId)) {
+      skipped.push({ userId, reason: 'userId không hợp lệ' })
+      continue
+    }
+    if (wanted.has(userId)) continue
+    wanted.set(userId, item?.role ?? 'MEMBER')
+  }
+
+  const ids = [...wanted.keys()]
+  const [users, existing] = await Promise.all([
+    User.find({ _id: { $in: ids }, isActive: true }).select('_id username displayName role').lean(),
+    WorkspaceMember.find({ workspaceId, userId: { $in: ids } }).select('userId').lean(),
+  ])
+  const userById = new Map(users.map((u) => [String(u._id), u]))
+  const existingIds = new Set(existing.map((row) => String(row.userId)))
+
+  const toInsert = []
+  for (const [userId, role] of wanted) {
+    const user = userById.get(userId)
+    if (!user) {
+      skipped.push({ userId, reason: 'Không tìm thấy người dùng hoặc tài khoản đang bị khóa' })
+    } else if (user.role === 'admin') {
+      skipped.push({ userId, reason: 'Quản trị viên đã có toàn quyền trên mọi workspace' })
+    } else if (existingIds.has(userId)) {
+      skipped.push({ userId, reason: 'Đã có trong workspace' })
+    } else {
+      const roleError = validateRoleForUser(role, user)
+      if (roleError) skipped.push({ userId, reason: roleError })
+      else toInsert.push({ workspaceId, userId: user._id, role, addedBy: req.user?._id || null })
+    }
+  }
+
+  if (toInsert.length > 0) {
+    try {
+      await WorkspaceMember.insertMany(toInsert, { ordered: false })
+    } catch (error) {
+      // 11000: có người vừa được thêm ở request khác (race), bỏ qua
+      if (error?.code !== 11000 && !error?.writeErrors?.every((e) => e.code === 11000)) throw error
+    }
+  }
+
+  // Xác nhận lại trong DB ai đã thực sự nằm trong workspace
+  const insertedIds = toInsert.map((doc) => doc.userId)
+  const nowInDb = new Set(
+    (await WorkspaceMember.find({ workspaceId, userId: { $in: insertedIds } })
+      .select('userId')
+      .lean()
+    ).map((row) => String(row.userId))
+  )
+  const added = toInsert.filter((doc) => nowInDb.has(String(doc.userId)))
+
+  if (added.length > 0) {
+    const names = added.map((doc) => displayNameOf(userById.get(String(doc.userId))))
+    await logMemberAction(
+      req,
+      'WORKSPACE_MEMBER_ADD',
+      `Thêm ${added.length} thành viên vào workspace: ${names.join(', ')}`,
+      {
+        workspaceId,
+        members: added.map((doc) => ({ userId: doc.userId, role: doc.role })),
+      }
+    )
+  }
+
+  // 201 nếu thêm được ít nhất 1 người, 200 nếu không ai được thêm
+  return res.status(added.length > 0 ? StatusCodes.CREATED : StatusCodes.OK).json({
+    success: true,
+    data: {
+      members: await getWorkspaceMembersList(workspaceId),
+      addedCount: added.length,
+      skipped,
+    },
+  })
+})
+
+export { listMembers, addMember, addMembersBulk, updateMemberRole, removeMember }

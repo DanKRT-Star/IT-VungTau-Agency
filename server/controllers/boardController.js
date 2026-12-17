@@ -36,9 +36,19 @@ const logColumnAction = async (req, action, summary, details) => {
 // Đổi cờ "cột hoàn thành" thì đồng bộ mốc hoàn thành (KPI) của các thẻ đang nằm trong cột
 const syncColumnCompletion = (boardId, columnId, isDone, userId) =>
   isDone
-    ? Card.updateMany({ boardId, columnId, completedAt: null }, [
-        { $set: { completedAt: '$$NOW', completedBy: userId, completedAssignees: '$assignees' } },
-      ])
+    ? Card.updateMany(
+        { boardId, columnId, completedAt: null },
+        [
+          {
+            $set: {
+              completedAt: '$$NOW',
+              completedBy: userId,
+              completedAssignees: '$assignees',
+            },
+          },
+        ],
+        { updatePipeline: true }
+      )
     : Card.updateMany(
         { boardId, columnId },
         { $set: { completedAt: null, completedBy: null, completedAssignees: [] } }
@@ -216,4 +226,4 @@ const deleteColumn = handle(async (req, res) => {
   return respondWithBoard(res, board)
 })
 
-export { getBoard, createColumn, updateColumn, reorderColumns, deleteColumn }
+export { getBoard, createColumn, updateColumn, reorderColumns, deleteColumn }

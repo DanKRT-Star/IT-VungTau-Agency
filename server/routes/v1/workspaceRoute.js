@@ -14,6 +14,7 @@ import {
   addMember,
   updateMemberRole,
   removeMember,
+  addMembersBulk,
 } from '#controllers/workspaceMemberController.js'
 import { authorizeRole } from '#middlewares/authMiddleWare.js'
 import { requireWorkspaceAccess } from '#utils/workspaceAccess.js'
@@ -72,6 +73,7 @@ router.delete('/:id/project', manager, leadOrAdmin, unlinkProject)
 router.get('/:id/members', anyMember, listMembers)
 router.post('/:id/members', manager, leadOrAdmin, addMember)
 router.patch('/:id/members/:memberId', manager, leadOrAdmin, updateMemberRole)
+router.post('/:id/members/bulk', manager, leadOrAdmin, addMembersBulk)
 router.delete('/:id/members/:memberId', manager, leadOrAdmin, removeMember)
 
 // Bảng công việc & thẻ

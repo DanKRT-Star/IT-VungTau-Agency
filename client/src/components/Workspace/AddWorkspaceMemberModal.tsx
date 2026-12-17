@@ -1,8 +1,18 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStaffStore } from '../../stores/useStaffStore'
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore'
 import type { WorkspaceMemberRole } from '../../types/workspace'
 import { FormModal } from '../ui/FormModal'
+import { ListToolbar } from '../ui/ListToolbar'
+import {
+  AvatarCell,
+  DataTable,
+  TableEmptyRow,
+  TableLoadingRow,
+  Td,
+  Tr,
+  type TableColumn,
+} from '../ui/DataTable'
 
 interface AddWorkspaceMemberModalProps {
   workspaceId: string
@@ -11,6 +21,16 @@ interface AddWorkspaceMemberModalProps {
   onClose: () => void
 }
 
+// Bỏ dấu tiếng Việt + chữ thường để tìm "nguyen" ra được "Nguyễn"
+const normalize = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim()
+
 export function AddWorkspaceMemberModal({
   workspaceId,
   existingUserIds,
@@ -18,9 +38,10 @@ export function AddWorkspaceMemberModal({
   onClose,
 }: AddWorkspaceMemberModalProps) {
   const { staffAccounts, fetchStaffAccounts, loading: staffLoading } = useStaffStore()
-  const { addMember, saving: submitting } = useWorkspaceStore()
+  const { addMembersBulk, saving: submitting } = useWorkspaceStore()
 
-  const [selectedUserId, setSelectedUserId] = useState('')
+  const [query, setQuery] = useState('')
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [role, setRole] = useState<WorkspaceMemberRole>('MEMBER')
 
   useEffect(() => {
@@ -29,67 +50,146 @@ export function AddWorkspaceMemberModal({
 
   const availableUsers = useMemo(() => {
     const existingSet = new Set(existingUserIds)
-    return staffAccounts.filter(
-      (u) => u.isActive && !existingSet.has(u._id)
-    )
+    return staffAccounts.filter((u) => u.isActive && !existingSet.has(u._id))
   }, [staffAccounts, existingUserIds])
 
-  const selectedUser = useMemo(
-    () => availableUsers.find((u) => u._id === selectedUserId) || null,
-    [availableUsers, selectedUserId]
+  const filteredUsers = useMemo(() => {
+    const keyword = normalize(query)
+    if (!keyword) return availableUsers
+    return availableUsers.filter((u) =>
+      normalize(`${u.displayName ?? ''} ${u.username} ${u.role}`).includes(keyword)
+    )
+  }, [availableUsers, query])
+
+  // Người đã chọn vẫn được giữ khi đổi từ khóa tìm kiếm
+  const selectedUsers = useMemo(
+    () => availableUsers.filter((u) => selectedIds.has(u._id)),
+    [availableUsers, selectedIds]
   )
-  const canBeLead = selectedUser?.role === 'pm'
 
-  const handleSelectUser = (nextId: string) => {
-    setSelectedUserId(nextId)
-    const nextUser = availableUsers.find((u) => u._id === nextId)
-    if (role === 'LEAD' && nextUser?.role !== 'pm') {
-      setRole('MEMBER')
+  // Chỉ cho chọn LEAD khi tất cả người đã chọn đều là tài khoản PM
+  const canBeLead = selectedUsers.length > 0 && selectedUsers.every((u) => u.role === 'pm')
+  const effectiveRole: WorkspaceMemberRole = role === 'LEAD' && !canBeLead ? 'MEMBER' : role
+
+  const filteredIds = filteredUsers.map((u) => u._id)
+  const selectedInFiltered = filteredIds.filter((id) => selectedIds.has(id)).length
+  const allFilteredSelected = filteredIds.length > 0 && selectedInFiltered === filteredIds.length
+
+  const selectAllRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = selectedInFiltered > 0 && !allFilteredSelected
     }
-  }
+  }, [selectedInFiltered, allFilteredSelected])
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!selectedUserId) return
-    const ok = await addMember(workspaceId, { userId: selectedUserId, role })
-    if (ok) {
+  const toggleUser = (id: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  // Chọn / bỏ chọn tất cả người đang hiển thị (theo kết quả lọc)
+  const toggleAllFiltered = () =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (allFilteredSelected) filteredIds.forEach((id) => next.delete(id))
+      else filteredIds.forEach((id) => next.add(id))
+      return next
+    })
+
+  const handleSubmit = async () => {
+    if (selectedUsers.length === 0) return
+    const result = await addMembersBulk(
+      workspaceId,
+      selectedUsers.map((u) => ({ userId: u._id, role: effectiveRole }))
+    )
+    // Không ai được thêm: giữ modal mở để chọn lại (toast đã báo lý do)
+    if (result && result.addedCount > 0) {
       onAdded?.()
       onClose()
     }
   }
 
+  const columns: TableColumn[] = [
+    {
+      label: (
+        <input
+          ref={selectAllRef}
+          type="checkbox"
+          checked={allFilteredSelected}
+          disabled={filteredIds.length === 0 || submitting}
+          onChange={toggleAllFiltered}
+          aria-label="Chọn tất cả nhân viên đang hiển thị"
+        />
+      ),
+      className: 'w-10',
+    },
+    { label: 'Nhân viên' },
+    { label: 'Tài khoản' },
+    { label: 'Loại', className: 'w-24' },
+  ]
+
   return (
     <FormModal
       title="Thêm thành viên vào workspace"
       onClose={onClose}
-      maxWidth="max-w-md"
+      maxWidth="max-w-2xl"
       busy={submitting}
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <label className="grid gap-1.5 text-xs font-medium text-mist-300">
-          Nhân viên
-          <select
-            value={selectedUserId}
-            onChange={(e) => handleSelectUser(e.target.value)}
-            disabled={staffLoading || submitting}
-            className="field h-10"
-            required
-          >
-            <option value="">
-              {staffLoading ? 'Đang tải danh sách...' : '-- Chọn nhân viên --'}
-            </option>
-            {availableUsers.map((u) => (
-              <option key={u._id} value={u._id}>
-                {u.displayName} (@{u.username} - {u.role.toUpperCase()})
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="space-y-4">
+        <ListToolbar
+          query={query}
+          onQueryChange={setQuery}
+          placeholder="Tìm theo tên hoặc tài khoản"
+        />
+
+        <div className="max-h-80 overflow-y-auto rounded-xl">
+          <DataTable columns={columns} minWidth="min-w-120">
+            {staffLoading ? (
+              <TableLoadingRow colSpan={columns.length} rows={4} />
+            ) : filteredUsers.length === 0 ? (
+              <TableEmptyRow colSpan={columns.length}>
+                {availableUsers.length === 0
+                  ? 'Tất cả nhân viên đã có trong workspace'
+                  : 'Không có nhân viên khớp với từ khóa'}
+              </TableEmptyRow>
+            ) : (
+              filteredUsers.map((u) => {
+                const checked = selectedIds.has(u._id)
+                return (
+                  <Tr
+                    key={u._id}
+                    className={`cursor-pointer ${checked ? 'bg-rev/5' : ''}`}
+                    onClick={() => !submitting && toggleUser(u._id)}
+                  >
+                    <Td>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={submitting}
+                        onChange={() => toggleUser(u._id)}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Chọn ${u.displayName || u.username}`}
+                      />
+                    </Td>
+                    <Td>
+                      <AvatarCell name={u.displayName || u.username} />
+                    </Td>
+                    <Td className="text-xs text-mist-300">@{u.username}</Td>
+                    <Td className="text-xs text-mist-300">{u.role.toUpperCase()}</Td>
+                  </Tr>
+                )
+              })
+            )}
+          </DataTable>
+        </div>
 
         <label className="grid gap-1.5 text-xs font-medium text-mist-300">
-          Vai trò trong workspace
+          Vai trò trong workspace (áp dụng cho tất cả người đã chọn)
           <select
-            value={role}
+            value={effectiveRole}
             onChange={(e) => setRole(e.target.value as WorkspaceMemberRole)}
             disabled={submitting}
             className="field h-10"
@@ -97,20 +197,32 @@ export function AddWorkspaceMemberModal({
             <option value="MEMBER">Thành viên (MEMBER)</option>
             <option value="VIEWER">Chỉ xem (VIEWER)</option>
             <option value="LEAD" disabled={!canBeLead}>
-              Phụ trách / Lead (LEAD){!canBeLead ? ' — chỉ tài khoản PM' : ''}
+              Phụ trách / Lead (LEAD){!canBeLead ? ' — chỉ khi tất cả người chọn là PM' : ''}
             </option>
           </select>
         </label>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} disabled={submitting} className="btn btn-ghost">
-            Hủy
-          </button>
-          <button type="submit" disabled={!selectedUserId || submitting} className="btn btn-soft">
-            {submitting ? 'Đang thêm...' : 'Thêm thành viên'}
-          </button>
+        <div className="flex items-center justify-between gap-2 pt-2">
+          <span className="text-xs text-mist-400">Đã chọn {selectedUsers.length} người</span>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} disabled={submitting} className="btn btn-ghost">
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSubmit()}
+              disabled={selectedUsers.length === 0 || submitting}
+              className="btn btn-soft"
+            >
+              {submitting
+                ? 'Đang thêm...'
+                : selectedUsers.length > 0
+                  ? `Thêm ${selectedUsers.length} thành viên`
+                  : 'Thêm thành viên'}
+            </button>
+          </div>
         </div>
-      </form>
+      </div>
     </FormModal>
   )
 }

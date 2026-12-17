@@ -793,7 +793,7 @@ export function BoardDetailPage() {
                           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
                             m.role === 'LEAD'
                               ? 'bg-rev/15 text-rev'
-                              : 'bg-ink-700 text-mist-200'
+                              : 'bg-ink-700'
                           }`}
                         >
                           {name.slice(0, 2).toUpperCase()}

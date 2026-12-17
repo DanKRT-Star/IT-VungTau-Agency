@@ -29,6 +29,7 @@ import type { WorkspaceListParams } from '../services/workspaceService'
 import type { StatsOverview } from './stats'
 import type { Board } from "./board"
 import type {
+  BulkAddMembersResult,
   WorkspaceBoard,
   WorkspaceCreatePayload,
   WorkspaceMemberItem,
@@ -288,6 +289,10 @@ export interface WorkspaceState {
     workspaceId: string,
     payload: { userId: string; role?: WorkspaceMemberRole }
   ) => Promise<boolean>
+  addMembersBulk: (
+    workspaceId: string,
+    members: { userId: string; role?: WorkspaceMemberRole }[]
+  ) => Promise<BulkAddMembersResult | null>
   updateMemberRole: (
     workspaceId: string,
     memberId: string,

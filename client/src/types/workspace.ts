@@ -82,3 +82,9 @@ export interface WorkspaceUpdatePayload {
   name?: string
   description?: string
 }
+
+export interface BulkAddMembersResult {
+  members: WorkspaceMemberItem[]
+  addedCount: number
+  skipped: { userId: string; reason: string }[]
+}
