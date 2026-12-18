@@ -15,6 +15,7 @@ import {
 const ROLE_LABELS = {
   pm: 'Project Manager',
   dev: 'Developer',
+  sales: 'Sale'
 }
 
 const COLUMNS = [

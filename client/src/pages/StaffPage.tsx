@@ -12,7 +12,7 @@ import { useStaffStore } from '../stores/useStaffStore'
 import { DEFAULT_PAGE_SIZE } from '../types/pagination'
 import type { StaffAccount } from '../types/auth'
 
-type RoleFilter = 'all' | 'dev' | 'pm'
+type RoleFilter = 'all' | 'dev' | 'pm' | 'sales'
 
 export function StaffPage() {
   const token = useAuthStore((state) => state.accessToken)

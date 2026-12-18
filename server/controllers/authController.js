@@ -3,8 +3,11 @@ import jwt from 'jsonwebtoken'
 import { StatusCodes } from 'http-status-codes'
 import User from '#models/User.js'
 import Session from '#models/Session.js'
+import Customer from '#models/Customer.js'
 import Project from '#models/Project.js'
 import StaffPresence from '#models/StaffPresence.js'
+import OtpChallenge from '#models/OtpChallenge.js'
+import { sendLoginOtpEmail } from '#services/emailService.js'
 import { fail } from '#utils/response.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { closeOpenPresence } from '#utils/staffPresence.js'
@@ -17,6 +20,20 @@ import {
 } from '#utils/refreshToken.js'
 import { STAFF_ROLES, BCRYPT_COST, MIN_PASSWORD_LENGTH } from '#utils/constants.js'
 import { revokeSessions } from '#utils/sessions.js'
+import {
+  OTP_LENGTH,
+  OTP_TTL_MS,
+  OTP_MAX_ATTEMPTS,
+  OTP_RESEND_COOLDOWN_MS,
+  OTP_MAX_RESENDS,
+  generateOtp,
+  generateChallengeToken,
+  hashChallengeToken,
+  hashOtp,
+  verifyOtpHash,
+  maskEmail,
+  isOtpEnabled,
+} from '#utils/otp.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
   buildPaginationMeta,
@@ -68,9 +85,12 @@ const toStaffUser = (user) => ({
 const countManagedProjects = (userId) =>
   Project.countDocuments({ leadId: userId, archivedAt: null })
 
+const countAssignedCustomers = (userId) => Customer.countDocuments({ supportStaffIds: userId })
+
 const STAFF_ROLE_SEARCH_LABELS = {
   pm: 'Project Manager',
   dev: 'Developer',
+  sales: 'Kinh doanh',
 }
 
 const getStaffAccounts = asyncHandler(async (req, res) => {
@@ -154,7 +174,7 @@ const createStaffAccount = asyncHandler(async (req, res) => {
   const normalizedPhone = phone ? String(phone).trim() || undefined : undefined
   const normalizedRole = String(role).trim().toLowerCase()
   if (!STAFF_ROLES.includes(normalizedRole)) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM hoặc Dev.')
+    return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM, Dev hoặc Kinh doanh.')
   }
 
   const conditions = [{ username: normalizedUsername }, { email: normalizedEmail }]
@@ -244,11 +264,11 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
   }
   if (Object.hasOwn(body, 'role')) {
     if (typeof body.role !== 'string') {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM hoặc Dev.')
+      return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM, Dev hoặc Kinh doanh.')
     }
     const role = body.role.trim().toLowerCase()
     if (!STAFF_ROLES.includes(role)) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM hoặc Dev.')
+      return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM, Dev hoặc Kinh doanh.')
     }
     set.role = role
   }
@@ -272,6 +292,18 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
         res,
         StatusCodes.CONFLICT,
         `Không thể đổi vai trò: PM này đang phụ trách ${managedCount} dự án. Hãy chuyển người phụ trách sang PM khác trước.`
+      )
+    }
+  }
+
+  // PM / kinh doanh đang được gán phụ trách khách hàng thì không đổi sang vai trò khác (khách hàng sẽ thiếu người phụ trách)
+  if (set.role && set.role !== user.role && ['pm', 'sales'].includes(user.role)) {
+    const assignedCount = await countAssignedCustomers(user._id)
+    if (assignedCount > 0) {
+      return fail(
+        res,
+        StatusCodes.CONFLICT,
+        `Không thể đổi vai trò: nhân viên này đang phụ trách ${assignedCount} khách hàng. Hãy chuyển khách hàng sang người khác trước.`
       )
     }
   }
@@ -367,6 +399,46 @@ const deactivateStaffAccount = asyncHandler(async (req, res) => {
   })
 })
 
+// Tạo phiên đăng nhập thật (session + refresh cookie + access token). Chỉ gọi khi đã qua đủ bước xác thực.
+const completeSignIn = async (req, res, user, { twoFactor = false } = {}) => {
+  const newRefreshToken = generateRefreshToken()
+  const authSession = await Session.create({
+    userId: user._id,
+    refreshToken: hashRefreshToken(newRefreshToken),
+    expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL),
+  })
+  const accessToken = signAccessToken(user, authSession._id)
+
+  if (STAFF_ROLES.includes(user.role)) {
+    const now = new Date()
+    await StaffPresence.create({
+      userId: user._id,
+      authSessionId: authSession._id,
+      startedAt: now,
+      lastActivityAt: now,
+    })
+  }
+
+  await recordAuditLog({
+    req,
+    actorId: user._id,
+    action: 'AUTH_LOGIN',
+    targetType: 'User',
+    targetId: user._id,
+    targetName: user.displayName,
+    summary: `Đăng nhập thành công với tài khoản "${user.username}"`,
+    details: { username: user.username, role: user.role, twoFactor },
+  })
+
+  res.cookie('refreshToken', newRefreshToken, getRefreshCookieOptions())
+
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    message: `Chào mừng ${user.displayName} đã đăng nhập!`,
+    accessToken,
+    user: toPublicUser(user),
+  })}
+
 const signIn = asyncHandler(async (req, res) => {
   const { username, password } = req.body
   if (!username || !password) {
@@ -420,22 +492,35 @@ const signIn = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
   }
 
-  const newRefreshToken = generateRefreshToken()
-  const authSession = await Session.create({
-    userId: user._id,
-    refreshToken: hashRefreshToken(newRefreshToken),
-    expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL),
-  })
-  const accessToken = signAccessToken(user, authSession._id)
+  // Mật khẩu đúng -> chưa cấp phiên, gửi OTP qua email và chờ bước xác thực thứ 2
+  if (!isOtpEnabled()) return completeSignIn(req, res, user)
 
-  if (STAFF_ROLES.includes(user.role)) {
-    const now = new Date()
-    await StaffPresence.create({
-      userId: user._id,
-      authSessionId: authSession._id,
-      startedAt: now,
-      lastActivityAt: now,
+  // Mỗi tài khoản chỉ giữ 1 challenge đang chờ
+  await OtpChallenge.deleteMany({ userId: user._id })
+
+  const otp = generateOtp()
+  const challengeToken = generateChallengeToken()
+  const tokenHash = hashChallengeToken(challengeToken)
+  const now = Date.now()
+  const challenge = await OtpChallenge.create({
+    userId: user._id,
+    tokenHash,
+    otpHash: hashOtp(otp, tokenHash),
+    expiresAt: new Date(now + OTP_TTL_MS),
+    resendAvailableAt: new Date(now + OTP_RESEND_COOLDOWN_MS),
+  })
+
+  try {
+    await sendLoginOtpEmail({
+      to: user.email,
+      displayName: user.displayName,
+      otp,
+      ttlSeconds: OTP_TTL_MS / 1000,
     })
+  } catch (error) {
+    await OtpChallenge.deleteOne({ _id: challenge._id })
+    console.error('[OTP] Lỗi gửi mail:', error.message)
+    return fail(res, StatusCodes.SERVICE_UNAVAILABLE, 'Không gửi được mã OTP. Vui lòng thử lại sau.')
   }
 
   await recordAuditLog({
@@ -445,17 +530,163 @@ const signIn = asyncHandler(async (req, res) => {
     targetType: 'User',
     targetId: user._id,
     targetName: user.displayName,
-    summary: `Đăng nhập thành công với tài khoản "${user.username}"`,
-    details: { username: user.username, role: user.role },
+    summary: `Đã gửi mã OTP đăng nhập tới email của "${user.username}"`,
+    details: { username: user.username, step: 'otp_sent' },
   })
-
-  res.cookie('refreshToken', newRefreshToken, getRefreshCookieOptions())
 
   return res.status(StatusCodes.OK).json({
     success: true,
-    message: `Chào mừng ${user.displayName} đã đăng nhập!`,
-    accessToken,
-    user: toPublicUser(user),
+    requiresOtp: true,
+    message: 'Mã OTP đã được gửi tới email của bạn.',
+    challengeToken,
+    email: maskEmail(user.email),
+    expiresInSeconds: OTP_TTL_MS / 1000,
+    resendAfterSeconds: OTP_RESEND_COOLDOWN_MS / 1000,
+  })
+})
+
+const readOtp = (value) => String(value ?? '').trim()
+
+const verifyOtp = asyncHandler(async (req, res) => {
+  const { challengeToken } = req.body || {}
+  const otp = readOtp(req.body?.otp)
+  if (typeof challengeToken !== 'string' || !challengeToken) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Thiếu phiên xác thực. Vui lòng đăng nhập lại.')
+  }
+  if (!new RegExp(`^\\d{${OTP_LENGTH}}$`).test(otp)) {
+    return fail(res, StatusCodes.BAD_REQUEST, `Mã OTP gồm ${OTP_LENGTH} chữ số.`)
+  }
+
+  const tokenHash = hashChallengeToken(challengeToken)
+  const now = new Date()
+
+  // Tăng số lần thử NGUYÊN TỬ trước khi so khớp: nhiều request song song cũng không vượt quá giới hạn
+  const challenge = await OtpChallenge.findOneAndUpdate(
+    { tokenHash, expiresAt: { $gt: now }, attempts: { $lt: OTP_MAX_ATTEMPTS } },
+    { $inc: { attempts: 1 } },
+    { returnDocument: 'after' }
+  )
+
+  if (!challenge) {
+    const existing = await OtpChallenge.findOne({ tokenHash })
+    if (!existing) {
+      return fail(res, StatusCodes.NOT_FOUND, 'Phiên xác thực không còn hiệu lực. Vui lòng đăng nhập lại.')
+    }
+    if (existing.attempts >= OTP_MAX_ATTEMPTS) {
+      await OtpChallenge.deleteOne({ _id: existing._id })
+      return fail(
+        res,
+        StatusCodes.TOO_MANY_REQUESTS,
+        'Bạn đã nhập sai quá nhiều lần. Vui lòng đăng nhập lại.'
+      )
+    }
+    return fail(res, StatusCodes.GONE, 'Mã OTP đã hết hạn. Vui lòng bấm "Gửi lại mã".')
+  }
+
+  if (!verifyOtpHash(otp, tokenHash, challenge.otpHash)) {
+    const remaining = OTP_MAX_ATTEMPTS - challenge.attempts
+    await recordAuditLog({
+      req,
+      actorId: challenge.userId,
+      action: 'AUTH_LOGIN',
+      targetType: 'User',
+      targetId: challenge.userId,
+      outcome: 'failure',
+      summary: 'Đăng nhập thất bại: nhập sai mã OTP',
+      details: { step: 'otp_invalid', attempts: challenge.attempts },
+    })
+    if (remaining <= 0) {
+      await OtpChallenge.deleteOne({ _id: challenge._id })
+      return fail(
+        res,
+        StatusCodes.TOO_MANY_REQUESTS,
+        'Bạn đã nhập sai quá nhiều lần. Vui lòng đăng nhập lại.'
+      )
+    }
+    return fail(res, StatusCodes.UNAUTHORIZED, `Mã OTP không đúng. Còn ${remaining} lần thử.`)
+  }
+
+  // Dùng 1 lần: xóa nguyên tử, request song song nào xóa không được thì bị từ chối
+  const consumed = await OtpChallenge.findOneAndDelete({ _id: challenge._id })
+  if (!consumed) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Phiên xác thực không còn hiệu lực. Vui lòng đăng nhập lại.')
+  }
+
+  const user = await User.findById(challenge.userId)
+  if (!user || !user.isActive) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
+  }
+
+  return completeSignIn(req, res, user, { twoFactor: true })
+})
+
+const resendOtp = asyncHandler(async (req, res) => {
+  const { challengeToken } = req.body || {}
+  if (typeof challengeToken !== 'string' || !challengeToken) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Thiếu phiên xác thực. Vui lòng đăng nhập lại.')
+  }
+
+  const tokenHash = hashChallengeToken(challengeToken)
+  const now = Date.now()
+  const otp = generateOtp()
+
+  const challenge = await OtpChallenge.findOneAndUpdate(
+    {
+      tokenHash,
+      attempts: { $lt: OTP_MAX_ATTEMPTS },
+      resendCount: { $lt: OTP_MAX_RESENDS },
+      resendAvailableAt: { $lte: new Date(now) },
+    },
+    {
+      $set: {
+        otpHash: hashOtp(otp, tokenHash),
+        expiresAt: new Date(now + OTP_TTL_MS),
+        resendAvailableAt: new Date(now + OTP_RESEND_COOLDOWN_MS),
+      },
+      $inc: { resendCount: 1 },
+    },
+    { returnDocument: 'after' }
+  )
+
+  if (!challenge) {
+    const existing = await OtpChallenge.findOne({ tokenHash })
+    if (!existing) {
+      return fail(res, StatusCodes.NOT_FOUND, 'Phiên xác thực không còn hiệu lực. Vui lòng đăng nhập lại.')
+    }
+    if (existing.resendCount >= OTP_MAX_RESENDS || existing.attempts >= OTP_MAX_ATTEMPTS) {
+      return fail(
+        res,
+        StatusCodes.TOO_MANY_REQUESTS,
+        'Đã hết số lần gửi lại mã. Vui lòng đăng nhập lại.'
+      )
+    }
+    const wait = Math.max(1, Math.ceil((existing.resendAvailableAt.getTime() - now) / 1000))
+    return fail(res, StatusCodes.TOO_MANY_REQUESTS, `Vui lòng đợi ${wait} giây rồi gửi lại mã.`)
+  }
+
+  const user = await User.findById(challenge.userId).select('email displayName isActive')
+  if (!user || !user.isActive) {
+    await OtpChallenge.deleteOne({ _id: challenge._id })
+    return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
+  }
+
+  try {
+    await sendLoginOtpEmail({
+      to: user.email,
+      displayName: user.displayName,
+      otp,
+      ttlSeconds: OTP_TTL_MS / 1000,
+    })
+  } catch (error) {
+    console.error('[OTP] Lỗi gửi lại mail:', error.message)
+    return fail(res, StatusCodes.SERVICE_UNAVAILABLE, 'Không gửi được mã OTP. Vui lòng thử lại sau.')
+  }
+
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    message: 'Đã gửi lại mã OTP.',
+    expiresInSeconds: OTP_TTL_MS / 1000,
+    resendAfterSeconds: OTP_RESEND_COOLDOWN_MS / 1000,
   })
 })
 
@@ -550,7 +781,9 @@ export {
   deactivateStaffAccount,
   getStaffAccounts,
   refreshToken,
+  resendOtp,
   signIn,
   signOut,
   updateStaffAccount,
+  verifyOtp,
 }

@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useMultiSelect } from '../../hooks/useMultiSelect'
 import type { Customer } from '../../types/customer'
 import type { BulkDeleteResult } from '../../types/pagination'
+import { getCustomerSupportStaff } from '../../utils/supportStaff'
 import { Badge } from '../ui/Badge'
 import { BulkActionBar, SelectionCheckbox } from '../ui/BulkActionBar'
 import {
@@ -85,6 +86,7 @@ export function CustomerTable({
     { label: 'Loại' },
     { label: 'CCCD / MST' },
     { label: 'Phương thức liên lạc' },
+    { label: 'PM / Kinh doanh' },
     { label: 'Thao tác' },
   ]
 
@@ -115,6 +117,7 @@ export function CustomerTable({
           customers.map((c) => {
             const isBusiness = c.customerType === 'business'
             const selected = isSelected(c._id)
+            const { pm, sales } = getCustomerSupportStaff(c)
             return (
               <div
                 key={c._id}
@@ -137,6 +140,13 @@ export function CustomerTable({
                       <p className="truncate font-medium text-mist-100">{c.fullName}</p>
                       <p className="mt-0.5 text-xs text-mist-400 tabular-nums">
                         {c.phone || 'Chưa có SĐT'}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-mist-400">
+                        {pm || sales
+                          ? [pm && `PM: ${pm.displayName}`, sales && `KD: ${sales.displayName}`]
+                              .filter(Boolean)
+                              .join(' · ')
+                          : 'Chưa gán người phụ trách'}
                       </p>
                     </div>
                   </div>
@@ -179,6 +189,7 @@ export function CustomerTable({
             customers.map((c, i) => {
               const isBusiness = c.customerType === 'business'
               const selected = isSelected(c._id)
+              const { pm, sales } = getCustomerSupportStaff(c)
               return (
                 <Tr key={c._id} index={i} className={selected ? 'bg-rev/5' : ''}>
                   {selectionEnabled && (
@@ -214,6 +225,16 @@ export function CustomerTable({
                   </Td>
                   <Td>
                     <ContactCell phone={c.phone} email={c.email} />
+                  </Td>
+                  <Td>
+                    {pm || sales ? (
+                      <div className="space-y-0.5 text-xs text-mist-300">
+                        <div>PM: {pm?.displayName ?? '—'}</div>
+                        <div>KD: {sales?.displayName ?? '—'}</div>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-mist-400">Chưa gán</span>
+                    )}
                   </Td>
                   <Td align="right">
                     <RowActions>

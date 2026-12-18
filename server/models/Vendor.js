@@ -5,14 +5,15 @@ const vendorSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     taxCode: { type: String, required: true, trim: true },
     address: { type: String, default: '', trim: true },
-    supporterId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supporter', default: null },
+    // Đúng 2 người hỗ trợ phía nhà cung cấp: 1 PM + 1 kinh doanh (kiểm tra ở controller)
+    supporterIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Supporter' }],
     serviceIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Service' }],
   },
   { timestamps: true }
 )
 
 vendorSchema.index({ createdAt: -1, _id: -1 })
-vendorSchema.index({ supporterId: 1, createdAt: -1, _id: -1 })
+vendorSchema.index({ supporterIds: 1, createdAt: -1, _id: -1 })
 vendorSchema.index({ taxCode: 1 })
 
 const Vendor = mongoose.model('Vendor', vendorSchema)

@@ -13,9 +13,14 @@ interface Props {
 
 export function SupporterCreateModal({ onClose }: Props) {
   const { createSupporter, loading, error } = useVendorStore()
-  const { register, handleSubmit } = useForm<SupporterFormValues>({
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<SupporterFormValues>({
     resolver: zodResolver(supporterSchema),
     defaultValues: {
+      role: '' as unknown as SupporterFormValues['role'],
       fullName: '',
       phone: '',
       email: '',
@@ -39,6 +44,16 @@ export function SupporterCreateModal({ onClose }: Props) {
             {error}
           </div>
         )}
+
+        <div>
+          <label className="label">Vai trò</label>
+          <select {...register('role')} className="field">
+            <option value="">-- Chọn vai trò --</option>
+            <option value="pm">PM</option>
+            <option value="sales">Kinh doanh</option>
+          </select>
+          {errors.role && <p className="mt-1 text-xs text-red-400">{errors.role.message}</p>}
+        </div>
 
         <div>
           <label className="label">Họ tên</label>

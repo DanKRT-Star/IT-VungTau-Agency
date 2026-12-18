@@ -1,5 +1,10 @@
 import axios from 'axios'
-import type { AuthUser, ChangePasswordPayload } from '../types/auth'
+import type {
+  AuthUser,
+  ChangePasswordPayload,
+  SignInResponse,
+  SignInSuccessResponse,
+} from '../types/auth'
 
 // Instance riêng, không interceptor, không import store (tránh vòng import)
 const authClient = axios.create({
@@ -13,9 +18,22 @@ const bearer = (token: string) => ({ headers: { Authorization: `Bearer ${token}`
 
 export const authService = {
   async signIn(username: string, password: string) {
-    const res = await authClient.post<{ accessToken: string; user: AuthUser }>(
-      '/auth/signin',
-      { username, password }
+    const res = await authClient.post<SignInResponse>('/auth/signin', { username, password })
+    return res.data
+  },
+
+  async verifyOtp(challengeToken: string, otp: string) {
+    const res = await authClient.post<SignInSuccessResponse>('/auth/verify-otp', {
+      challengeToken,
+      otp,
+    })
+    return res.data
+  },
+
+  async resendOtp(challengeToken: string) {
+    const res = await authClient.post<{ expiresInSeconds: number; resendAfterSeconds: number }>(
+      '/auth/resend-otp',
+      { challengeToken }
     )
     return res.data
   },

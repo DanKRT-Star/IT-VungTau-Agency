@@ -1,8 +1,8 @@
 // Hằng số dùng chung toàn backend. Giá trị lưu trong DB (enum) nằm ở đây để model, controller và job
 // luôn khớp nhau.
 
-export const USER_ROLES = ['admin', 'pm', 'dev']
-export const STAFF_ROLES = ['pm', 'dev'] // nhân sự nội bộ (không gồm admin)
+export const USER_ROLES = ['admin', 'pm', 'dev', 'sales']
+export const STAFF_ROLES = ['pm', 'dev', 'sales'] // nhân sự nội bộ (không gồm admin)
 
 export const PROJECT_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']
 export const PROJECT_STATUS_LABELS = {

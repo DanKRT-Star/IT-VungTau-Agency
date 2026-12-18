@@ -22,6 +22,10 @@ const customerSchema = new mongoose.Schema(
     email: { type: String, required: true, trim: true, lowercase: true },
     address: { type: String, default: '', trim: true },
 
+    // Nhân viên của công ty phụ trách khách hàng: đúng 1 PM + 1 nhân viên kinh doanh.
+    // Kiểm tra vai trò ở controller (validateSupportStaff) vì cần truy vấn User; khách hàng cũ có thể đang để trống.
+    supportStaffIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+
     // Cá nhân
     cccd: {
       type: String,
@@ -64,6 +68,7 @@ customerSchema.pre('validate', function () {
 
 customerSchema.index({ createdAt: -1, _id: -1 })
 customerSchema.index({ customerType: 1, createdAt: -1, _id: -1 })
+customerSchema.index({ supportStaffIds: 1, createdAt: -1, _id: -1 })
 customerSchema.index({ cccd: 1 }, { sparse: true })
 customerSchema.index({ taxCode: 1 }, { sparse: true })
 

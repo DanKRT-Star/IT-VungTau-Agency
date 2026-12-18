@@ -20,9 +20,17 @@ interface EditFormProps {
 
 function SupporterEditForm({ supporter, onClose }: EditFormProps) {
   const { updateSupporter, loading } = useVendorStore()
-  const { register, handleSubmit } = useForm<SupporterFormValues>({
+  // Backend không cho đổi vai trò khi đang được gán cho nhà cung cấp
+  const vendorCount = supporter.vendors?.length ?? 0
+  const roleLocked = vendorCount > 0
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<SupporterFormValues>({
     resolver: zodResolver(supporterSchema),
     defaultValues: {
+      role: supporter.role,
       fullName: supporter.fullName,
       phone: supporter.phone,
       email: supporter.email,
@@ -38,6 +46,30 @@ function SupporterEditForm({ supporter, onClose }: EditFormProps) {
   return (
     <FormModal title="Sửa người hỗ trợ" onClose={onClose} maxWidth="max-w-lg">
       <form onSubmit={handleSubmit(submitSupporter)} className="space-y-3">
+        <div>
+          <label className="label">Vai trò</label>
+          {roleLocked ? (
+            <>
+              <input type="hidden" {...register('role')} />
+              <input
+                disabled
+                value={supporter.role === 'pm' ? 'PM' : 'Kinh doanh'}
+                className="field"
+              />
+              <p className="mt-1 text-xs text-mist-400">
+                Đang phụ trách {vendorCount} nhà cung cấp nên không đổi được vai trò.
+              </p>
+            </>
+          ) : (
+            <select {...register('role')} className="field">
+              <option value="">-- Chọn vai trò --</option>
+              <option value="pm">PM</option>
+              <option value="sales">Kinh doanh</option>
+            </select>
+          )}
+          {errors.role && <p className="mt-1 text-xs text-red-400">{errors.role.message}</p>}
+        </div>
+
         <div>
           <label className="label">Họ tên</label>
           <input

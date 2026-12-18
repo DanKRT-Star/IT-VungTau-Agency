@@ -1,7 +1,10 @@
 import { FormProvider, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useCustomerStore } from '../../stores/useCustomerStore'
-import { customerSchema, type CustomerFormValues } from '../../schemas/forms'
+import { customerCreateSchema, type CustomerFormValues } from '../../schemas/forms'
+import { useAuthStore } from '../../stores/useAuthStore'
+import { buildSupportStaffIds } from '../../utils/supportStaff'
+import { CustomerSupportStaffFields } from './CustomerSupportStaffFields'
 import { FormModal } from '../ui/FormModal'
 import { CustomerIdentityFields, CustomerTypeSelect } from './CustomerTypeField'
 
@@ -11,8 +14,9 @@ interface Props {
 
 export function CreateCustomerModal({ onClose }: Props) {
   const { createCustomer, loading } = useCustomerStore()
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const methods = useForm<CustomerFormValues>({
-    resolver: zodResolver(customerSchema),
+    resolver: zodResolver(customerCreateSchema),
     defaultValues: {
       customerType: 'individual',
       fullName: '',
@@ -23,13 +27,18 @@ export function CreateCustomerModal({ onClose }: Props) {
       taxCode: '',
       representativeName: '',
       representativePhone: '',
+      pmId: '',
+      salesId: '',
     },
   })
   const { register, handleSubmit, control } = methods
   const isBusiness = useWatch({ control, name: 'customerType' }) === 'business'
 
-  const submitCustomer = async (form: CustomerFormValues) => {
-    const created = await createCustomer(form)
+  const submitCustomer = async ({ pmId, salesId, ...rest }: CustomerFormValues) => {
+    const created = await createCustomer({
+      ...rest,
+      supportStaffIds: buildSupportStaffIds(pmId, salesId),
+    })
     if (created) onClose()
   }
 
@@ -77,6 +86,14 @@ export function CreateCustomerModal({ onClose }: Props) {
           </div>
 
           <CustomerIdentityFields />
+
+          <CustomerSupportStaffFields
+            hint={
+              isAdmin
+                ? undefined
+                : 'Bạn phải là PM hoặc nhân viên kinh doanh phụ trách khách hàng này.'
+            }
+          />
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="btn btn-ghost text-sm">

@@ -1,10 +1,13 @@
 import { FormProvider, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useCustomerStore } from '../../stores/useCustomerStore'
-import type { Customer } from '../../types/customer'
+import type { Customer, SupportStaff } from '../../types/customer'
+import { useAuthStore } from '../../stores/useAuthStore'
 import { customerSchema, type CustomerFormValues } from '../../schemas/forms'
 import { FormModal } from '../ui/FormModal'
 import { CustomerIdentityFields, CustomerTypeSelect } from './CustomerTypeField'
+import { buildSupportStaffIds, getCustomerSupportStaffIds } from '../../utils/supportStaff'
+import { CustomerSupportStaffFields } from './CustomerSupportStaffFields'
 
 interface Props {
   customer: Customer | null
@@ -18,6 +21,10 @@ interface EditFormProps {
 
 function CustomerEditForm({ customer, onClose }: EditFormProps) {
   const { updateCustomer, loading } = useCustomerStore()
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  const currentStaff = (customer.supportStaffIds ?? []).filter(
+    (item): item is SupportStaff => typeof item === 'object' && item !== null
+  )
   const methods = useForm<CustomerFormValues>({
     resolver: zodResolver(customerSchema),
     defaultValues: {
@@ -30,13 +37,17 @@ function CustomerEditForm({ customer, onClose }: EditFormProps) {
       taxCode: customer.taxCode || '',
       representativeName: customer.representativeName || '',
       representativePhone: customer.representativePhone || '',
+      ...getCustomerSupportStaffIds(customer),
     },
   })
   const { register, handleSubmit, control } = methods
   const isBusiness = useWatch({ control, name: 'customerType' }) === 'business'
 
-  const submitCustomer = async (form: CustomerFormValues) => {
-    await updateCustomer(customer._id, form)
+  const submitCustomer = async ({ pmId, salesId, ...rest }: CustomerFormValues) => {
+    await updateCustomer(customer._id, {
+      ...rest,
+      ...(isAdmin && pmId && salesId ? { supportStaffIds: buildSupportStaffIds(pmId, salesId) } : {}),
+    })
     if (!useCustomerStore.getState().error) onClose()
   }
 
@@ -86,6 +97,8 @@ function CustomerEditForm({ customer, onClose }: EditFormProps) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <CustomerIdentityFields />
           </div>
+
+          <CustomerSupportStaffFields readOnly={!isAdmin} currentStaff={currentStaff} />
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="btn btn-ghost text-sm">

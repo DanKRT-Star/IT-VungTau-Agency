@@ -7,7 +7,7 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, trim: true, lowercase: true },
     phone: { type: String, trim: true },
     displayName: { type: String, required: true, trim: true },
-    role: { type: String, enum: ['admin', 'pm', 'dev'], default: 'dev', required: true },
+    role: { type: String, enum: ['admin', 'pm', 'dev', 'sales'], default: 'dev', required: true },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

@@ -1,6 +1,6 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
-import Supporter from '#models/Supporter.js'
+import Supporter, { SUPPORTER_ROLES } from '#models/Supporter.js'
 import Vendor from '#models/Vendor.js'
 import { fail, ok, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
@@ -15,7 +15,7 @@ import {
   readSearchQuery,
 } from '#utils/pagination.js'
 
-const SUPPORTER_AUDIT_FIELDS = ['fullName', 'phone', 'email', 'note']
+const SUPPORTER_AUDIT_FIELDS = ['role', 'fullName', 'phone', 'email', 'note']
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // Email không bắt buộc: để trống thì bỏ qua, có nhập thì phải đúng định dạng
@@ -31,8 +31,21 @@ const validateOptionalEmail = (payload) => {
   return null
 }
 
+// Vai trò của người hỗ trợ phía nhà cung cấp: pm hoặc sales. Bắt buộc khi tạo, có gửi lên khi sửa thì phải hợp lệ
+const validateRole = (payload, { required }) => {
+  if (!Object.hasOwn(payload, 'role')) {
+    return required ? 'Vui lòng chọn vai trò người hỗ trợ (PM hoặc Kinh doanh)' : null
+  }
+  const role = typeof payload.role === 'string' ? payload.role.trim().toLowerCase() : ''
+  if (!SUPPORTER_ROLES.includes(role)) return 'Vai trò người hỗ trợ không hợp lệ'
+  payload.role = role
+  return null
+}
+
 const createSupporter = asyncHandler(async (req, res) => {
   const payload = pick(req.body, SUPPORTER_AUDIT_FIELDS)
+  const roleError = validateRole(payload, { required: true })
+  if (roleError) return fail(res, StatusCodes.BAD_REQUEST, roleError)
   const emailError = validateOptionalEmail(payload)
   if (emailError) return fail(res, StatusCodes.BAD_REQUEST, emailError)
 
@@ -58,12 +71,20 @@ const getSupporters = asyncHandler(async (req, res) => {
 
   const conditions = []
 
+  const roleFilter = getAsString(req.query.role)
+  if (roleFilter && roleFilter !== 'all') {
+    if (!SUPPORTER_ROLES.includes(roleFilter)) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Bộ lọc vai trò không hợp lệ')
+    }
+    conditions.push({ role: roleFilter })
+  }
+
   const assignment = getAsString(req.query.assignment)
   if (assignment && assignment !== 'all') {
     if (!['assigned', 'unassigned'].includes(assignment)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Bộ lọc phân công không hợp lệ')
     }
-    const assignedIds = await Vendor.distinct('supporterId', { supporterId: { $ne: null } })
+    const assignedIds = await Vendor.distinct('supporterIds')
     conditions.push(
       assignment === 'assigned' ? { _id: { $in: assignedIds } } : { _id: { $nin: assignedIds } }
     )
@@ -73,9 +94,9 @@ const getSupporters = asyncHandler(async (req, res) => {
   if (regex) {
     const matchingVendors = await Vendor.find({
       name: regex,
-      supporterId: { $ne: null },
+      'supporterIds.0': { $exists: true },
     })
-      .select('supporterId')
+      .select('supporterIds')
       .lean()
 
     const orConditions = [
@@ -85,7 +106,7 @@ const getSupporters = asyncHandler(async (req, res) => {
       { note: regex },
     ]
     if (matchingVendors.length > 0) {
-      orConditions.push({ _id: { $in: matchingVendors.map((v) => v.supporterId) } })
+      orConditions.push({ _id: { $in: matchingVendors.flatMap((v) => v.supporterIds) } })
     }
     conditions.push({ $or: orConditions })
   }
@@ -102,17 +123,21 @@ const getSupporters = asyncHandler(async (req, res) => {
   const supporterIds = supporters.map((s) => s._id)
   const relatedVendors =
     supporterIds.length > 0
-      ? await Vendor.find({ supporterId: { $in: supporterIds } })
-          .select('_id name supporterId')
+      ? await Vendor.find({ supporterIds: { $in: supporterIds } })
+          .select('_id name supporterIds')
           .sort({ name: 1 })
           .lean()
       : []
 
   const vendorsBySupporter = new Map()
+  const listedIds = new Set(supporterIds.map(String))
   for (const vendor of relatedVendors) {
-    const key = String(vendor.supporterId)
-    if (!vendorsBySupporter.has(key)) vendorsBySupporter.set(key, [])
-    vendorsBySupporter.get(key).push({ _id: vendor._id, name: vendor.name })
+    for (const supporterId of vendor.supporterIds) {
+      const key = String(supporterId)
+      if (!listedIds.has(key)) continue
+      if (!vendorsBySupporter.has(key)) vendorsBySupporter.set(key, [])
+      vendorsBySupporter.get(key).push({ _id: vendor._id, name: vendor.name })
+    }
   }
 
   const data = supporters.map((s) => ({
@@ -137,12 +162,26 @@ const updateSupporter = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng cung cấp thông tin cần cập nhật')
   }
 
+  const roleError = validateRole(payload, { required: false })
+  if (roleError) return fail(res, StatusCodes.BAD_REQUEST, roleError)
   const emailError = validateOptionalEmail(payload)
   if (emailError) return fail(res, StatusCodes.BAD_REQUEST, emailError)
 
   const previous = await Supporter.findById(req.params.id)
   if (!previous) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy người hỗ trợ')
+  }
+
+  // Mỗi nhà cung cấp cần đúng 1 PM + 1 kinh doanh nên không đổi vai trò khi đang được gán cho nhà cung cấp
+  if (Object.hasOwn(payload, 'role') && payload.role !== previous.role) {
+    const assignedCount = await Vendor.countDocuments({ supporterIds: previous._id })
+    if (assignedCount > 0) {
+      return fail(
+        res,
+        StatusCodes.CONFLICT,
+        `Không thể đổi vai trò: người hỗ trợ đang được gán cho ${assignedCount} nhà cung cấp. Hãy gỡ khỏi các nhà cung cấp này trước.`
+      )
+    }
   }
 
   const supporter = await Supporter.findByIdAndUpdate(req.params.id, payload, {
@@ -182,7 +221,7 @@ const deleteSupporter = asyncHandler(async (req, res) => {
   }
 
   // Không xóa khi còn nhà cung cấp đang gắn với người này
-  const vendorCount = await Vendor.countDocuments({ supporterId: supporter._id })
+  const vendorCount = await Vendor.countDocuments({ supporterIds: supporter._id })
   if (vendorCount > 0) {
     return fail(
       res,
@@ -219,8 +258,10 @@ const bulkDeleteSupporters = asyncHandler(async (req, res) => {
       ? await Promise.all([
           Supporter.find({ _id: { $in: objectIds } }),
           Vendor.aggregate([
-            { $match: { supporterId: { $in: objectIds } } },
-            { $group: { _id: '$supporterId', count: { $sum: 1 } } },
+            { $match: { supporterIds: { $in: objectIds } } },
+            { $unwind: '$supporterIds' },
+            { $match: { supporterIds: { $in: objectIds } } },
+            { $group: { _id: '$supporterIds', count: { $sum: 1 } } },
           ]),
         ])
       : [[], []]

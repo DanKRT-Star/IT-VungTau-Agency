@@ -1,10 +1,10 @@
-import { useEffect, useMemo } from 'react'
-import { useForm, Controller } from 'react-hook-form'
+import { useEffect } from 'react'
+import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useVendorStore } from '../../stores/useVendorStore'
 import { vendorSchema } from '../../schemas/forms'
 import { FormModal } from '../ui/FormModal'
-import { SearchableSelect } from '../ui/SearchAbleSelect'
+import { VendorSupporterFields } from './VendorSupporterFields'
 import type { z } from 'zod'
 
 type VendorFormValues = z.infer<typeof vendorSchema>
@@ -19,30 +19,26 @@ export function VendorCreateModal({ onClose }: Props) {
   useEffect(() => {
     if (supporters.length === 0) void fetchSupporters()
   }, [supporters.length, fetchSupporters])
-  const { register, control, handleSubmit } = useForm<VendorFormValues>({
+  const {
+    register,
+    control,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<VendorFormValues>({
     resolver: zodResolver(vendorSchema),
     defaultValues: {
       name: '',
       taxCode: '',
       address: '',
-      supporterId: '',
+      pmSupporterId: '',
+      salesSupporterId: '',
     },
   })
 
-  const supporterOptions = useMemo(
-    () =>
-      supporters.map((s) => ({
-        value: s._id,
-        label: s.fullName,
-        subLabel: s.phone,
-      })),
-    [supporters]
-  )
-
-  const submitVendor = async (form: VendorFormValues) => {
+  const submitVendor = async ({ pmSupporterId, salesSupporterId, ...rest }: VendorFormValues) => {
     await createVendor({
-      ...form,
-      supporterId: form.supporterId || null,
+      ...rest,
+      supporterIds: [pmSupporterId, salesSupporterId],
     })
     if (!useVendorStore.getState().error) onClose()
   }
@@ -78,23 +74,7 @@ export function VendorCreateModal({ onClose }: Props) {
           />
         </div>
 
-        <div>
-          <label className="label">Người hỗ trợ phụ trách</label>
-          <Controller
-            name="supporterId"
-            control={control}
-            render={({ field }) => (
-              <SearchableSelect
-                ariaLabel="Người hỗ trợ"
-                placeholder="Nhập tên hoặc SĐT người hỗ trợ..."
-                emptyOptionLabel="-- Chọn Người hỗ trợ --"
-                options={supporterOptions}
-                value={field.value ?? ''}
-                onChange={field.onChange}
-              />
-            )}
-          />
-        </div>
+        <VendorSupporterFields control={control} errors={errors} supporters={supporters} />
 
         <div>
           <label className="label">Địa chỉ</label>

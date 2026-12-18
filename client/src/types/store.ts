@@ -1,4 +1,4 @@
-import type { Customer } from "./customer"
+import type { Customer, CustomerPayload } from "./customer"
 import type {
   AddServiceItemsPayload,
   Project,
@@ -7,7 +7,7 @@ import type {
   ProjectUpdatePayload,
 } from "./project"
 import type { ServiceCatalog, ServicePackage, ServicePackageItem } from "./service"
-import type { Supporter, Vendor } from "./vendor"
+import type { Supporter, SupporterPayload, Vendor, VendorPayload } from "./vendor"
 import type {
   AuthUser,
   CreateStaffPayload,
@@ -15,6 +15,7 @@ import type {
   StaffPresencePeriod,
   ChangePasswordPayload,
   UpdateStaffPayload,
+  PendingOtp,
 } from './auth'
 import type { AuditLog, AuditLogFilters, AuditLogPagination } from './auditLog'
 import type { Invoice } from './invoice'
@@ -62,8 +63,8 @@ export interface CustomerState {
   fetchCustomers: () => Promise<void>
   fetchCustomersPage: (params?: CustomerListParams) => Promise<void>
   fetchCustomerById: (id: string) => Promise<Customer | null>
-  createCustomer: (payload: Omit<Customer, '_id'>) => Promise<Customer | null>
-  updateCustomer: (id: string, payload: Partial<Omit<Customer, '_id'>>) => Promise<boolean>
+  createCustomer: (payload: CustomerPayload) => Promise<Customer | null>
+  updateCustomer: (id: string, payload: Partial<CustomerPayload>) => Promise<boolean>
   deleteCustomer: (id: string) => Promise<boolean>
   bulkDeleteCustomers: (ids: string[]) => Promise<BulkDeleteResult | null>
 }
@@ -87,25 +88,12 @@ export interface VendorState {
   fetchVendorsPage: (params?: VendorListParams) => Promise<void>
   fetchSupportersPage: (params?: SupporterListParams) => Promise<void>
   fetchVendorById: (id: string) => Promise<Vendor | null>
-  createVendor: (payload: {
-    name: string
-    taxCode: string
-    address?: string
-    supporterId?: string | null
-  }) => Promise<boolean>
-  updateVendor: (
-    id: string,
-    payload: {
-      name?: string
-      taxCode?: string
-      address?: string
-      supporterId?: string | null
-    }
-  ) => Promise<boolean>
+  createVendor: (payload: VendorPayload) => Promise<boolean>
+  updateVendor: (id: string, payload: Partial<VendorPayload>) => Promise<boolean>
   deleteVendor: (id: string) => Promise<boolean>
   bulkDeleteVendors: (ids: string[]) => Promise<BulkDeleteResult | null>
-  createSupporter: (payload: Omit<Supporter, '_id'>) => Promise<boolean>
-  updateSupporter: (id: string, payload: Partial<Omit<Supporter, '_id'>>) => Promise<boolean>
+  createSupporter: (payload: SupporterPayload) => Promise<boolean>
+  updateSupporter: (id: string, payload: Partial<SupporterPayload>) => Promise<boolean>
   deleteSupporter: (id: string) => Promise<boolean>
   bulkDeleteSupporters: (ids: string[]) => Promise<BulkDeleteResult | null>
 }
@@ -186,12 +174,16 @@ export interface AuthState {
   loading: boolean
   initialized: boolean
   error: string | null
-  signIn: (username: string, password: string) => Promise<boolean>
   signOut: () => Promise<void>
   refreshSession: () => Promise<string | null>
   refreshProfile: () => Promise<AuthUser | null>
   changePassword: (payload: ChangePasswordPayload) => Promise<boolean>
   clearError: () => void
+  pendingOtp: PendingOtp | null
+  cancelOtp: () => void
+  signIn: (username: string, password: string) => Promise<'otp' | 'done' | 'failed'>
+  verifyOtp: (otp: string) => Promise<boolean>
+  resendOtp: () => Promise<boolean>
 }
 
 export interface AuditLogState {

@@ -32,20 +32,84 @@ export const useAuthStore = create<AuthState>()(
       loading: false,
       initialized: false,
       error: null,
+      pendingOtp: null, // đang chờ nhập OTP (không persist)
 
       clearError: () => set({ error: null }),
+      cancelOtp: () => set({ pendingOtp: null, error: null }),
 
+      // 'otp': mật khẩu đúng, cần nhập OTP | 'done': đã đăng nhập (khi tắt 2FA) | 'failed': lỗi
       signIn: async (username, password) => {
-        set({ loading: true, error: null })
+        set({ loading: true, error: null, pendingOtp: null })
         try {
-          const { accessToken, user } = await authService.signIn(username, password)
-          set({ accessToken, user, loading: false, initialized: true })
+          const data = await authService.signIn(username, password)
+          if (data.requiresOtp) {
+            const now = Date.now()
+            set({
+              loading: false,
+              pendingOtp: {
+                challengeToken: data.challengeToken,
+                email: data.email,
+                expiresAt: now + data.expiresInSeconds * 1000,
+                resendAvailableAt: now + data.resendAfterSeconds * 1000,
+              },
+            })
+            toast.success('Đã gửi mã OTP tới email của bạn')
+            return 'otp'
+          }
+          set({ accessToken: data.accessToken, user: data.user, loading: false, initialized: true })
           toast.success('Đăng nhập thành công')
-          return true
+          return 'done'
         } catch (err) {
           const message = getAuthErrorMessage(err, 'Đăng nhập thất bại')
           set({ loading: false, error: message })
           toast.error(message)
+          return 'failed'
+        }
+      },
+
+      verifyOtp: async (otp) => {
+        const pending = get().pendingOtp
+        if (!pending) return false
+        set({ loading: true, error: null })
+        try {
+          const { accessToken, user } = await authService.verifyOtp(pending.challengeToken, otp)
+          set({ accessToken, user, pendingOtp: null, loading: false, initialized: true })
+          toast.success('Đăng nhập thành công')
+          return true
+        } catch (err) {
+          const message = getAuthErrorMessage(err, 'Xác thực OTP thất bại')
+          const status = getErrorStatus(err)
+          // 404: phiên xác thực không còn; 429: sai quá nhiều lần -> quay lại bước nhập mật khẩu
+          set({
+            loading: false,
+            error: message,
+            ...(status === 404 || status === 429 ? { pendingOtp: null } : {}),
+          })
+          return false
+        }
+      },
+
+      resendOtp: async () => {
+        const pending = get().pendingOtp
+        if (!pending) return false
+        set({ loading: true, error: null })
+        try {
+          const data = await authService.resendOtp(pending.challengeToken)
+          const now = Date.now()
+          set({
+            loading: false,
+            pendingOtp: {
+              ...pending,
+              expiresAt: now + data.expiresInSeconds * 1000,
+              resendAvailableAt: now + data.resendAfterSeconds * 1000,
+            },
+          })
+          toast.success('Đã gửi lại mã OTP')
+          return true
+        } catch (err) {
+          const message = getAuthErrorMessage(err, 'Không thể gửi lại mã OTP')
+          const status = getErrorStatus(err)
+          set({ loading: false, error: message, ...(status === 404 ? { pendingOtp: null } : {}) })
           return false
         }
       },

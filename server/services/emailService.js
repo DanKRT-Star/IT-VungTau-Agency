@@ -277,7 +277,28 @@ const sendCompanyExpiringSummaryEmail = async ({ to, items }) => {
   })
 }
 
+// Mail OTP đăng nhập (xác thực 2 bước)
+const sendLoginOtpEmail = async ({ to, displayName, otp, ttlSeconds }) => {
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b;">
+      <h2>Mã xác thực đăng nhập</h2>
+      <p>Xin chào <strong>${escapeHtml(displayName)}</strong>,</p>
+      <p>Mã OTP để hoàn tất đăng nhập của bạn là:</p>
+      <p style="font-size: 32px; font-weight: bold; letter-spacing: 8px; margin: 16px 0;">${escapeHtml(otp)}</p>
+      <p>Mã có hiệu lực trong <strong>${ttlSeconds} giây</strong> và chỉ dùng được một lần.</p>
+      <p style="color: #64748b; font-size: 13px;">Nếu bạn không thực hiện đăng nhập này, hãy bỏ qua email và đổi mật khẩu ngay. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.</p>
+    </div>
+  `
+
+  await sendMail({
+    to,
+    subject: 'Mã xác thực đăng nhập của bạn',
+    html,
+  })
+}
+
 export {
+  sendLoginOtpEmail,
   sendExpirationEmail,
   sendCustomerExpiringSummaryEmail,
   sendProjectPausedEmail,

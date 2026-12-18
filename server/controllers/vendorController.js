@@ -1,11 +1,12 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Vendor from '#models/Vendor.js'
-import Supporter from '#models/Supporter.js'
+import Supporter, { SUPPORTER_ROLES } from '#models/Supporter.js'
 import Service from '#models/Service.js'
 import Project from '#models/Project.js'
 import { fail, ok, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
+import { toIdList } from '#utils/supportStaff.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
@@ -17,10 +18,35 @@ import {
   readSearchQuery,
 } from '#utils/pagination.js'
 
-const VENDOR_AUDIT_FIELDS = ['name', 'taxCode', 'address', 'supporterId', 'serviceIds']
+const VENDOR_AUDIT_FIELDS = ['name', 'taxCode', 'address', 'supporterIds', 'serviceIds']
 
 const populateVendor = (query) =>
-  query.populate('supporterId', 'fullName phone email').populate('serviceIds', 'name code')
+  query.populate('supporterIds', 'role fullName phone email').populate('serviceIds', 'name code')
+
+const SUPPORTERS_MESSAGE =
+  'Nhà cung cấp cần đúng 2 người hỗ trợ: 1 PM và 1 nhân viên kinh doanh (phía nhà cung cấp).'
+const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/
+
+// Trả về { error } hoặc { ids }
+const validateSupporterIds = async (input) => {
+  const list = toIdList(input)
+  if (!Array.isArray(list) || list.length !== SUPPORTER_ROLES.length) {
+    return { error: SUPPORTERS_MESSAGE }
+  }
+  const ids = list.map(String)
+  if (!ids.every((id) => OBJECT_ID_PATTERN.test(id))) {
+    return { error: 'Người hỗ trợ không hợp lệ' }
+  }
+  if (new Set(ids).size !== ids.length) return { error: SUPPORTERS_MESSAGE }
+
+  const supporters = await Supporter.find({ _id: { $in: ids } }).select('role').lean()
+  if (supporters.length !== ids.length) return { error: 'Không tìm thấy người hỗ trợ' }
+  const roles = supporters.map((s) => s.role).sort()
+  if (roles.join('|') !== [...SUPPORTER_ROLES].sort().join('|')) {
+    return { error: SUPPORTERS_MESSAGE }
+  }
+  return { ids }
+}
 
 // Mã số thuế xác định một doanh nghiệp nên không được trùng giữa các nhà cung cấp
 const findDuplicateTaxCodeMessage = async (taxCode, ignoreId = null) => {
@@ -36,6 +62,10 @@ const findDuplicateTaxCodeMessage = async (taxCode, ignoreId = null) => {
 
 const createVendor = asyncHandler(async (req, res) => {
   const payload = pick(req.body, VENDOR_AUDIT_FIELDS)
+  const supporters = await validateSupporterIds(payload.supporterIds)
+  if (supporters.error) return fail(res, StatusCodes.BAD_REQUEST, supporters.error)
+  payload.supporterIds = supporters.ids
+
   const duplicateMessage = await findDuplicateTaxCodeMessage(payload.taxCode)
   if (duplicateMessage) return fail(res, StatusCodes.CONFLICT, duplicateMessage)
 
@@ -67,9 +97,11 @@ const getVendors = asyncHandler(async (req, res) => {
   const assignment = getAsString(req.query.assignment)
   if (assignment && assignment !== 'all') {
     if (assignment === 'assigned') {
-      conditions.push({ supporterId: { $ne: null } })
+      conditions.push({ 'supporterIds.0': { $exists: true } })
     } else if (assignment === 'unassigned') {
-      conditions.push({ $or: [{ supporterId: null }, { supporterId: { $exists: false } }] })
+      conditions.push({
+        $or: [{ supporterIds: { $exists: false } }, { supporterIds: { $size: 0 } }],
+      })
     } else {
       return fail(res, StatusCodes.BAD_REQUEST, 'Bộ lọc phân công không hợp lệ')
     }
@@ -85,7 +117,7 @@ const getVendors = asyncHandler(async (req, res) => {
 
     const orConditions = [{ name: regex }, { taxCode: regex }, { address: regex }]
     if (matchingSupporters.length > 0) {
-      orConditions.push({ supporterId: { $in: matchingSupporters.map((s) => s._id) } })
+      orConditions.push({ supporterIds: { $in: matchingSupporters.map((s) => s._id) } })
     }
     conditions.push({ $or: orConditions })
   }
@@ -130,6 +162,12 @@ const updateVendor = asyncHandler(async (req, res) => {
   const previous = await populateVendor(Vendor.findById(req.params.id))
   if (!previous) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy nhà cung cấp')
+  }
+
+  if (Object.hasOwn(payload, 'supporterIds')) {
+    const supporters = await validateSupporterIds(payload.supporterIds)
+    if (supporters.error) return fail(res, StatusCodes.BAD_REQUEST, supporters.error)
+    payload.supporterIds = supporters.ids
   }
 
   if (Object.hasOwn(payload, 'taxCode')) {

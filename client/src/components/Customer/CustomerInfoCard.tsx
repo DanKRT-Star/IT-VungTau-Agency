@@ -1,13 +1,16 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { FormProvider, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
-import type { Customer } from '../../types/customer'
+import type { Customer, SupportStaff } from '../../types/customer'
 import { customerDetailSchema } from '../../schemas/forms'
+import { useAuthStore } from '../../stores/useAuthStore'
+import { getCustomerSupportStaff, getCustomerSupportStaffIds } from '../../utils/supportStaff'
 import {
   CustomerIdentityFields,
   CustomerTypeSelect,
 } from './CustomerTypeField'
+import { CustomerSupportStaffFields } from './CustomerSupportStaffFields'
 
 type CustomerDetailValues = z.infer<typeof customerDetailSchema>
 
@@ -21,6 +24,20 @@ interface Props {
   onSave: (values: CustomerDetailValues) => Promise<void>
 }
 
+const buildDefaults = (customer: Customer): CustomerDetailValues => ({
+  customerType: customer.customerType ?? 'individual',
+  fullName: customer.fullName || '',
+  phone: customer.phone || '',
+  email: customer.email || '',
+  address: customer.address || '',
+  cccd: customer.cccd || '',
+  taxCode: customer.taxCode || '',
+  representativeName: customer.representativeName || '',
+  representativePhone: customer.representativePhone || '',
+  ...getCustomerSupportStaffIds(customer),
+  note: '',
+})
+
 export function CustomerInfoCard({
   customer,
   projectCount,
@@ -30,20 +47,11 @@ export function CustomerInfoCard({
   onCancelEdit,
   onSave,
 }: Props) {
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+
   const methods = useForm<CustomerDetailValues>({
     resolver: zodResolver(customerDetailSchema),
-    defaultValues: {
-      customerType: customer.customerType ?? 'individual',
-      fullName: customer.fullName || '',
-      phone: customer.phone || '',
-      email: customer.email || '',
-      address: customer.address || '',
-      cccd: customer.cccd || '',
-      taxCode: customer.taxCode || '',
-      representativeName: customer.representativeName || '',
-      representativePhone: customer.representativePhone || '',
-      note: '',
-    },
+    defaultValues: buildDefaults(customer),
   })
 
   const { register, handleSubmit, reset, control } = methods
@@ -51,21 +59,18 @@ export function CustomerInfoCard({
 
   useEffect(() => {
     if (!isEditing) return
-    reset({
-      customerType: customer.customerType ?? 'individual',
-      fullName: customer.fullName || '',
-      phone: customer.phone || '',
-      email: customer.email || '',
-      address: customer.address || '',
-      cccd: customer.cccd || '',
-      taxCode: customer.taxCode || '',
-      representativeName: customer.representativeName || '',
-      representativePhone: customer.representativePhone || '',
-      note: '',
-    })
+    reset(buildDefaults(customer))
   }, [isEditing, customer, reset])
 
   const isBusiness = customer.customerType === 'business'
+  const { pm, sales } = getCustomerSupportStaff(customer)
+  const currentStaff = useMemo(
+    () =>
+      (customer.supportStaffIds ?? []).filter(
+        (item): item is SupportStaff => typeof item === 'object' && item !== null
+      ),
+    [customer.supportStaffIds]
+  )
 
   return (
     <div className="surface p-6">
@@ -136,6 +141,21 @@ export function CustomerInfoCard({
               <span className="text-mist-400">Địa chỉ: </span>
               <span className="text-mist-100">{customer.address || '-'}</span>
             </div>
+
+            <div>
+              <span className="text-mist-400">PM phụ trách: </span>
+              <span className="text-mist-100">
+                {pm ? `${pm.displayName}${pm.phone ? ` (${pm.phone})` : ''}` : 'Chưa phân công'}
+              </span>
+            </div>
+            <div>
+              <span className="text-mist-400">Nhân viên kinh doanh: </span>
+              <span className="text-mist-100">
+                {sales
+                  ? `${sales.displayName}${sales.phone ? ` (${sales.phone})` : ''}`
+                  : 'Chưa phân công'}
+              </span>
+            </div>
           </div>
         </div>
       ) : (
@@ -176,6 +196,10 @@ export function CustomerInfoCard({
               </div>
 
               <CustomerIdentityFields />
+
+              <div className="sm:col-span-2 lg:col-span-3">
+                <CustomerSupportStaffFields readOnly={!isAdmin} currentStaff={currentStaff} />
+              </div>
 
               <div className="sm:col-span-2 lg:col-span-3">
                 <label className="label">Ghi chú</label>

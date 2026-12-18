@@ -10,6 +10,9 @@ const customerBaseSchema = z.object({
   taxCode: z.string().trim(),
   representativeName: z.string().trim(),
   representativePhone: z.string().trim(),
+  // Nhân viên của công ty phụ trách (1 PM + 1 kinh doanh), gửi lên backend dạng supportStaffIds
+  pmId: z.string(),
+  salesId: z.string(),
 })
 
 type CustomerBaseValues = z.infer<typeof customerBaseSchema>
@@ -35,8 +38,28 @@ const getCustomerTypeIssues = (v: CustomerBaseValues) => {
   return issues
 }
 
+// required = true khi tạo mới (bắt buộc đủ 1 PM + 1 kinh doanh); khi sửa chỉ cần chọn đủ cả hai hoặc không chọn
+const getSupportStaffIssues = (v: CustomerBaseValues, required: boolean) => {
+  const issues: { path: 'pmId' | 'salesId'; message: string }[] = []
+  if (required || v.pmId || v.salesId) {
+    if (!v.pmId) issues.push({ path: 'pmId', message: 'Vui lòng chọn PM phụ trách' })
+    if (!v.salesId) {
+      issues.push({ path: 'salesId', message: 'Vui lòng chọn nhân viên kinh doanh phụ trách' })
+    }
+  }
+  return issues
+}
+
+// Dùng cho form sửa
 export const customerSchema = customerBaseSchema.superRefine((v, ctx) => {
-  for (const issue of getCustomerTypeIssues(v)) {
+  for (const issue of [...getCustomerTypeIssues(v), ...getSupportStaffIssues(v, false)]) {
+    ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message })
+  }
+})
+
+// Dùng cho form thêm mới
+export const customerCreateSchema = customerBaseSchema.superRefine((v, ctx) => {
+  for (const issue of [...getCustomerTypeIssues(v), ...getSupportStaffIssues(v, true)]) {
     ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message })
   }
 })
@@ -46,26 +69,54 @@ export type CustomerFormValues = z.infer<typeof customerSchema>
 export const customerDetailSchema = customerBaseSchema
   .extend({ note: z.string() })
   .superRefine((v, ctx) => {
-    for (const issue of getCustomerTypeIssues(v)) {
+    for (const issue of [...getCustomerTypeIssues(v), ...getSupportStaffIssues(v, false)]) {
       ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message })
     }
   })
 
-export const vendorSchema = z.object({
+// Người hỗ trợ phía nhà cung cấp: đúng 1 PM + 1 kinh doanh
+const vendorFields = {
   name: z.string().trim().min(1, 'Vui lòng nhập tên nhà cung cấp'),
   taxCode: z.string().trim().min(1, 'Vui lòng nhập mã số thuế'),
   address: z.string(),
-  supporterId: z.string(),
+  pmSupporterId: z.string(),
+  salesSupporterId: z.string(),
+}
+
+const getSupporterPairIssues = (
+  v: { pmSupporterId: string; salesSupporterId: string },
+  required: boolean
+) => {
+  const issues: { path: 'pmSupporterId' | 'salesSupporterId'; message: string }[] = []
+  if (required || v.pmSupporterId || v.salesSupporterId) {
+    if (!v.pmSupporterId) {
+      issues.push({ path: 'pmSupporterId', message: 'Vui lòng chọn PM phía nhà cung cấp' })
+    }
+    if (!v.salesSupporterId) {
+      issues.push({
+        path: 'salesSupporterId',
+        message: 'Vui lòng chọn nhân viên kinh doanh phía nhà cung cấp',
+      })
+    }
+  }
+  return issues
+}
+
+export const vendorSchema = z.object(vendorFields).superRefine((v, ctx) => {
+  for (const issue of getSupporterPairIssues(v, true)) {
+    ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message })
+  }
 })
 
-export const vendorEditSchema = z.object({
-  name: z.string().trim().min(1, 'Vui lòng nhập tên nhà cung cấp'),
-  taxCode: z.string().trim().min(1, 'Vui lòng nhập mã số thuế'),
-  address: z.string(),
-  supporterId: z.string(),
+// Sửa: nhà cung cấp cũ có thể chưa đủ 2 người, chỉ bắt buộc khi đã chọn một trong hai
+export const vendorEditSchema = z.object(vendorFields).superRefine((v, ctx) => {
+  for (const issue of getSupporterPairIssues(v, false)) {
+    ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message })
+  }
 })
 
 export const supporterSchema = z.object({
+  role: z.enum(['pm', 'sales'], { message: 'Vui lòng chọn vai trò' }),
   fullName: z.string().trim().min(1, 'Vui lòng nhập họ tên'),
   phone: z.string().trim().min(1, 'Vui lòng nhập số điện thoại'),
   email: z.string().trim().email('Email không hợp lệ').optional().or(z.literal('')),
@@ -89,14 +140,14 @@ export const staffCreateSchema = z.object({
   displayName: z.string().trim().min(1, 'Vui lòng nhập tên hiển thị'),
   phone: z.string(),
   password: z.string().min(8, 'Mật khẩu phải có ít nhất 8 ký tự'),
-  role: z.enum(['pm', 'dev']),
+  role: z.enum(['pm', 'dev', 'sales']),
 })
 
 export const staffEditSchema = z.object({
   displayName: z.string().trim().min(1, 'Vui lòng nhập tên hiển thị'),
   email: z.string().trim().email('Email không hợp lệ'),
   phone: z.string(),
-  role: z.enum(['pm', 'dev']),
+  role: z.enum(['pm', 'dev', 'sales']),
   isActive: z.boolean(),
 })
 

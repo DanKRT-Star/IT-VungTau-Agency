@@ -23,6 +23,10 @@ import { mapLimit } from '#utils/mapLimit.js'
 import { STAFF_ROLES } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 
+// KPI hiện chỉ có cho PM và dev. Vai trò kinh doanh chưa có bộ chỉ số nên không đưa vào KPI.
+const KPI_ROLES = ['pm', 'dev']
+const NO_KPI_MESSAGE = 'Vai trò này chưa có KPI.'
+
 const uniqueIds = (values) => [...new Set(values.map(String))]
 
 const loadDoneColumnIds = async (boardIds) => {
@@ -290,6 +294,7 @@ const getStaffKpi = asyncHandler(async (req, res) => {
   }
   const user = await findStaff(req.params.id)
   if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  if (!KPI_ROLES.includes(user.role)) return fail(res, StatusCodes.BAD_REQUEST, NO_KPI_MESSAGE)
   const range = parseRange(req.query)
   if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
 
@@ -321,6 +326,7 @@ const exportStaffKpi = asyncHandler(async (req, res) => {
   }
   const user = await findStaff(req.params.id)
   if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  if (!KPI_ROLES.includes(user.role)) return fail(res, StatusCodes.BAD_REQUEST, NO_KPI_MESSAGE)
   const range = parseRange(req.query)
   if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
   const now = new Date()
@@ -332,7 +338,7 @@ const exportStaffKpi = asyncHandler(async (req, res) => {
 const exportAllKpi = asyncHandler(async (req, res) => {
   const range = parseRange(req.query)
   if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
-  const users = await User.find({ role: { $in: STAFF_ROLES }, isActive: true })
+  const users = await User.find({ role: { $in: KPI_ROLES }, isActive: true })
     .select(STAFF_SELECT)
     .sort({ displayName: 1 })
     .lean()

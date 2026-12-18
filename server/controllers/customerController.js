@@ -3,10 +3,17 @@ import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import Project from '#models/Project.js'
+import User from '#models/User.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import { fail, ok, okMessage } from '#utils/response.js'
+import {
+  SUPPORT_STAFF_ROLES,
+  sameIdSet,
+  toIdList,
+  validateSupportStaff,
+} from '#utils/supportStaff.js'
 import {
   buildPaginationMeta,
   buildSearchRegex,
@@ -27,10 +34,23 @@ const CUSTOMER_AUDIT_FIELDS = [
   'representativePhone',
 ]
 
-const pickCustomerPayload = (body) =>
-  Object.fromEntries(
+// Nhân viên phụ trách (1 PM + 1 kinh doanh), không nằm trong CUSTOMER_AUDIT_FIELDS vì là mảng id:
+// ghi riêng vào details.supportStaff của audit log
+const SUPPORT_FIELD = 'supportStaffIds'
+const SUPPORT_POPULATE = 'displayName username role phone email'
+
+const isAdmin = (req) => req.user?.role === 'admin'
+
+// Admin thấy mọi khách hàng; PM / nhân viên kinh doanh chỉ thấy khách hàng mình được gán phụ trách
+const visibilityScope = (req) => (isAdmin(req) ? {} : { [SUPPORT_FIELD]: req.user._id })
+
+const pickCustomerPayload = (body) => {
+  const payload = Object.fromEntries(
     Object.entries(body || {}).filter(([key]) => CUSTOMER_AUDIT_FIELDS.includes(key))
   )
+  if (Object.hasOwn(body || {}, SUPPORT_FIELD)) payload[SUPPORT_FIELD] = toIdList(body[SUPPORT_FIELD])
+  return payload
+}
 
 // CCCD (cá nhân) và mã số thuế (doanh nghiệp) xác định một khách hàng nên không được trùng
 const findDuplicateCustomerMessage = async (customer) => {
@@ -52,7 +72,21 @@ const findDuplicateCustomerMessage = async (customer) => {
 }
 
 const createCustomer = asyncHandler(async (req, res) => {
-  const customer = new Customer(pickCustomerPayload(req.body))
+  const payload = pickCustomerPayload(req.body)
+
+  const support = await validateSupportStaff(payload[SUPPORT_FIELD])
+  if (support.error) return fail(res, StatusCodes.BAD_REQUEST, support.error)
+  // Người tạo (không phải admin) phải nằm trong danh sách phụ trách, nếu không sẽ không còn thấy khách hàng vừa tạo
+  if (!isAdmin(req) && !support.ids.includes(String(req.user._id))) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      'Bạn phải là PM hoặc nhân viên kinh doanh phụ trách khách hàng mới tạo.'
+    )
+  }
+  payload[SUPPORT_FIELD] = support.ids
+
+  const customer = new Customer(payload)
   const duplicateMessage = await findDuplicateCustomerMessage(customer)
   if (duplicateMessage) {
     return fail(res, StatusCodes.CONFLICT, duplicateMessage)
@@ -66,8 +100,12 @@ const createCustomer = asyncHandler(async (req, res) => {
     targetId: customer._id,
     targetName: customer.fullName,
     summary: `Tạo khách hàng "${customer.fullName}"`,
-    details: { changes: getAuditChanges(null, customer, CUSTOMER_AUDIT_FIELDS) },
+    details: {
+      changes: getAuditChanges(null, customer, CUSTOMER_AUDIT_FIELDS),
+      supportStaff: support.users.map((u) => ({ _id: u._id, displayName: u.displayName, role: u.role })),
+    },
   })
+  await customer.populate(SUPPORT_FIELD, SUPPORT_POPULATE)
   return ok(res, customer, StatusCodes.CREATED)
 })
 
@@ -79,6 +117,7 @@ const getCustomers = asyncHandler(async (req, res) => {
   if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
 
   const conditions = []
+  if (!isAdmin(req)) conditions.push(visibilityScope(req))
 
   const customerType = getAsString(req.query.customerType)
   if (customerType && customerType !== 'all') {
@@ -128,7 +167,9 @@ const getCustomers = asyncHandler(async (req, res) => {
   }
 
   const filter = conditions.length > 0 ? { $and: conditions } : {}
-  const listQuery = Customer.find(filter).sort({ createdAt: -1, _id: -1 })
+  const listQuery = Customer.find(filter)
+    .populate(SUPPORT_FIELD, SUPPORT_POPULATE)
+    .sort({ createdAt: -1, _id: -1 })
   if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
 
   const [customers, total] = await Promise.all([
@@ -143,8 +184,26 @@ const getCustomers = asyncHandler(async (req, res) => {
   })
 })
 
+// Danh sách nhân viên có thể phụ trách khách hàng, tách sẵn theo vai trò (PM / kinh doanh).
+// Không đi qua /auth/users (chỉ admin + pm) nên nhân viên kinh doanh vẫn chọn được người phụ trách khi tạo khách hàng.
+// Chỉ trả thông tin tối thiểu để chọn, không có email / tên đăng nhập.
+const getSupportStaffOptions = asyncHandler(async (req, res) => {
+  const users = await User.find({ role: { $in: SUPPORT_STAFF_ROLES }, isActive: true })
+    .select('_id displayName role phone')
+    .sort({ displayName: 1 })
+    .lean()
+  return ok(res, {
+    pm: users.filter((u) => u.role === 'pm'),
+    sales: users.filter((u) => u.role === 'sales'),
+  })
+})
+
 const getCustomerById = asyncHandler(async (req, res) => {
-  const customer = await Customer.findById(req.params.id)
+  // Không thuộc phạm vi phụ trách thì trả 404 (không lộ việc khách hàng có tồn tại hay không)
+  const customer = await Customer.findOne({
+    _id: req.params.id,
+    ...visibilityScope(req),
+  }).populate(SUPPORT_FIELD, SUPPORT_POPULATE)
   if (!customer) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
   }
@@ -178,13 +237,33 @@ export const getDeleteCustomerBlockReason = ({ projectCount = 0, unpaidInvoiceCo
 }
 
 const updateCustomer = asyncHandler(async (req, res) => {
-  const customer = await Customer.findById(req.params.id)
+  const customer = await Customer.findOne({ _id: req.params.id, ...visibilityScope(req) })
   if (!customer) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
   }
 
   const previous = customer.toObject()
+  const previousSupportIds = (customer[SUPPORT_FIELD] || []).map(String)
   const payload = pickCustomerPayload(req.body)
+
+  // Chỉ admin được đổi nhân viên phụ trách. Frontend gửi lại nguyên danh sách cũ thì bỏ qua, không coi là đổi.
+  let support = null
+  if (Object.hasOwn(payload, SUPPORT_FIELD)) {
+    const incoming = payload[SUPPORT_FIELD]
+    if (sameIdSet(incoming, previousSupportIds)) {
+      delete payload[SUPPORT_FIELD]
+    } else if (!isAdmin(req)) {
+      return fail(
+        res,
+        StatusCodes.FORBIDDEN,
+        'Chỉ admin được thay đổi nhân viên phụ trách khách hàng.'
+      )
+    } else {
+      support = await validateSupportStaff(incoming)
+      if (support.error) return fail(res, StatusCodes.BAD_REQUEST, support.error)
+      payload[SUPPORT_FIELD] = support.ids
+    }
+  }
 
   customer.set(payload)
   const duplicateMessage = await findDuplicateCustomerMessage(customer)
@@ -227,8 +306,15 @@ const updateCustomer = asyncHandler(async (req, res) => {
       targetName: customer.fullName,
       syncedUnpaidInvoices,
       changes: getAuditChanges(previous, customer, changedFields),
+      ...(support && {
+        supportStaff: {
+          before: previousSupportIds,
+          after: support.users.map((u) => ({ _id: u._id, displayName: u.displayName, role: u.role })),
+        },
+      }),
     },
   })
+  await customer.populate(SUPPORT_FIELD, SUPPORT_POPULATE)
   return ok(res, customer)
 })
 
@@ -336,6 +422,7 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
 export {
   createCustomer,
   getCustomers,
+  getSupportStaffOptions,
   getCustomerById,
   updateCustomer,
   deleteCustomer,

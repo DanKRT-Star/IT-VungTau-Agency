@@ -1,8 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { usePermissions } from '../../hooks/usePermissions'
 import { useMultiSelect } from '../../hooks/useMultiSelect'
 import { useVendorStore } from '../../stores/useVendorStore'
 import type { Vendor } from '../../types/vendor'
+import { getVendorSupporters } from '../../utils/supportStaff'
+import { VendorEditModal } from './VendorEditModal'
 import { BulkActionBar, SelectionCheckbox } from '../ui/BulkActionBar'
 import {
   AvatarCell,
@@ -27,7 +29,8 @@ export function VendorTable({
 }) {
   const { loading: storeLoading, deleteVendor, bulkDeleteVendors } = useVendorStore()
   const loading = Boolean(listLoading) || storeLoading
-  const { canDelete } = usePermissions()
+  const { canEdit, canDelete } = usePermissions()
+  const [editingVendor, setEditingVendor] = useState<Vendor | null>(null)
 
   const selectableIds = useMemo(
     () => (canDelete ? vendors.map((v) => v._id) : []),
@@ -79,7 +82,7 @@ export function VendorTable({
       : []),
     { label: 'Tên NCC' },
     { label: 'Mã số thuế' },
-    { label: 'Người hỗ trợ phụ trách' },
+    { label: 'PM / Kinh doanh NCC' },
     { label: 'Địa chỉ' },
     { label: 'Thao tác' },
   ]
@@ -109,8 +112,7 @@ export function VendorTable({
           </div>
         ) : (
           vendors.map((v) => {
-            const supporter =
-              typeof v.supporterId === 'object' && v.supporterId !== null ? v.supporterId : null
+            const { pm, sales } = getVendorSupporters(v)
             const selected = isSelected(v._id)
 
             return (
@@ -133,8 +135,10 @@ export function VendorTable({
                   <div className="min-w-0">
                     <p className="truncate font-medium text-mist-100">{v.name}</p>
                     <p className="mt-0.5 truncate text-xs text-mist-400">
-                      {supporter
-                        ? `Hỗ trợ: ${supporter.fullName} (${supporter.phone})`
+                      {pm || sales
+                        ? [pm && `PM: ${pm.fullName}`, sales && `KD: ${sales.fullName}`]
+                            .filter(Boolean)
+                            .join(' · ')
                         : 'Chưa gán người hỗ trợ'}
                     </p>
                   </div>
@@ -144,6 +148,11 @@ export function VendorTable({
                   <RowButton kind="detail" to={`/vendors/${v._id}`}>
                     Chi tiết
                   </RowButton>
+                  {canEdit && (
+                    <RowButton kind="edit" onClick={() => setEditingVendor(v)}>
+                      Sửa
+                    </RowButton>
+                  )}
                   {canDelete && (
                     <RowButton kind="danger" disabled={loading} onClick={() => handleDelete(v)}>
                       Xóa
@@ -167,8 +176,7 @@ export function VendorTable({
             )
           ) : (
             vendors.map((v, i) => {
-              const supporter =
-                typeof v.supporterId === 'object' && v.supporterId !== null ? v.supporterId : null
+              const { pm, sales } = getVendorSupporters(v)
               const selected = isSelected(v._id)
 
               return (
@@ -188,11 +196,11 @@ export function VendorTable({
                   </Td>
                   <Td className="text-mist-300 tabular-nums">{v.taxCode || '-'}</Td>
                   <Td>
-                    {supporter ? (
-                      <span className="text-mist-300">
-                        {supporter.fullName}{' '}
-                        <span className="text-mist-400 tabular-nums">({supporter.phone})</span>
-                      </span>
+                    {pm || sales ? (
+                      <div className="space-y-0.5 text-xs text-mist-300">
+                        <div>PM: {pm ? `${pm.fullName} (${pm.phone})` : '—'}</div>
+                        <div>KD: {sales ? `${sales.fullName} (${sales.phone})` : '—'}</div>
+                      </div>
                     ) : (
                       <span className="text-mist-400">Chưa gán</span>
                     )}
@@ -203,6 +211,11 @@ export function VendorTable({
                       <RowButton kind="detail" to={`/vendors/${v._id}`}>
                         Chi tiết
                       </RowButton>
+                      {canEdit && (
+                        <RowButton kind="edit" onClick={() => setEditingVendor(v)}>
+                          Sửa
+                        </RowButton>
+                      )}
                       {canDelete && (
                         <RowButton
                           kind="danger"
@@ -220,6 +233,8 @@ export function VendorTable({
           )}
         </DataTable>
       </div>
+
+      <VendorEditModal vendor={editingVendor} onClose={() => setEditingVendor(null)} />
     </div>
   )
 }

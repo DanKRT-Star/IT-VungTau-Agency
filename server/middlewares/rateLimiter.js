@@ -56,3 +56,66 @@ export const refreshLimiter = rateLimit({
       'Quá nhiều yêu cầu làm mới phiên đăng nhập. Vui lòng thử lại sau.'
     ),
 })
+
+// ---------------------------------------------------------------------------
+// Xác thực 2 bước (OTP). Ngoài giới hạn 5 lần sai / challenge ở DB, thêm giới hạn theo IP.
+// ---------------------------------------------------------------------------
+export const OTP_VERIFY_MAX_FAILS_PER_IP = 30 // mọi challenge, văn phòng chung IP nên để rộng
+export const OTP_VERIFY_MAX_FAILS_PER_CHALLENGE = 10 // cặp (IP, challenge)
+export const OTP_RESEND_MAX_PER_IP = 20
+export const OTP_RESEND_MAX_PER_CHALLENGE = 5
+
+const challengeKey = (req) =>
+  String(req.body?.challengeToken ?? 'none').slice(0, 64)
+
+const otpVerifyOptions = {
+  windowMs: WINDOW_MS,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true, // chỉ đếm lần nhập sai
+  handler: (req, res) =>
+    fail(
+      res,
+      StatusCodes.TOO_MANY_REQUESTS,
+      'Nhập mã OTP sai quá nhiều lần. Vui lòng thử lại sau 15 phút.'
+    ),
+}
+
+export const otpVerifyLimiter = [
+  rateLimit({
+    ...otpVerifyOptions,
+    limit: OTP_VERIFY_MAX_FAILS_PER_IP,
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+  }),
+  rateLimit({
+    ...otpVerifyOptions,
+    limit: OTP_VERIFY_MAX_FAILS_PER_CHALLENGE,
+    keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${challengeKey(req)}`,
+  }),
+]
+
+// Gửi lại OTP: mỗi request thành công đều gửi một email nên đếm TẤT CẢ request (không skipSuccessfulRequests)
+const otpResendOptions = {
+  windowMs: WINDOW_MS,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: (req, res) =>
+    fail(
+      res,
+      StatusCodes.TOO_MANY_REQUESTS,
+      'Yêu cầu gửi lại mã quá nhiều lần. Vui lòng thử lại sau 15 phút.'
+    ),
+}
+
+export const otpResendLimiter = [
+  rateLimit({
+    ...otpResendOptions,
+    limit: OTP_RESEND_MAX_PER_IP,
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+  }),
+  rateLimit({
+    ...otpResendOptions,
+    limit: OTP_RESEND_MAX_PER_CHALLENGE,
+    keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${challengeKey(req)}`,
+  }),
+]

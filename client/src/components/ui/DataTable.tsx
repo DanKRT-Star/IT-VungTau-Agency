@@ -1,4 +1,11 @@
-import type { ButtonHTMLAttributes, CSSProperties, MouseEventHandler, ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type MouseEventHandler,
+  type ReactNode,
+} from 'react'
 import { Link } from 'react-router-dom'
 
 type Align = 'left' | 'center' | 'right'
@@ -17,40 +24,67 @@ export interface TableColumn {
 }
 
 /* ------------------------------------------------------------------ */
+/* Context nội bộ để đồng bộ cột STT giữa header, row và empty/loading */
+/* ------------------------------------------------------------------ */
+interface DataTableContextValue {
+  showIndex: boolean
+  startIndex: number
+}
+
+const DataTableContext = createContext<DataTableContextValue>({
+  showIndex: false,
+  startIndex: 1,
+})
+
+/* ------------------------------------------------------------------ */
 /* Khung bảng: bo góc, header, cỡ chữ và padding thống nhất            */
 /* ------------------------------------------------------------------ */
 export function DataTable({
   columns,
   children,
   minWidth,
+  showIndex = true,
+  startIndex = 1,
+  indexLabel = 'STT',
 }: {
   columns: TableColumn[]
   children: ReactNode
   /** Class Tailwind, vd "min-w-225" để bảng cuộn ngang trên màn hình nhỏ */
   minWidth?: string
+  /** Tự động thêm cột số thứ tự ở đầu bảng */
+  showIndex?: boolean
+  /** Số bắt đầu của STT (dùng khi phân trang: (page - 1) * pageSize + 1) */
+  startIndex?: number
+  /** Tiêu đề cột STT */
+  indexLabel?: ReactNode
 }) {
   return (
-    <div className="surface table-container overflow-x-auto">
-      <table className={`w-full text-left text-sm ${minWidth ?? ''}`}>
-        <thead className="table-head">
-          <tr>
-            {columns.map((col, i) => (
-              <th
-                key={i}
-                className={`px-4 py-3 font-medium ${ALIGN[col.align ?? 'left']} ${col.className ?? ''}`}
-              >
-                {col.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="table-body">{children}</tbody>
-      </table>
-    </div>
+    <DataTableContext.Provider value={{ showIndex, startIndex }}>
+      <div className="surface table-container overflow-x-auto">
+        <table className={`w-full text-left text-sm ${minWidth ?? ''}`}>
+          <thead className="table-head">
+            <tr>
+              {showIndex && (
+                <th className="w-14 px-4 py-3 text-center font-medium">{indexLabel}</th>
+              )}
+              {columns.map((col, i) => (
+                <th
+                  key={i}
+                  className={`px-4 py-3 font-medium ${ALIGN[col.align ?? 'left']} ${col.className ?? ''}`}
+                >
+                  {col.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="table-body">{children}</tbody>
+        </table>
+      </div>
+    </DataTableContext.Provider>
   )
 }
 
-/** Hàng dữ liệu. Truyền index để có hiệu ứng hiện so le. */
+/** Hàng dữ liệu. Truyền index để có hiệu ứng hiện so le và tự đánh STT. */
 export function Tr({
   index,
   className = '',
@@ -62,14 +96,21 @@ export function Tr({
   onClick?: MouseEventHandler<HTMLTableRowElement>
   children: ReactNode
 }) {
+  const { showIndex, startIndex } = useContext(DataTableContext)
   const style =
     index === undefined ? undefined : ({ '--i': Math.min(index, 10) } as CSSProperties)
+
   return (
     <tr
       style={style}
       onClick={onClick}
       className={`${index === undefined ? '' : 'row-in '}data-table-row ${className}`}
     >
+      {showIndex && (
+        <Td align="center" className="w-14 tabular-nums text-mist-400">
+          {index !== undefined ? startIndex + index : '-'}
+        </Td>
+      )}
       {children}
     </tr>
   )
@@ -102,9 +143,10 @@ export function TableLoadingRow({
   label?: string
   rows?: number
 }) {
+  const { showIndex } = useContext(DataTableContext)
   return (
     <tr>
-      <td colSpan={colSpan} className="p-4">
+      <td colSpan={colSpan + (showIndex ? 1 : 0)} className="p-4">
         <div className="space-y-2" role="status" aria-label={label}>
           {Array.from({ length: rows }).map((_, i) => (
             <div key={i} className="shimmer h-11 rounded-lg" />
@@ -116,9 +158,13 @@ export function TableLoadingRow({
 }
 
 export function TableEmptyRow({ colSpan, children }: { colSpan: number; children: ReactNode }) {
+  const { showIndex } = useContext(DataTableContext)
   return (
     <tr>
-      <td colSpan={colSpan} className="px-4 py-10 text-center text-sm text-mist-400">
+      <td
+        colSpan={colSpan + (showIndex ? 1 : 0)}
+        className="px-4 py-10 text-center text-sm text-mist-400"
+      >
         {children}
       </td>
     </tr>

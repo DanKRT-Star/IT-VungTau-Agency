@@ -1,5 +1,5 @@
 import api from './axios'
-import type { Supporter, Vendor } from '../types/vendor'
+import type { Supporter, SupporterPayload, Vendor, VendorPayload } from '../types/vendor'
 import type { BulkDeleteResult, PaginatedResponse } from '../types/pagination'
 
 export interface VendorListParams {
@@ -14,6 +14,7 @@ export interface SupporterListParams {
   pageSize?: number
   q?: string
   assignment?: string
+  role?: string
 }
 
 export const vendorService = {
@@ -35,17 +36,12 @@ export const vendorService = {
     return res.data.data
   },
 
-  createVendor: async (payload: {
-    name: string
-    taxCode: string
-    address?: string
-    supporterId?: string | null
-  }): Promise<Vendor> => {
+  createVendor: async (payload: VendorPayload): Promise<Vendor> => {
     const res = await api.post('/vendors', payload)
     return res.data.data
   },
 
-  updateVendor: async (id: string, payload: Partial<Vendor>): Promise<Vendor> => {
+  updateVendor: async (id: string, payload: Partial<VendorPayload>): Promise<Vendor> => {
     const res = await api.put(`/vendors/${id}`, payload)
     return res.data.data
   },
@@ -74,14 +70,14 @@ export const vendorService = {
     }
   },
 
-  createSupporter: async (payload: Omit<Supporter, '_id'>): Promise<Supporter> => {
+  createSupporter: async (payload: SupporterPayload): Promise<Supporter> => {
     const res = await api.post('/supporters', payload)
     return res.data.data
   },
 
   updateSupporter: async (
     id: string,
-    payload: Partial<Omit<Supporter, '_id'>>
+    payload: Partial<SupporterPayload>
   ): Promise<Supporter> => {
     const res = await api.put(`/supporters/${id}`, payload)
     return res.data.data

@@ -67,6 +67,7 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
             <select {...register('role')} className="field">
               <option value="pm">Project Manager (PM)</option>
               <option value="dev">Developer (Dev)</option>
+              <option value="sales">Kinh doanh (Sales)</option>
             </select>
           </div>
         </div>

@@ -4,13 +4,14 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import { vendorEditSchema } from '../../schemas/forms'
 import type { Supporter, Vendor } from '../../types/vendor'
+import { getVendorSupporters } from '../../utils/supportStaff'
+import { VendorSupporterFields } from './VendorSupporterFields'
 
 type VendorEditValues = z.infer<typeof vendorEditSchema>
 
 interface Props {
   vendor: Vendor
   supporters: Supporter[]
-  supporterName: string
   isEditing: boolean
   loading: boolean
   onStartEdit?: () => void
@@ -21,32 +22,37 @@ interface Props {
 export function VendorInfoCard({
   vendor,
   supporters,
-  supporterName,
   isEditing,
   loading,
   onStartEdit,
   onCancelEdit,
   onSave,
 }: Props) {
-  const { register, handleSubmit, reset } = useForm<VendorEditValues>({
+  const {
+    register,
+    control,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<VendorEditValues>({
     resolver: zodResolver(vendorEditSchema),
-    defaultValues: { name: '', taxCode: '', address: '', supporterId: '' },
+    defaultValues: { name: '', taxCode: '', address: '', pmSupporterId: '', salesSupporterId: '' },
   })
+
+  const { pm, sales } = getVendorSupporters(vendor, supporters)
 
   useEffect(() => {
     if (!isEditing) return
-    const currentSupporterId =
-      typeof vendor.supporterId === 'object' && vendor.supporterId !== null
-        ? vendor.supporterId._id
-        : vendor.supporterId || ''
+    const current = getVendorSupporters(vendor, supporters)
 
     reset({
       name: vendor.name || '',
       taxCode: vendor.taxCode || '',
       address: vendor.address || '',
-      supporterId: currentSupporterId,
+      pmSupporterId: current.pm?._id ?? '',
+      salesSupporterId: current.sales?._id ?? '',
     })
-  }, [isEditing, vendor, reset])
+  }, [isEditing, vendor, supporters, reset])
 
   return (
     <div className="surface p-6">
@@ -76,9 +82,19 @@ export function VendorInfoCard({
                   Chỉnh sửa thông tin
                 </button>
               )}
-              <div className="flex items-center gap-2 rounded-xl border border-ink-700 bg-ink-900/60 px-4 py-2.5 text-sm text-mist-300">
-                <span>Người hỗ trợ phụ trách:</span>
-                <span className="font-semibold text-mist-100">{supporterName}</span>
+              <div className="flex flex-col gap-1 rounded-xl border border-ink-700 bg-ink-900/60 px-4 py-2.5 text-sm text-mist-300">
+                <span>
+                  PM:{' '}
+                  <b className="text-mist-100">
+                    {pm ? `${pm.fullName} (${pm.phone})` : 'Chưa phân công'}
+                  </b>
+                </span>
+                <span>
+                  Kinh doanh:{' '}
+                  <b className="text-mist-100">
+                    {sales ? `${sales.fullName} (${sales.phone})` : 'Chưa phân công'}
+                  </b>
+                </span>
               </div>
             </div>
           </div>
@@ -117,20 +133,12 @@ export function VendorInfoCard({
             </div>
 
             <div>
-              <label className="label">Người hỗ trợ phụ trách</label>
-              <select {...register('supporterId')} className="field">
-                <option value="">-- Chưa phân công --</option>
-                {supporters.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
               <label className="label">Địa chỉ</label>
               <input {...register('address')} className="field" />
+            </div>
+
+            <div className="sm:col-span-2">
+              <VendorSupporterFields control={control} errors={errors} supporters={supporters} />
             </div>
           </div>
 

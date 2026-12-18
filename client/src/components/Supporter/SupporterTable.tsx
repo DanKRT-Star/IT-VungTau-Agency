@@ -3,7 +3,8 @@ import { usePermissions } from '../../hooks/usePermissions'
 import { useMultiSelect } from '../../hooks/useMultiSelect'
 import { useVendorStore } from '../../stores/useVendorStore'
 import { SupporterEditModal } from './SupporterEditModal'
-import type { Supporter, Vendor } from '../../types/vendor'
+import type { Supporter } from '../../types/vendor'
+import { SUPPORT_ROLE_LABELS, supporterIdOf } from '../../utils/supportStaff'
 import { Badge } from '../ui/Badge'
 import { BulkActionBar, SelectionCheckbox } from '../ui/BulkActionBar'
 import {
@@ -18,11 +19,6 @@ import {
   Tr,
   type TableColumn,
 } from '../ui/DataTable'
-
-const getSupporterId = (v: Vendor) =>
-  typeof v.supporterId === 'object' && v.supporterId !== null
-    ? v.supporterId._id
-    : v.supporterId
 
 export function SupporterTable({
   supporters,
@@ -39,7 +35,8 @@ export function SupporterTable({
   const [editingSupporter, setEditingSupporter] = useState<Supporter | null>(null)
 
   const getManagedVendors = (s: Supporter) =>
-    s.vendors ?? vendors.filter((v) => getSupporterId(v) === s._id)
+    s.vendors ??
+    vendors.filter((v) => (v.supporterIds ?? []).some((item) => supporterIdOf(item) === s._id))
 
   const selectableIds = useMemo(
     () => (canDelete ? supporters.map((s) => s._id) : []),
@@ -90,6 +87,7 @@ export function SupporterTable({
         ]
       : []),
     { label: 'Họ tên' },
+    { label: 'Vai trò' },
     { label: 'Phương thức liên lạc' },
     { label: 'Phụ trách NCC' },
     { label: 'Ghi chú' },
@@ -201,6 +199,13 @@ export function SupporterTable({
                   )}
                   <Td>
                     <AvatarCell name={s.fullName} />
+                  </Td>
+                  <Td>
+                    {s.role ? (
+                      <Badge tone="neutral">{SUPPORT_ROLE_LABELS[s.role]}</Badge>
+                    ) : (
+                      <span className="text-xs text-mist-400">Chưa có</span>
+                    )}
                   </Td>
                   <Td>
                     <ContactCell phone={s.phone} email={s.email} />
