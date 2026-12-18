@@ -19,6 +19,9 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
   paginatedStaffAccounts: [],
   pagination: createInitialPagination(),
   lastPageParams: null,
+  permissionCatalog: null,
+  permissionCatalogLoading: false,
+  permissionCatalogError: null,
   selectedStaff: null,
   presencePeriods: [],
   kpi: null,
@@ -40,6 +43,21 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
 
   recordPresenceHeartbeat: async () => {
     await staffPresenceService.recordHeartbeat()
+  },
+
+  fetchPermissionCatalog: async () => {
+    if (get().permissionCatalog || get().permissionCatalogLoading) return
+    try {
+      set({ permissionCatalogLoading: true, permissionCatalogError: null })
+      const permissionCatalog = await staffService.getPermissionCatalog()
+      set({ permissionCatalog, permissionCatalogLoading: false })
+    } catch (error) {
+      console.error('Lỗi xảy ra khi fetchPermissionCatalog:', error)
+      set({
+        permissionCatalogLoading: false,
+        permissionCatalogError: getAuthErrorMessage(error, 'Không thể tải danh mục quyền.'),
+      })
+    }
   },
 
   fetchStaffAccounts: async () => {

@@ -11,6 +11,7 @@ import {
   CustomerTypeSelect,
 } from './CustomerTypeField'
 import { CustomerSupportStaffFields } from './CustomerSupportStaffFields'
+import { hasPermission, PERM } from '../../utils/permissions'
 
 type CustomerDetailValues = z.infer<typeof customerDetailSchema>
 
@@ -47,7 +48,8 @@ export function CustomerInfoCard({
   onCancelEdit,
   onSave,
 }: Props) {
-  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  // Chỉ người có quyền "Xem mọi khách hàng" mới được chọn / đổi nhân viên phụ trách
+  const canAssignSupport = useAuthStore((s) => hasPermission(s.user, PERM.customerViewAll))
 
   const methods = useForm<CustomerDetailValues>({
     resolver: zodResolver(customerDetailSchema),
@@ -198,7 +200,7 @@ export function CustomerInfoCard({
               <CustomerIdentityFields />
 
               <div className="sm:col-span-2 lg:col-span-3">
-                <CustomerSupportStaffFields readOnly={!isAdmin} currentStaff={currentStaff} />
+                <CustomerSupportStaffFields readOnly={!canAssignSupport} currentStaff={currentStaff} />
               </div>
 
               <div className="sm:col-span-2 lg:col-span-3">

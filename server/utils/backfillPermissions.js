@@ -1,0 +1,21 @@
+import User from '#models/User.js'
+import { ROLE_PRESETS, SUPER_ROLE } from '#utils/permissions.js'
+
+// Tài khoản tạo trước khi có hệ thống quyền chưa có User.permissions: điền theo mẫu role của họ.
+// Chạy mỗi lần khởi động, idempotent: chỉ đụng tới tài khoản CHƯA có trường permissions, nên quyền
+// đã chỉnh tay không bao giờ bị ghi đè khi mẫu role thay đổi về sau.
+export const backfillUserPermissions = async () => {
+  let modified = 0
+  for (const [role, preset] of Object.entries(ROLE_PRESETS)) {
+    const permissions = role === SUPER_ROLE ? [] : preset.permissions // admin toàn quyền theo role, không cần danh sách
+    const result = await User.updateMany(
+      { role, permissions: { $exists: false } },
+      { $set: { permissions } }
+    )
+    modified += result.modifiedCount ?? 0
+  }
+  if (modified > 0) {
+    console.log(`[Permissions] Đã điền quyền theo mẫu role cho ${modified} tài khoản cũ.`)
+  }
+  return modified
+}

@@ -19,32 +19,32 @@ import {
   updateProjectStatus,
   updateProjectDeadline,
 } from '#controllers/projectStatusController.js'
-import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
 import { requireProjectAccess } from '#utils/projectAccess.js'
 
 const router = Router()
 
 const leadOrAdmin = requireProjectAccess(['ADMIN', 'LEAD'])
 
-router.get('/', authorizeRole('admin', 'pm', 'dev'), getProjects)
-router.post('/', authorizeRole('admin', 'pm'), createProject)
-router.post('/bulk-delete', authorizeRole('admin'), bulkDeleteProjects)
-router.post('/reminders/run', authorizeRole('admin'), runReminderCheck)
+router.get('/', requirePermission('project.view'), getProjects)
+router.post('/', requirePermission('project.create'), createProject)
+router.post('/bulk-delete', requirePermission('project.delete'), bulkDeleteProjects)
+router.post('/reminders/run', requirePermission('project.run_reminders'), runReminderCheck)
 
 router.get('/:id', requireProjectAccess(), getProjectById)
-router.put('/:id', authorizeRole('admin', 'pm'), leadOrAdmin, updateProject)
-router.delete('/:id', authorizeRole('admin'), deleteProject)
+router.put('/:id', requirePermission('project.manage'), leadOrAdmin, updateProject)
+router.delete('/:id', requirePermission('project.delete'), deleteProject)
 
-router.patch('/:id/status', authorizeRole('admin', 'pm'), leadOrAdmin, updateProjectStatus)
-router.patch('/:id/deadline', authorizeRole('admin', 'pm'), leadOrAdmin, updateProjectDeadline)
+router.patch('/:id/status', requirePermission('project.manage'), leadOrAdmin, updateProjectStatus)
+router.patch('/:id/deadline', requirePermission('project.manage'), leadOrAdmin, updateProjectDeadline)
 
-router.post('/:id/items', authorizeRole('admin', 'pm'), leadOrAdmin, addServiceItems)
-router.post('/:id/items/renew', authorizeRole('admin', 'pm'), leadOrAdmin, renewServiceItems)
-router.post('/:id/items/:itemId/renew', authorizeRole('admin', 'pm'), leadOrAdmin, renewServiceItem)
-router.post('/:id/items/:itemId/cancel', authorizeRole('admin', 'pm'), leadOrAdmin, cancelServiceItem)
+router.post('/:id/items', requirePermission('project.manage'), leadOrAdmin, addServiceItems)
+router.post('/:id/items/renew', requirePermission('project.manage'), leadOrAdmin, renewServiceItems)
+router.post('/:id/items/:itemId/renew', requirePermission('project.manage'), leadOrAdmin, renewServiceItem)
+router.post('/:id/items/:itemId/cancel', requirePermission('project.manage'), leadOrAdmin, cancelServiceItem)
 router.post(
   '/:id/items/:itemId/undo-cancel',
-  authorizeRole('admin', 'pm'),
+  requirePermission('project.manage'),
   leadOrAdmin,
   undoCancelServiceItem
 )

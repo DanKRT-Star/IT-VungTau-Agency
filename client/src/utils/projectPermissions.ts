@@ -1,5 +1,6 @@
 import type { AuthUser } from '../types/auth'
 import type { Project, ProjectServiceItem } from '../types/project'
+import { hasPermission, PERM } from './permissions'
 
 // leadId có thể là chuỗi id hoặc object đã populate (backend populate('leadId'))
 const getLeadId = (leadId: Project['leadId']) =>
@@ -38,27 +39,33 @@ export const getDeleteProjectBlockReason = (
   return null
 }
 
-// Khớp với phân quyền ở backend (utils/projectAccess.js & projectController.deleteProject):
-//   admin           : thấy và làm mọi thứ (chỉ xóa được khi không ACTIVE và không còn gói chưa hết hạn)
-//   PM là lead      : thấy tài chính, được sửa, gia hạn, hủy gói
-//   người được mời  : chỉ xem thông tin công việc, không có giá/tài chính
+// Khớp với phân quyền ở backend (utils/projectAccess.js & projectController.deleteProject), theo QUYỀN chứ không theo role:
+//   project.view_all : thấy mọi dự án + tài chính
+//   là Lead dự án    : thấy tài chính dự án mình phụ trách
+//   sửa / gia hạn / hủy gói : cần project.manage VÀ (project.view_all hoặc là Lead dự án đó)
+//   xóa              : cần project.delete (và dự án không ACTIVE, không còn gói chưa hết hạn)
+//   mở lại dự án đã hoàn thành / hủy : cần project.reopen
 export const getProjectPermissions = (
   project: Project,
   user: AuthUser | null,
   nowMs: number = Date.now()
 ) => {
-  const isAdmin = user?.role === 'admin'
   const leadId = getLeadId(project.leadId)
-  const isLead = !!user && user.role === 'pm' && !!leadId && leadId === user._id
-  const canSeeFinance = isAdmin || isLead
-  const deleteBlockReason = isAdmin ? getDeleteProjectBlockReason(project, nowMs) : null
+  const isLead = !!user && !!leadId && leadId === user._id
+  const canViewAll = hasPermission(user, PERM.projectViewAll)
+  const canSeeFinance = canViewAll || isLead
+  const canEdit = hasPermission(user, PERM.projectManage) && canSeeFinance
+  const canDelete = hasPermission(user, PERM.projectDelete)
+  const canReopen = hasPermission(user, PERM.projectReopen)
+  const deleteBlockReason = canDelete ? getDeleteProjectBlockReason(project, nowMs) : null
 
   return {
-    isAdmin,
     isLead,
+    canViewAll,
     canSeeFinance,
-    canEdit: canSeeFinance,
-    canDelete: isAdmin,
+    canEdit,
+    canDelete,
+    canReopen,
     deleteBlockReason,
   }
 }

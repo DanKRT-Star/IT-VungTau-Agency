@@ -21,6 +21,7 @@ import { StaffDetailsPage } from './pages/StaffDetailsPage'
 import { InvoicesPage } from './pages/InvoicesPage'
 import { PersonalPage } from './pages/PersonalPage'
 import { getSavedTheme } from './utils/theme'
+import { PERM } from './utils/permissions'
 import { purgeLegacyStorage } from './stores/resetAllStores'
 import { Toaster } from 'sonner'
 import { WorkspacePage } from './pages/WorkspacePage'
@@ -40,33 +41,52 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/dashboard" replace /> },
           { path: 'dashboard', element: <DashboardPage /> },
-          { path: 'projects', element: <ProjectsPage /> },
-          { path: 'projects/:id', element: <ProjectDetailPage /> },
-          // Backend chặn dev ở các nhóm này (CCCD / MST / giá vốn / hóa đơn): chặn luôn ở giao diện
+          // Mỗi nhóm trang cần đúng quyền xem tương ứng (backend vẫn kiểm tra lại ở từng API)
           {
-            element: <ProtectedRoute roles={['admin', 'pm']} />,
+            element: <ProtectedRoute anyPermission={[PERM.projectView]} />,
+            children: [
+              { path: 'projects', element: <ProjectsPage /> },
+              { path: 'projects/:id', element: <ProjectDetailPage /> },
+            ],
+          },
+          {
+            element: <ProtectedRoute anyPermission={[PERM.customerView]} />,
             children: [
               { path: 'customers', element: <CustomersPage /> },
               { path: 'customers/:id', element: <CustomerDetailPage /> },
-              { path: 'vendors', element: <VendorsPage /> },
-              { path: 'vendors/:id', element: <VendorDetailPage /> },
+            ],
+          },
+          {
+            element: <ProtectedRoute anyPermission={[PERM.vendorView, PERM.supporterView]} />,
+            children: [{ path: 'vendors', element: <VendorsPage /> }],
+          },
+          {
+            element: <ProtectedRoute anyPermission={[PERM.vendorView]} />,
+            children: [{ path: 'vendors/:id', element: <VendorDetailPage /> }],
+          },
+          {
+            element: <ProtectedRoute anyPermission={[PERM.serviceView]} />,
+            children: [
               { path: 'services', element: <ServicesPage /> },
               { path: 'services/price-list', element: <PriceListPage /> },
               { path: 'services/:serviceId/packages/:packageId', element: <PackageDetailPage /> },
-              { path: 'invoices', element: <InvoicesPage /> },
             ],
+          },
+          {
+            element: <ProtectedRoute anyPermission={[PERM.invoiceView]} />,
+            children: [{ path: 'invoices', element: <InvoicesPage /> }],
           },
           { path: 'personal', element: <PersonalPage /> },
           { path: 'workspace', element: <WorkspacePage/>},
           { path: 'workspace/:workspaceId', element: <BoardDetailPage/>},
           {
             path: 'audit-logs',
-            element: <ProtectedRoute roles={['admin']} />,
+            element: <ProtectedRoute anyPermission={[PERM.auditView]} />,
             children: [{ index: true, element: <AuditLogPage /> }],
           },
           {
             path: 'staff',
-            element: <ProtectedRoute roles={['admin']} />,
+            element: <ProtectedRoute anyPermission={[PERM.staffManage]} />,
             children: [
               { index: true, element: <StaffPage /> },
               { path: ':id', element: <StaffDetailsPage /> },

@@ -11,11 +11,17 @@ import { useAuthStore } from '../stores/useAuthStore'
 import { useStaffStore } from '../stores/useStaffStore'
 import { DEFAULT_PAGE_SIZE } from '../types/pagination'
 import type { StaffAccount } from '../types/auth'
+import { useRolePresets } from '../components/Staff/useRolePresets'
+import { canManageStaffAccount } from '../utils/permissions'
+import { usePermissions } from '../hooks/usePermissions'
 
-type RoleFilter = 'all' | 'dev' | 'pm' | 'sales'
+type RoleFilter = string // 'all' hoặc khóa role của một mẫu quyền
 
 export function StaffPage() {
   const token = useAuthStore((state) => state.accessToken)
+  const currentUser = useAuthStore((state) => state.user)
+  const { canViewAllKpi } = usePermissions()
+  const { presets } = useRolePresets()
   const {
     paginatedStaffAccounts: staff,
     pagination,
@@ -91,20 +97,25 @@ export function StaffPage() {
                   className="field h-10 min-w-44"
                 >
                   <option value="all">Tất cả</option>
-                  <option value="dev">Developer</option>
-                  <option value="pm">Project Manager</option>
+                  {Object.entries(presets).map(([key, preset]) => (
+                    <option key={key} value={key}>
+                      {preset.label}
+                    </option>
+                  ))}
                 </select>
               </label>
             </ListToolbar>
           </div>
           <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={() => setShowExport(true)}
-              className="btn btn-ghost h-10 px-4 py-2 text-sm"
-            >
-              Xuất báo cáo KPI
-            </button>
+            {canViewAllKpi && (
+              <button
+                type="button"
+                onClick={() => setShowExport(true)}
+                className="btn btn-ghost h-10 px-4 py-2 text-sm"
+              >
+                Xuất báo cáo KPI
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowCreate(true)}
@@ -130,6 +141,7 @@ export function StaffPage() {
             }}
             onDeactivate={deactivateStaff}
             onActivate={activateStaff}
+            canManage={(user) => canManageStaffAccount(currentUser, user)}
           />
           <PaginationBar
             pagination={pagination}

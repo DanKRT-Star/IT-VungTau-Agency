@@ -29,7 +29,7 @@ export function VendorTable({
 }) {
   const { loading: storeLoading, deleteVendor, bulkDeleteVendors } = useVendorStore()
   const loading = Boolean(listLoading) || storeLoading
-  const { canEdit, canDelete } = usePermissions()
+  const { canManageVendors: canEdit, canDeleteVendors: canDelete } = usePermissions()
   const [editingVendor, setEditingVendor] = useState<Vendor | null>(null)
 
   const selectableIds = useMemo(

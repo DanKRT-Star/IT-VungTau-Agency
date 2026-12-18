@@ -7,6 +7,7 @@ import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
 import User from '#models/User.js'
 import { canManageProject } from '#utils/projectAccess.js'
+import { hasPermission } from '#utils/permissions.js'
 import {
   getWorkspaceScope,
   resolveWorkspaceRole,
@@ -214,7 +215,7 @@ const listWorkspaces = handle(async (req, res) => {
     membersByWorkspace.get(key).push(row)
   }
 
-  const isAdmin = req.user.role === 'admin'
+  const isAdmin = hasPermission(req.user, 'workspace.access_all')
 
   const data = workspaces.map((workspace) => {
     const key = String(workspace._id)
@@ -290,22 +291,22 @@ const createWorkspace = handle(async (req, res) => {
 
   // Xác định lead
   let leadId = null
-  if (req.user.role === 'pm') {
+  if (hasPermission(req.user, 'project.lead')) {
     leadId = req.user._id
   } else if (req.body?.leadId) {
     if (!mongoose.isValidObjectId(req.body.leadId)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'leadId không hợp lệ')
     }
-    const lead = await User.findOne({ _id: req.body.leadId, isActive: true, role: 'pm' }).select(
+    const lead = await User.findOne({ _id: req.body.leadId, isActive: true, permissions: 'project.lead' }).select(
       '_id'
     )
     if (!lead) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Lead phải là tài khoản PM đang hoạt động')
+      return fail(res, StatusCodes.BAD_REQUEST, 'Lead phải là tài khoản đang hoạt động và có quyền làm Lead')
     }
     leadId = lead._id
   } else if (project?.leadId) {
     // Admin tạo workspace cho dự án: mặc định lấy PM phụ trách dự án (nếu còn hoạt động)
-    const lead = await User.findOne({ _id: project.leadId, isActive: true, role: 'pm' }).select(
+    const lead = await User.findOne({ _id: project.leadId, isActive: true, permissions: 'project.lead' }).select(
       '_id'
     )
     leadId = lead?._id ?? null
@@ -441,7 +442,7 @@ const bulkDeleteWorkspaces = handle(async (req, res) => {
   )
   const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
 
-  const isAdmin = req.user.role === 'admin'
+  const isAdmin = hasPermission(req.user, 'workspace.access_all')
   const [workspaces, memberships] =
     objectIds.length > 0
       ? await Promise.all([

@@ -7,6 +7,7 @@ import { buildSupportStaffIds } from '../../utils/supportStaff'
 import { CustomerSupportStaffFields } from './CustomerSupportStaffFields'
 import { FormModal } from '../ui/FormModal'
 import { CustomerIdentityFields, CustomerTypeSelect } from './CustomerTypeField'
+import { hasPermission, PERM } from '../../utils/permissions'
 
 interface Props {
   onClose: () => void
@@ -14,7 +15,8 @@ interface Props {
 
 export function CreateCustomerModal({ onClose }: Props) {
   const { createCustomer, loading } = useCustomerStore()
-  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  // Chỉ người có quyền "Xem mọi khách hàng" mới được chọn / đổi nhân viên phụ trách
+  const canAssignSupport = useAuthStore((s) => hasPermission(s.user, PERM.customerViewAll))
   const methods = useForm<CustomerFormValues>({
     resolver: zodResolver(customerCreateSchema),
     defaultValues: {
@@ -89,7 +91,7 @@ export function CreateCustomerModal({ onClose }: Props) {
 
           <CustomerSupportStaffFields
             hint={
-              isAdmin
+              canAssignSupport
                 ? undefined
                 : 'Bạn phải là PM hoặc nhân viên kinh doanh phụ trách khách hàng này.'
             }

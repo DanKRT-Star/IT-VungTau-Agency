@@ -30,7 +30,7 @@ export function CustomerDetailPage() {
   const { id: customerId } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
-  const { canEdit, canDelete } = usePermissions()
+  const { canManageCustomers: canEdit, canDeleteCustomers: canDelete } = usePermissions()
 
   const {
     customers,

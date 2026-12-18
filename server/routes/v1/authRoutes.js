@@ -11,7 +11,8 @@ import {
   updateStaffAccount,
 } from '#controllers/authController.js'
 import { getMe, changePassword } from '#controllers/profileController.js'
-import { protectedRoute, authorizeRole } from '#middlewares/authMiddleWare.js'
+import { getPermissionCatalogHandler } from '#controllers/permissionController.js'
+import { protectedRoute, requirePermission } from '#middlewares/authMiddleWare.js'
 import {
   signInLimiter,
   refreshLimiter,
@@ -42,21 +43,23 @@ router.post('/refresh', refreshLimiter, refreshToken)
 // Người dùng đã đăng nhập
 router.get('/me', protectedRoute, getMe)
 router.post('/change-password', protectedRoute, changePassword)
-router.post('/presence', protectedRoute, authorizeRole('pm', 'dev', 'sales'), recordPresenceHeartbeat)
+router.post('/presence', protectedRoute, requirePermission('presence.track'), recordPresenceHeartbeat)
 // PM / dev xem và xuất KPI của chính mình
-router.get('/me/kpi', protectedRoute, authorizeRole('pm', 'dev'), getMyKpi)
-router.get('/me/kpi/export', protectedRoute, authorizeRole('pm', 'dev'), exportMyKpi)
+router.get('/me/kpi', protectedRoute, requirePermission('kpi.view_own'), getMyKpi)
+router.get('/me/kpi/export', protectedRoute, requirePermission('kpi.view_own'), exportMyKpi)
 
-// Chỉ admin mới được quản lý tài khoản nội bộ
-router.post('/users', protectedRoute, authorizeRole('admin'), createStaffAccount)
+// Danh mục quyền + mẫu role (frontend dùng để vẽ checkbox và tick sẵn khi chọn role)
+router.get('/permissions', protectedRoute, requirePermission('staff.manage'), getPermissionCatalogHandler)
+// Quản lý tài khoản nội bộ cần quyền staff.manage
+router.post('/users', protectedRoute, requirePermission('staff.manage'), createStaffAccount)
 // PM / kinh doanh cần xem danh sách nhân sự để chọn người phụ trách khách hàng
-router.get('/users', protectedRoute, authorizeRole('admin', 'pm', 'sales'), getStaffAccounts)
+router.get('/users', protectedRoute, requirePermission('staff.view'), getStaffAccounts)
 // Đặt trước các route có :id để 'kpi' không bị hiểu là một id
-router.get('/users/kpi/export', protectedRoute, authorizeRole('admin'), exportAllKpi)
-router.get('/users/:id/presence', protectedRoute, authorizeRole('admin'), getStaffPresence)
-router.get('/users/:id/kpi', protectedRoute, authorizeRole('admin'), getStaffKpi)
-router.get('/users/:id/kpi/export', protectedRoute, authorizeRole('admin'), exportStaffKpi)
-router.patch('/users/:id', protectedRoute, authorizeRole('admin'), updateStaffAccount)
-router.delete('/users/:id', protectedRoute, authorizeRole('admin'), deactivateStaffAccount)
+router.get('/users/kpi/export', protectedRoute, requirePermission('kpi.view_all'), exportAllKpi)
+router.get('/users/:id/presence', protectedRoute, requirePermission('presence.view_all'), getStaffPresence)
+router.get('/users/:id/kpi', protectedRoute, requirePermission('kpi.view_all'), getStaffKpi)
+router.get('/users/:id/kpi/export', protectedRoute, requirePermission('kpi.view_all'), exportStaffKpi)
+router.patch('/users/:id', protectedRoute, requirePermission('staff.manage'), updateStaffAccount)
+router.delete('/users/:id', protectedRoute, requirePermission('staff.manage'), deactivateStaffAccount)
 
 export default router

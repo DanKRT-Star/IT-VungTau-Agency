@@ -5,6 +5,7 @@ import { useWorkspaceStore } from '../../stores/useWorkspaceStore'
 import type { WorkspaceMeta } from '../../types/workspace'
 import { FormModal } from '../ui/FormModal'
 import { SearchableSelect } from '../ui/SearchAbleSelect'
+import { hasPermission, PERM } from '../../utils/permissions'
 
 interface WorkspaceSettingsModalProps {
   workspace: WorkspaceMeta
@@ -19,7 +20,7 @@ export function WorkspaceSettingsModal({
 }: WorkspaceSettingsModalProps) {
   const user = useAuthStore((s) => s.user)
   const userId = user?._id
-  const isAdmin = user?.role === 'admin'
+  const canViewAllProjects = hasPermission(user, PERM.projectViewAll)
 
   const {
     boards,
@@ -57,7 +58,7 @@ export function WorkspaceSettingsModal({
       projects
         .filter((p) => {
           if (takenByOther.has(p._id)) return false
-          if (isAdmin) return true
+          if (canViewAllProjects) return true
           const pLeadId = typeof p.leadId === 'object' && p.leadId ? p.leadId._id : p.leadId
           return !!userId && pLeadId === userId
         })
@@ -70,7 +71,7 @@ export function WorkspaceSettingsModal({
             subLabel: customerName || undefined,
           }
         }),
-    [projects, takenByOther, isAdmin, userId]
+    [projects, takenByOther, canViewAllProjects, userId]
   )
 
   const handleSave = async (e: FormEvent) => {

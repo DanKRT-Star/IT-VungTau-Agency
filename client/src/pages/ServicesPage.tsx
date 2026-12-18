@@ -33,7 +33,7 @@ export function ServicesPage() {
   // null = modal ở trạng thái tạo mới, có id = modal ở trạng thái cập nhật gói đó
   const [modalPackageId, setModalPackageId] = useState<string | null>(null)
 
-  const { canEdit, canDelete } = usePermissions()
+  const { canManageServices: canEdit, canDeleteServices: canDelete } = usePermissions()
 
   useEffect(() => {
     fetchServices()

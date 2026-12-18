@@ -16,7 +16,7 @@ import {
   removeMember,
   addMembersBulk,
 } from '#controllers/workspaceMemberController.js'
-import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
 import { requireWorkspaceAccess } from '#utils/workspaceAccess.js'
 import {
   listTargetsWithProgress,
@@ -34,24 +34,25 @@ import boardRoutes from './boardRoutes.js'
 //   app.use('/api/v1/workspace', protectedRoute, workspaceRoutes)
 const router = Router()
 
-const manager = authorizeRole('admin', 'pm')
+const manager = requirePermission('workspace.manage')
+const targetManager = requirePermission('target.manage')
 const leadOrAdmin = requireWorkspaceAccess(['ADMIN', 'LEAD'])
 const anyMember = requireWorkspaceAccess()
 
 // Chỉ tiêu (đăng ký TRƯỚC các route /:id để "targets" không bị hiểu là id workspace)
 router.get('/targets', listTargetsWithProgress)
-// Chỉ admin / PM được tạo và xóa chỉ tiêu
-router.post('/targets', manager, createTarget)
-router.post('/targets/bulk-delete', manager, bulkDeleteTargets)
+// Cần quyền target.manage để tạo và xóa chỉ tiêu
+router.post('/targets', targetManager, createTarget)
+router.post('/targets/bulk-delete', targetManager, bulkDeleteTargets)
 // Controller tự trả danh sách rỗng cho người không phải admin / PM
 router.get('/targets/staff', listTargetStaff)
 // Người được giao hoặc admin / PM (kiểm tra trong controller)
 router.post('/targets/:id/logs', addTargetLog)
-// Sửa chỉ tiêu: admin / PM
-router.patch('/targets/:id', manager, updateTarget)
+// Sửa chỉ tiêu: cần quyền target.manage
+router.patch('/targets/:id', targetManager, updateTarget)
 // Xóa lượt nộp nhầm: admin / PM hoặc chính người nộp (kiểm tra trong controller)
 router.delete('/targets/:id/logs/:logId', deleteTargetLog)
-router.delete('/targets/:id', manager, deleteTarget)
+router.delete('/targets/:id', targetManager, deleteTarget)
 
 // Danh sách workspace (/boards giữ lại làm alias cho FE cũ)
 router.get('/', listWorkspaces)

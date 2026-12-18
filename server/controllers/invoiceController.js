@@ -11,10 +11,11 @@ import {
   parsePagination,
   readSearchQuery,
 } from '#utils/pagination.js'
+import { hasPermission } from '#utils/permissions.js'
 
-// Admin thấy mọi hóa đơn; PM chỉ thấy hóa đơn do mình phụ trách lúc xuất (leadId snapshot trên hóa đơn,
+// Người có project.view_all thấy mọi hóa đơn; người khác chỉ thấy hóa đơn do mình phụ trách lúc xuất (leadId snapshot trên hóa đơn,
 // không phụ thuộc dự án còn tồn tại hay không)
-const getInvoiceScope = async (user) => (user.role === 'admin' ? {} : { leadId: user._id })
+const getInvoiceScope = async (user) => (hasPermission(user, 'project.view_all') ? {} : { leadId: user._id })
 
 const getInvoices = asyncHandler(async (req, res) => {
   const paging = parsePagination(req.query, { defaultPageSize: 20 })

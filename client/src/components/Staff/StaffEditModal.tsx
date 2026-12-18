@@ -1,9 +1,15 @@
+import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { StaffAccount, UpdateStaffPayload } from '../../types/auth'
 import { staffEditSchema } from '../../schemas/forms'
 import { FormModal } from '../ui/FormModal'
 import type { z } from 'zod'
+import { useAuthStore } from '../../stores/useAuthStore'
+import { PermissionPicker } from './PermissionPicker'
+import { useRolePresets } from './useRolePresets'
+import { getGrantablePermissions } from '../../utils/permissions'
+import type { PermissionKey } from '../../types/auth'
 
 type StaffEditValues = z.infer<typeof staffEditSchema>
 
@@ -16,7 +22,28 @@ interface Props {
 }
 
 export function StaffEditModal({ user, loading, error, onClose, onSave }: Props) {
-  const { register, handleSubmit } = useForm<StaffEditValues>({
+  const currentUser = useAuthStore((s) => s.user)
+  const { catalog, presets, loading: catalogLoading, error: catalogError, getPresetPermissions } =
+    useRolePresets()
+  const grantable = useMemo(() => getGrantablePermissions(currentUser), [currentUser])
+
+  // Không tự đổi role / quyền của chính mình (backend cũng chặn)
+  const isSelf = currentUser?._id === user._id
+
+  // Tài khoản cũ chưa có danh sách quyền: hiển thị theo mẫu role (backend cũng tạm dùng mẫu này)
+  const initialPermissions = useMemo<PermissionKey[]>(
+    () => user.permissions ?? getPresetPermissions(user.role),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [user.permissions, user.role, catalog]
+  )
+  const [permissions, setPermissions] = useState<PermissionKey[] | null>(null)
+  const currentPermissions = permissions ?? initialPermissions
+  const permissionsChanged =
+    permissions !== null &&
+    (permissions.length !== initialPermissions.length ||
+      permissions.some((key) => !initialPermissions.includes(key)))
+
+  const { register, handleSubmit, getValues } = useForm<StaffEditValues>({
     resolver: zodResolver(staffEditSchema),
     defaultValues: {
       displayName: user.displayName,
@@ -34,12 +61,14 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
       phone: phone.trim() || null,
       role,
       isActive,
+      // Chỉ gửi quyền khi có chỉnh sửa (backend thay thế toàn bộ danh sách)
+      ...(permissionsChanged ? { permissions: currentPermissions } : {}),
     })
     if (saved) onClose()
   }
 
   return (
-    <FormModal title="Sửa thông tin nhân sự" onClose={onClose}>
+    <FormModal title="Sửa thông tin nhân sự" onClose={onClose} maxWidth="max-w-2xl">
       <form onSubmit={handleSubmit(submitStaff)} className="space-y-3">
         {error && (
           <div role="alert" className="alert-error py-2 text-xs">
@@ -64,11 +93,24 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
           </div>
           <div>
             <label className="label">Vai trò</label>
-            <select {...register('role')} className="field">
-              <option value="pm">Project Manager (PM)</option>
-              <option value="dev">Developer (Dev)</option>
-              <option value="sales">Kinh doanh (Sales)</option>
-            </select>
+            {isSelf ? (
+              // Input bị disabled sẽ không có giá trị trong react-hook-form nên giữ role bằng input ẩn
+              <>
+                <input type="hidden" {...register('role')} />
+                <div className="field cursor-not-allowed text-mist-400">
+                  {presets[user.role]?.label ?? user.role}
+                </div>
+              </>
+            ) : (
+              <select {...register('role')} className="field">
+                {Object.entries(presets).map(([key, preset]) => (
+                  <option key={key} value={key}>
+                    {preset.label}
+                  </option>
+                ))}
+                {!(user.role in presets) && <option value={user.role}>{user.role}</option>}
+              </select>
+            )}
           </div>
         </div>
 
@@ -76,6 +118,54 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
           <input type="checkbox" {...register('isActive')} className="size-4 accent-rev" />
           Tài khoản đang hoạt động
         </label>
+
+        <section className="space-y-2 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <label className="label !mb-0">Quyền của tài khoản</label>
+              <p className="text-xs text-mist-400">
+                {isSelf
+                  ? 'Bạn không thể tự đổi vai trò hoặc quyền của chính mình.'
+                  : 'Đổi vai trò không tự đổi quyền. Bấm "Áp dụng mẫu vai trò" nếu muốn tick lại theo mẫu.'}
+              </p>
+            </div>
+            {catalog && !isSelf && (
+              <button
+                type="button"
+                onClick={() => {
+                  const preset = getPresetPermissions(getValues('role'))
+                  // Giữ nguyên những quyền mình không được phép cấp / gỡ
+                  const locked = currentPermissions.filter(
+                    (key) => grantable !== null && !grantable.has(key)
+                  )
+                  const allowed = grantable === null ? preset : preset.filter((k) => grantable.has(k))
+                  setPermissions([...new Set([...locked, ...allowed])])
+                }}
+                className="text-xs text-rev hover:underline"
+              >
+                Áp dụng mẫu vai trò
+              </button>
+            )}
+          </div>
+
+          {catalogLoading && !catalog && (
+            <div className="shimmer h-24 rounded-xl" role="status" aria-label="Đang tải danh mục quyền" />
+          )}
+          {catalogError && !catalog && (
+            <div role="alert" className="alert-error py-2 text-xs">
+              {catalogError}
+            </div>
+          )}
+          {catalog && (
+            <PermissionPicker
+              groups={catalog.groups}
+              value={currentPermissions}
+              onChange={setPermissions}
+              grantable={grantable}
+              disabled={isSelf}
+            />
+          )}
+        </section>
 
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="btn btn-ghost text-sm">

@@ -140,14 +140,15 @@ export const staffCreateSchema = z.object({
   displayName: z.string().trim().min(1, 'Vui lòng nhập tên hiển thị'),
   phone: z.string(),
   password: z.string().min(8, 'Mật khẩu phải có ít nhất 8 ký tự'),
-  role: z.enum(['pm', 'dev', 'sales']),
+  // Role là mẫu quyền do backend định nghĩa (có thể có mẫu mới) nên không khóa cứng danh sách
+  role: z.string().min(1, 'Vui lòng chọn vai trò'),
 })
 
 export const staffEditSchema = z.object({
   displayName: z.string().trim().min(1, 'Vui lòng nhập tên hiển thị'),
   email: z.string().trim().email('Email không hợp lệ'),
   phone: z.string(),
-  role: z.enum(['pm', 'dev', 'sales']),
+  role: z.string().min(1, 'Vui lòng chọn vai trò'),
   isActive: z.boolean(),
 })
 

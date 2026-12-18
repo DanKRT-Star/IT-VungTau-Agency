@@ -18,7 +18,7 @@ import {
   deleteCardTask,
   createCardComment,
 } from '#controllers/cardController.js'
-import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
 import { requireWorkspaceAccess, requireWorkspaceOpen } from '#utils/workspaceAccess.js'
 
 const router = Router({ mergeParams: true })
@@ -29,20 +29,20 @@ const open = requireWorkspaceOpen
 
 // Board & Columns
 router.get('/', requireWorkspaceAccess(), getBoard)
-router.post('/columns', authorizeRole('admin', 'pm'), leadOrAdmin, open, createColumn)
-router.patch('/columns/reorder', authorizeRole('admin', 'pm'), leadOrAdmin, open, reorderColumns)
-router.patch('/columns/:columnId', authorizeRole('admin', 'pm'), leadOrAdmin, open, updateColumn)
-router.delete('/columns/:columnId', authorizeRole('admin', 'pm'), leadOrAdmin, open, deleteColumn)
+router.post('/columns', requirePermission('workspace.manage'), leadOrAdmin, open, createColumn)
+router.patch('/columns/reorder', requirePermission('workspace.manage'), leadOrAdmin, open, reorderColumns)
+router.patch('/columns/:columnId', requirePermission('workspace.manage'), leadOrAdmin, open, updateColumn)
+router.delete('/columns/:columnId', requirePermission('workspace.manage'), leadOrAdmin, open, deleteColumn)
 
 // Cards
 router.get('/cards', requireWorkspaceAccess(), listBoardCards)
 // Mọi thành viên workspace đều tạo được thẻ (quyền chi tiết kiểm tra trong controller)
 router.post('/cards', requireWorkspaceAccess(), open, createCard)
 router.get('/cards/:cardId', requireWorkspaceAccess(), getCardDetail)
-router.patch('/cards/:cardId', authorizeRole('admin', 'pm'), leadOrAdmin, open, updateCard)
+router.patch('/cards/:cardId', requirePermission('workspace.manage'), leadOrAdmin, open, updateCard)
 // Admin / PM kéo tự do; dev chỉ kéo thẻ của mình giữa các cột không phải cột hoàn thành (kiểm tra trong controller)
 router.patch('/cards/:cardId/move', requireWorkspaceAccess(), open, moveCard)
-router.delete('/cards/:cardId', authorizeRole('admin', 'pm'), leadOrAdmin, open, deleteCard)
+router.delete('/cards/:cardId', requirePermission('workspace.manage'), leadOrAdmin, open, deleteCard)
 
 // Card Tasks (Checklist & tiến độ %)
 router.post('/cards/:cardId/tasks', requireWorkspaceAccess(), open, createCardTask)

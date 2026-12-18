@@ -34,7 +34,7 @@ export interface WorkspaceMemberItem {
   role: WorkspaceMemberRole
   createdAt?: string
   user:
-    | Pick<AuthUser, '_id' | 'displayName' | 'username' | 'email' | 'role' | 'isActive'>
+    | Pick<AuthUser, '_id' | 'displayName' | 'username' | 'email' | 'role' | 'isActive' | 'permissions'>
     | string
     | null
 }

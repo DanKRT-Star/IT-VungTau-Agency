@@ -11,12 +11,8 @@ import {
   Td,
   Tr,
 } from '../ui/DataTable'
-
-const ROLE_LABELS = {
-  pm: 'Project Manager',
-  dev: 'Developer',
-  sales: 'Sale'
-}
+import { getRoleLabel } from '../../utils/roleLabel'
+import { useStaffStore } from '../../stores/useStaffStore'
 
 const COLUMNS = [
   { label: 'Nhân sự' },
@@ -35,6 +31,8 @@ interface StaffTableProps {
   onEdit: (user: StaffAccount) => void
   onDeactivate: (user: StaffAccount) => void
   onActivate: (user: StaffAccount) => void
+  /** Có được sửa / khóa tài khoản này không (không tự sửa mình, không vượt quyền của mình) */
+  canManage?: (user: StaffAccount) => boolean
 }
 
 export function StaffTable({
@@ -46,68 +44,74 @@ export function StaffTable({
   onEdit,
   onDeactivate,
   onActivate,
+  canManage = () => true,
 }: StaffTableProps) {
+  const catalog = useStaffStore((s) => s.permissionCatalog)
   return (
     <>
-      {/* Mobile Card View */}
-      <div className="space-y-3 md:hidden">
-        {!token ? (
-          <div className="rounded-xl border border-mist-800/80 bg-mist-900/40 p-4 text-sm text-mist-400">
-            Phiên đăng nhập không hợp lệ.
-          </div>
-        ) : loading ? (
-          <div className="rounded-xl p-4 text-sm text-mist-400">
-            Đang tải danh sách nhân sự...
-          </div>
-        ) : staff.length === 0 ? (
-          <div className="rounded-xl  p-4 text-sm text-mist-400">
-            Không tìm thấy nhân sự phù hợp với tìm kiếm.
-          </div>
-        ) : (
-          staff.map((user) => (
-            <div
-              key={user._id}
-              className="space-y-2.5 rounded-xl surface p-3.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p
-                    className={`truncate font-medium ${
-                      user.isActive ? 'text-mist-100' : 'text-mist-400'
-                    }`}
-                  >
-                    {user.displayName}
-                  </p>
-                  <p className="mt-0.5 text-xs text-mist-400">
-                    {ROLE_LABELS[user.role]}
-                    {user.phone ? ` · ${user.phone}` : ''}
-                  </p>
+        {/* Mobile Card View */}
+        <div className="space-y-3 md:hidden">
+          {!token ? (
+            <div className="rounded-xl border border-mist-800/80 bg-mist-900/40 p-4 text-sm text-mist-400">
+              Phiên đăng nhập không hợp lệ.
+            </div>
+          ) : loading ? (
+            <div className="rounded-xl p-4 text-sm text-mist-400">
+              Đang tải danh sách nhân sự...
+            </div>
+          ) : staff.length === 0 ? (
+            <div className="rounded-xl  p-4 text-sm text-mist-400">
+              Không tìm thấy nhân sự phù hợp với tìm kiếm.
+            </div>
+          ) : (
+            staff.map((user) => (
+              <div
+                key={user._id}
+                className="space-y-2.5 rounded-xl surface p-3.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p
+                      className={`truncate font-medium ${
+                        user.isActive ? 'text-mist-100' : 'text-mist-400'
+                      }`}
+                    >
+                      {user.displayName}
+                    </p>
+                    <p className="mt-0.5 text-xs text-mist-400">
+                      {getRoleLabel(user.role, catalog)}
+                      {user.phone ? ` · ${user.phone}` : ''}
+                    </p>
+                  </div>
+                  <Badge tone={user.isActive ? 'success' : 'neutral'}>
+                    {user.isActive ? 'Hoạt động' : 'Đã khoá'}
+                  </Badge>
                 </div>
-                <Badge tone={user.isActive ? 'success' : 'neutral'}>
-                  {user.isActive ? 'Hoạt động' : 'Đã khoá'}
-                </Badge>
-              </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
-                <RowButton kind="detail" to={`/staff/${user._id}`}>
-                  Chi tiết
-                </RowButton>
-                <RowButton kind="edit" onClick={() => onEdit(user)}>
-                  Sửa
-                </RowButton>
-                {user.isActive ? (
-                  <RowButton
-                    kind="danger"
-                    disabled={busyUserId === user._id}
-                    onClick={() => onDeactivate(user)}
-                  >
-                    {busyUserId === user._id ? 'Đang xử lý...' : 'Khoá'}
+                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
+                  <RowButton kind="detail" to={`/staff/${user._id}`}>
+                    Chi tiết
                   </RowButton>
-                ) : (
-                  <RowButton kind="success" disabled={saving} onClick={() => onActivate(user)}>
-                    Mở
-                  </RowButton>
-                )}
+                  {canManage(user) && (
+                    <>
+                      <RowButton kind="edit" onClick={() => onEdit(user)}>
+                        Sửa
+                      </RowButton>
+                      {user.isActive ? (
+                        <RowButton
+                          kind="danger"
+                          disabled={busyUserId === user._id}
+                          onClick={() => onDeactivate(user)}
+                        >
+                          {busyUserId === user._id ? 'Đang xử lý...' : 'Khoá'}
+                        </RowButton>
+                      ) : (
+                        <RowButton kind="success" disabled={saving} onClick={() => onActivate(user)}>
+                          Mở
+                        </RowButton>
+                      )}
+                    </>
+                  )}
               </div>
             </div>
           ))
@@ -137,7 +141,7 @@ export function StaffTable({
                 <Td>
                   <ContactCell phone={user.phone} email={user.email} />
                 </Td>
-                <Td className="text-mist-300">{ROLE_LABELS[user.role]}</Td>
+                <Td className="text-mist-300">{getRoleLabel(user.role, catalog)}</Td>
                 <Td>
                   <Badge tone={user.isActive ? 'success' : 'neutral'}>
                     {user.isActive ? 'Đang hoạt động' : 'Đã khoá'}
@@ -148,21 +152,25 @@ export function StaffTable({
                     <RowButton kind="detail" to={`/staff/${user._id}`}>
                       Chi tiết
                     </RowButton>
-                    <RowButton kind="edit" onClick={() => onEdit(user)}>
-                      Sửa
-                    </RowButton>
-                    {user.isActive ? (
-                      <RowButton
-                        kind="danger"
-                        disabled={busyUserId === user._id}
-                        onClick={() => onDeactivate(user)}
-                      >
-                        {busyUserId === user._id ? 'Đang xử lý...' : 'Khoá'}
-                      </RowButton>
-                    ) : (
-                      <RowButton kind="success" disabled={saving} onClick={() => onActivate(user)}>
-                        Mở
-                      </RowButton>
+                    {canManage(user) && (
+                      <>
+                        <RowButton kind="edit" onClick={() => onEdit(user)}>
+                          Sửa
+                        </RowButton>
+                        {user.isActive ? (
+                          <RowButton
+                            kind="danger"
+                            disabled={busyUserId === user._id}
+                            onClick={() => onDeactivate(user)}
+                          >
+                            {busyUserId === user._id ? 'Đang xử lý...' : 'Khoá'}
+                          </RowButton>
+                        ) : (
+                          <RowButton kind="success" disabled={saving} onClick={() => onActivate(user)}>
+                            Mở
+                          </RowButton>
+                        )}
+                      </>
                     )}
                   </RowActions>
                 </Td>

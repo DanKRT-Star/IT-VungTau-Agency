@@ -6,15 +6,15 @@ import {
   deleteSupporter,
   bulkDeleteSupporters,
 } from '#controllers/supporterController.js'
-import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
 
 const router = Router()
 
 // Thông tin liên hệ người hỗ trợ của nhà cung cấp: dev không được xem
-router.get('/', authorizeRole('admin', 'pm'), getSupporters)
-router.post('/', authorizeRole('admin', 'pm'), createSupporter)
-router.post('/bulk-delete', authorizeRole('admin'), bulkDeleteSupporters)
-router.put('/:id', authorizeRole('admin', 'pm'), updateSupporter)
-router.delete('/:id', authorizeRole('admin'), deleteSupporter)
+router.get('/', requirePermission('supporter.view'), getSupporters)
+router.post('/', requirePermission('supporter.manage'), createSupporter)
+router.post('/bulk-delete', requirePermission('supporter.delete'), bulkDeleteSupporters)
+router.put('/:id', requirePermission('supporter.manage'), updateSupporter)
+router.delete('/:id', requirePermission('supporter.delete'), deleteSupporter)
 
 export default router

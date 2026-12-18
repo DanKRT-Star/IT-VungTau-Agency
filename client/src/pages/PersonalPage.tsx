@@ -7,12 +7,8 @@ import { passwordSchema, type PasswordFormValues } from '../schemas/forms'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useStaffStore } from '../stores/useStaffStore'
 import { getKpiRange, type KpiPreset } from '../utils/staffKpi'
-
-const ROLE_LABEL: Record<string, string> = {
-  admin: 'Quản trị viên',
-  pm: 'Quản lý dự án (PM)',
-  dev: 'Lập trình viên',
-}
+import { hasPermission, PERM } from '../utils/permissions'
+import { getRoleLabel } from '../utils/roleLabel'
 
 function InfoItem({ label, value }: { label: string; value?: string }) {
   return (
@@ -28,8 +24,8 @@ export function PersonalPage() {
   const refreshProfile = useAuthStore((s) => s.refreshProfile)
   const changePassword = useAuthStore((s) => s.changePassword)
 
-  // KPI của chính mình: chỉ PM và dev (admin không có KPI)
-  const isStaff = user?.role === 'pm' || user?.role === 'dev'
+  // KPI của chính mình: chỉ tài khoản có quyền kpi.view_own (đặc tính, admin không tự có)
+  const hasOwnKpi = hasPermission(user, PERM.kpiViewOwn)
   const myKpi = useStaffStore((s) => s.myKpi)
   const myKpiLoading = useStaffStore((s) => s.myKpiLoading)
   const myKpiError = useStaffStore((s) => s.myKpiError)
@@ -47,9 +43,9 @@ export function PersonalPage() {
   const kpiTo = kpiRange.to
 
   useEffect(() => {
-    if (!isStaff || !kpiFrom || !kpiTo) return
+    if (!hasOwnKpi || !kpiFrom || !kpiTo) return
     void fetchMyKpi(kpiFrom, kpiTo)
-  }, [fetchMyKpi, isStaff, kpiFrom, kpiTo])
+  }, [fetchMyKpi, hasOwnKpi, kpiFrom, kpiTo])
 
   const [showPasswords, setShowPasswords] = useState(false)
   const {
@@ -97,7 +93,7 @@ export function PersonalPage() {
                 <InfoItem label="Tên đăng nhập" value={user.username} />
                 <InfoItem label="Email" value={user.email} />
                 <InfoItem label="Số điện thoại" value={user.phone} />
-                <InfoItem label="Vai trò" value={ROLE_LABEL[user.role] || user.role} />
+                <InfoItem label="Vai trò" value={getRoleLabel(user.role)} />
                 <InfoItem
                   label="Ngày tạo tài khoản"
                   value={
@@ -110,7 +106,7 @@ export function PersonalPage() {
         </div>
       </Reveal>
 
-      {isStaff && (
+      {hasOwnKpi && (
         <Reveal delay={40}>
           <StaffKpiSection
             title="KPI của tôi"

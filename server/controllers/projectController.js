@@ -58,6 +58,7 @@ import {
   parsePagination,
   readSearchQuery,
 } from '#utils/pagination.js'
+import { hasPermission } from '#utils/permissions.js'
 
 const normalizeWorkspaceName = (value) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 100) : ''
@@ -102,14 +103,20 @@ const createProject = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Không tìm thấy khách hàng')
   }
 
-  // PM tạo dự án thì tự làm lead; admin có thể chọn một PM đang hoạt động (hoặc để trống)
-  const leadId = req.user.role === 'pm' ? req.user._id : req.body.leadId || null
+  // Người có quyền chọn Lead (admin) thì chọn một người đang hoạt động (hoặc để trống);
+  // còn lại, ai có thể làm Lead thì tự làm lead dự án mình tạo
+  const leadId =
+    hasPermission(req.user, 'project.assign_lead') && req.body.leadId
+      ? req.body.leadId
+      : hasPermission(req.user, 'project.lead')
+        ? req.user._id
+        : null
   if (
     leadId &&
     (!mongoose.isValidObjectId(leadId) ||
-      !(await User.exists({ _id: leadId, role: 'pm', isActive: true })))
+      !(await User.exists({ _id: leadId, permissions: 'project.lead', isActive: true })))
   ) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Người phụ trách phải là PM đang hoạt động')
+    return fail(res, StatusCodes.BAD_REQUEST, 'Người phụ trách phải đang hoạt động và có quyền làm Lead')
   }
 
   const normalizedItems = serviceItems.map((rawItem) => {
@@ -449,14 +456,14 @@ const updateProject = asyncHandler(async (req, res) => {
   }
 
   let leadChange = null
-  if (Object.hasOwn(req.body, 'leadId') && req.user.role === 'admin') {
+  if (Object.hasOwn(req.body, 'leadId') && hasPermission(req.user, 'project.assign_lead')) {
     const nextLeadId = req.body.leadId || null
     if (
       nextLeadId &&
       (!mongoose.isValidObjectId(nextLeadId) ||
-        !(await User.exists({ _id: nextLeadId, role: 'pm', isActive: true })))
+        !(await User.exists({ _id: nextLeadId, permissions: 'project.lead', isActive: true })))
     ) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Người phụ trách phải là PM đang hoạt động')
+      return fail(res, StatusCodes.BAD_REQUEST, 'Người phụ trách phải đang hoạt động và có quyền làm Lead')
     }
     if (String(nextLeadId ?? '') !== String(current.leadId ?? '')) {
       const ids = [current.leadId, nextLeadId].filter(Boolean)

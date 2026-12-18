@@ -1,9 +1,9 @@
 import { Router } from 'express'
 import { getAuditLogs } from '#controllers/auditController.js'
-import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
 
 const router = Router()
 
-router.get('/', authorizeRole('admin'), getAuditLogs)
+router.get('/', requirePermission('audit.view'), getAuditLogs)
 
 export default router

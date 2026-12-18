@@ -1,0 +1,222 @@
+// Hệ thống phân quyền theo "quyền" (permission) thay cho role cố định.
+//
+// - PERMISSION_GROUPS: danh mục quyền, dùng cho cả backend (kiểm tra) lẫn frontend (vẽ checkbox).
+// - ROLE_PRESETS: role chỉ còn là MẪU. Khi tạo nhân sự, chọn role sẽ điền sẵn danh sách quyền của mẫu,
+//   admin chỉnh tick thêm/bớt rồi lưu. Sau đó quyền thật nằm ở User.permissions, không đọc lại từ role.
+//   Muốn thêm một mẫu mới (vd "accountant") chỉ cần thêm một entry vào ROLE_PRESETS.
+// - Admin (role 'admin') luôn có mọi quyền "hành động", không lưu danh sách, không thể bị khóa quyền.
+// - Quyền loại "trait" (đặc tính) mô tả người đó LÀ AI chứ không phải được LÀM GÌ (vd có thể làm Lead dự án,
+//   có KPI, được chấm công). Admin không tự động có các quyền này, khớp hành vi cũ (admin không là lead, không có KPI).
+//
+// File này không import gì khác để model và middleware dùng chung mà không bị import vòng.
+
+const action = (key, label, description) => ({ key, label, description })
+const trait = (key, label, description) => ({ key, label, description, trait: true })
+
+export const PERMISSION_GROUPS = [
+  {
+    key: 'staff',
+    label: 'Nhân sự & tài khoản',
+    permissions: [
+      action('staff.view', 'Xem danh sách nhân sự', 'Xem nhân sự đang hoạt động để chọn người phụ trách.'),
+      action(
+        'staff.manage',
+        'Tạo / sửa / vô hiệu hóa tài khoản',
+        'Chỉ cấp được những quyền mà chính mình đang có và không sửa được tài khoản có quyền cao hơn mình.'
+      ),
+      action('kpi.view_all', 'Xem & xuất KPI của mọi nhân sự'),
+      action('presence.view_all', 'Xem lịch sử hiện diện của nhân sự'),
+    ],
+  },
+  {
+    key: 'self',
+    label: 'Đặc tính cá nhân',
+    permissions: [
+      trait('presence.track', 'Được theo dõi hiện diện (chấm công)', 'Phiên đăng nhập được ghi nhận thời gian làm việc.'),
+      trait('kpi.view_own', 'Có KPI và xem KPI của mình'),
+    ],
+  },
+  {
+    key: 'customer',
+    label: 'Khách hàng',
+    permissions: [
+      action('customer.view', 'Xem khách hàng'),
+      action('customer.manage', 'Tạo / sửa khách hàng'),
+      action('customer.delete', 'Xóa khách hàng'),
+      action('customer.view_all', 'Xem mọi khách hàng', 'Không có quyền này thì chỉ thấy khách hàng được gán phụ trách.'),
+    ],
+  },
+  {
+    key: 'project',
+    label: 'Dự án',
+    permissions: [
+      action('project.view', 'Xem danh sách dự án'),
+      action('project.create', 'Tạo dự án'),
+      action('project.manage', 'Sửa dự án, trạng thái, hạn, dịch vụ, gia hạn', 'Áp dụng cho dự án mình làm Lead, hoặc mọi dự án nếu có quyền "Xem mọi dự án".'),
+      action('project.delete', 'Xóa dự án'),
+      action('project.reopen', 'Mở lại dự án đã hoàn thành / hủy'),
+      action('project.run_reminders', 'Chạy thủ công nhắc hạn dịch vụ'),
+      action('project.view_all', 'Xem mọi dự án, hóa đơn, thống kê', 'Không có quyền này thì chỉ thấy dự án / hóa đơn / thống kê của dự án mình làm Lead.'),
+      action('project.assign_lead', 'Chọn / đổi người phụ trách (Lead) dự án'),
+      trait('project.lead', 'Có thể làm Lead dự án / workspace', 'Xuất hiện trong danh sách chọn Lead.'),
+    ],
+  },
+  {
+    key: 'workspace',
+    label: 'Workspace & chỉ tiêu',
+    permissions: [
+      action('workspace.manage', 'Quản lý workspace, bảng công việc, thành viên', 'Áp dụng cho workspace mình làm Lead, hoặc mọi workspace nếu có quyền "Toàn quyền mọi workspace".'),
+      action('workspace.access_all', 'Toàn quyền trên mọi workspace', 'Không cần là thành viên; kéo thẻ tự do như quản trị viên.'),
+      action('target.manage', 'Tạo / sửa / xóa chỉ tiêu'),
+    ],
+  },
+  {
+    key: 'catalog',
+    label: 'Dịch vụ & đối tác',
+    permissions: [
+      action('service.view', 'Xem dịch vụ'),
+      action('service.manage', 'Tạo / sửa dịch vụ và gói'),
+      action('service.delete', 'Xóa dịch vụ và gói'),
+      action('vendor.view', 'Xem nhà cung cấp'),
+      action('vendor.manage', 'Tạo / sửa nhà cung cấp'),
+      action('vendor.delete', 'Xóa nhà cung cấp'),
+      action('supporter.view', 'Xem người hỗ trợ của nhà cung cấp'),
+      action('supporter.manage', 'Tạo / sửa người hỗ trợ của nhà cung cấp'),
+      action('supporter.delete', 'Xóa người hỗ trợ của nhà cung cấp'),
+    ],
+  },
+  {
+    key: 'finance',
+    label: 'Tài chính',
+    permissions: [
+      action('invoice.view', 'Xem hóa đơn'),
+      action('invoice.update_payment', 'Cập nhật trạng thái thanh toán hóa đơn'),
+      action('stats.view', 'Xem thống kê tổng quan'),
+    ],
+  },
+  {
+    key: 'system',
+    label: 'Hệ thống',
+    permissions: [action('audit.view', 'Xem nhật ký hoạt động')],
+  },
+]
+
+export const PERMISSIONS = PERMISSION_GROUPS.flatMap((group) => group.permissions.map((p) => p.key))
+export const TRAIT_PERMISSIONS = PERMISSION_GROUPS.flatMap((group) =>
+  group.permissions.filter((p) => p.trait).map((p) => p.key)
+)
+// Quyền hành động: admin có tất cả các quyền này
+export const ACTION_PERMISSIONS = PERMISSIONS.filter((key) => !TRAIT_PERMISSIONS.includes(key))
+
+// Mẫu role. Các mẫu staff được dựng để tái hiện CHÍNH XÁC ma trận quyền cũ (admin / pm / dev / sales).
+export const ROLE_PRESETS = {
+  admin: { label: 'Quản trị viên', permissions: [] }, // toàn quyền hành động, không lưu danh sách
+  pm: {
+    label: 'Project Manager',
+    permissions: [
+      'staff.view',
+      'presence.track',
+      'kpi.view_own',
+      'customer.view',
+      'customer.manage',
+      'project.view',
+      'project.create',
+      'project.manage',
+      'project.lead',
+      'workspace.manage',
+      'target.manage',
+      'service.view',
+      'service.manage',
+      'vendor.view',
+      'vendor.manage',
+      'supporter.view',
+      'supporter.manage',
+      'invoice.view',
+      'invoice.update_payment',
+      'stats.view',
+    ],
+  },
+  dev: {
+    label: 'Developer',
+    permissions: ['presence.track', 'kpi.view_own', 'project.view'],
+  },
+  sales: {
+    label: 'Kinh doanh',
+    permissions: ['presence.track', 'staff.view', 'customer.view', 'customer.manage'],
+  },
+}
+
+export const SUPER_ROLE = 'admin'
+export const ROLES = Object.keys(ROLE_PRESETS)
+export const STAFF_ROLES = ROLES.filter((role) => role !== SUPER_ROLE) // nhân sự nội bộ (không gồm admin)
+
+export const getRoleLabel = (role) => ROLE_PRESETS[role]?.label ?? role
+
+export const getPresetPermissions = (role) => [...(ROLE_PRESETS[role]?.permissions ?? [])]
+
+const isSuperAdmin = (user) => user?.role === SUPER_ROLE
+
+// Danh sách quyền thực tế của một người.
+// - admin: mọi quyền hành động
+// - đã lưu User.permissions: dùng đúng danh sách đó (bỏ khóa không còn trong danh mục)
+// - tài khoản cũ chưa migrate (permissions chưa có): tạm lấy theo mẫu role để không mất quyền
+export const getEffectivePermissions = (user) => {
+  if (!user) return []
+  if (isSuperAdmin(user)) return [...ACTION_PERMISSIONS]
+  const stored = user.permissions
+  if (Array.isArray(stored)) return PERMISSIONS.filter((key) => stored.includes(key))
+  return getPresetPermissions(user.role)
+}
+
+export const hasPermission = (user, permission) => getEffectivePermissions(user).includes(permission)
+
+export const hasAllPermissions = (user, permissions) => {
+  const effective = getEffectivePermissions(user)
+  return permissions.every((key) => effective.includes(key))
+}
+
+export const hasAnyPermission = (user, permissions) => {
+  const effective = getEffectivePermissions(user)
+  return permissions.some((key) => effective.includes(key))
+}
+
+// Chuẩn hóa dữ liệu quyền từ client: mảng chuỗi, bỏ trùng, từ chối khóa lạ.
+// Trả về { permissions } hoặc { error }
+export const normalizePermissions = (input) => {
+  if (!Array.isArray(input)) return { error: 'Danh sách quyền phải là một mảng.' }
+  const cleaned = []
+  for (const item of input) {
+    if (typeof item !== 'string') return { error: 'Danh sách quyền không hợp lệ.' }
+    const key = item.trim()
+    if (!PERMISSIONS.includes(key)) return { error: `Quyền không tồn tại: ${key.slice(0, 60)}` }
+    if (!cleaned.includes(key)) cleaned.push(key)
+  }
+  return { permissions: cleaned }
+}
+
+// Chống leo thang đặc quyền: chỉ được cấp quyền mà chính mình đang có (admin được cấp mọi quyền trong danh mục).
+export const canGrantPermissions = (actor, permissions) => {
+  if (isSuperAdmin(actor)) return { ok: true, missing: [] }
+  const effective = getEffectivePermissions(actor)
+  const missing = permissions.filter((key) => !effective.includes(key))
+  return { ok: missing.length === 0, missing }
+}
+
+// Được quản lý (sửa / vô hiệu hóa) tài khoản `target` khi quyền của target không vượt quá quyền của mình.
+export const canManageUser = (actor, target) => {
+  if (isSuperAdmin(actor)) return true
+  if (isSuperAdmin(target)) return false
+  const mine = getEffectivePermissions(actor)
+  return getEffectivePermissions(target).every((key) => mine.includes(key))
+}
+
+// Dữ liệu cho frontend: vẽ checkbox theo nhóm và tick sẵn khi chọn role.
+export const getPermissionCatalog = () => ({
+  groups: PERMISSION_GROUPS,
+  presets: Object.fromEntries(
+    STAFF_ROLES.map((role) => [
+      role,
+      { label: ROLE_PRESETS[role].label, permissions: getPresetPermissions(role) },
+    ])
+  ),
+})

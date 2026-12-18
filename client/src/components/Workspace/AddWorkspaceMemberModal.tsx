@@ -13,6 +13,7 @@ import {
   Tr,
   type TableColumn,
 } from '../ui/DataTable'
+import { PERM } from '../../utils/permissions'
 
 interface AddWorkspaceMemberModalProps {
   workspaceId: string
@@ -67,8 +68,10 @@ export function AddWorkspaceMemberModal({
     [availableUsers, selectedIds]
   )
 
-  // Chỉ cho chọn LEAD khi tất cả người đã chọn đều là tài khoản PM
-  const canBeLead = selectedUsers.length > 0 && selectedUsers.every((u) => u.role === 'pm')
+  // Chỉ cho chọn LEAD khi tất cả người đã chọn đều có quyền làm Lead dự án
+  const canBeLead =
+    selectedUsers.length > 0 &&
+    selectedUsers.every((u) => u.permissions?.includes(PERM.projectLead))
   const effectiveRole: WorkspaceMemberRole = role === 'LEAD' && !canBeLead ? 'MEMBER' : role
 
   const filteredIds = filteredUsers.map((u) => u._id)

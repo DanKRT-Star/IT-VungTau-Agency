@@ -8,8 +8,9 @@ import { resolvePeriodKey } from '#utils/periodKey.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
+import { hasPermission } from '#utils/permissions.js'
 
-const canManageTargets = (user) => ['admin', 'pm'].includes(user?.role)
+const canManageTargets = (user) => hasPermission(user, 'target.manage')
 
 const FREQUENCY_LABEL = { WEEKLY: 'tuần', MONTHLY: 'tháng' }
 const TARGET_CATEGORIES = ['CONTENT', 'VIDEO', 'SOCIAL', 'SEO', 'OTHER']

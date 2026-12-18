@@ -12,7 +12,7 @@ import { DEFAULT_PAGE_SIZE } from '../types/pagination'
 import type { Customer } from '../types/customer'
 
 export function CustomersPage() {
-  const { canEdit, canDelete } = usePermissions()
+  const { canManageCustomers: canEdit, canDeleteCustomers: canDelete } = usePermissions()
 
   const {
     paginatedCustomers: customers,

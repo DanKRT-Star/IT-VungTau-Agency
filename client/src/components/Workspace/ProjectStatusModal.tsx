@@ -13,7 +13,8 @@ type Status = Project['status']
 interface Props {
   projectName: string
   currentStatus: Status
-  isAdmin: boolean
+  /** Có quyền project.reopen (mở lại dự án đã hoàn thành / hủy) */
+  canReopen: boolean
   onSubmit: (status: Status, reason: string) => Promise<boolean>
   onClose: () => void
 }
@@ -21,13 +22,13 @@ interface Props {
 export function ProjectStatusModal({
   projectName,
   currentStatus,
-  isAdmin,
+  canReopen,
   onSubmit,
   onClose,
 }: Props) {
-  // Dự án đã hoàn thành / đã hủy: chỉ admin được mở lại
+  // Dự án đã hoàn thành / đã hủy: chỉ người có quyền mở lại dự án mới được mở lại
   const isReopen = currentStatus === 'COMPLETED' || currentStatus === 'CANCELLED'
-  const options = isReopen && !isAdmin ? [] : PROJECT_STATUS_TRANSITIONS[currentStatus]
+  const options = isReopen && !canReopen ? [] : PROJECT_STATUS_TRANSITIONS[currentStatus]
 
   const [next, setNext] = useState<Status | null>(options[0] ?? null)
   const [reason, setReason] = useState('')

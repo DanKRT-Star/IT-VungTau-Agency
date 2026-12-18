@@ -4,6 +4,7 @@ import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import Project from '#models/Project.js'
 import User from '#models/User.js'
+import { hasPermission } from '#utils/permissions.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
@@ -39,10 +40,10 @@ const CUSTOMER_AUDIT_FIELDS = [
 const SUPPORT_FIELD = 'supportStaffIds'
 const SUPPORT_POPULATE = 'displayName username role phone email'
 
-const isAdmin = (req) => req.user?.role === 'admin'
+const canViewAllCustomers = (req) => hasPermission(req.user, 'customer.view_all')
 
-// Admin thấy mọi khách hàng; PM / nhân viên kinh doanh chỉ thấy khách hàng mình được gán phụ trách
-const visibilityScope = (req) => (isAdmin(req) ? {} : { [SUPPORT_FIELD]: req.user._id })
+// Người có customer.view_all (admin) thấy mọi khách hàng; còn lại chỉ thấy khách hàng mình được gán phụ trách
+const visibilityScope = (req) => (canViewAllCustomers(req) ? {} : { [SUPPORT_FIELD]: req.user._id })
 
 const pickCustomerPayload = (body) => {
   const payload = Object.fromEntries(
@@ -77,7 +78,7 @@ const createCustomer = asyncHandler(async (req, res) => {
   const support = await validateSupportStaff(payload[SUPPORT_FIELD])
   if (support.error) return fail(res, StatusCodes.BAD_REQUEST, support.error)
   // Người tạo (không phải admin) phải nằm trong danh sách phụ trách, nếu không sẽ không còn thấy khách hàng vừa tạo
-  if (!isAdmin(req) && !support.ids.includes(String(req.user._id))) {
+  if (!canViewAllCustomers(req) && !support.ids.includes(String(req.user._id))) {
     return fail(
       res,
       StatusCodes.BAD_REQUEST,
@@ -117,7 +118,7 @@ const getCustomers = asyncHandler(async (req, res) => {
   if (search.error) return fail(res, StatusCodes.BAD_REQUEST, search.error)
 
   const conditions = []
-  if (!isAdmin(req)) conditions.push(visibilityScope(req))
+  if (!canViewAllCustomers(req)) conditions.push(visibilityScope(req))
 
   const customerType = getAsString(req.query.customerType)
   if (customerType && customerType !== 'all') {
@@ -252,7 +253,7 @@ const updateCustomer = asyncHandler(async (req, res) => {
     const incoming = payload[SUPPORT_FIELD]
     if (sameIdSet(incoming, previousSupportIds)) {
       delete payload[SUPPORT_FIELD]
-    } else if (!isAdmin(req)) {
+    } else if (!canViewAllCustomers(req)) {
       return fail(
         res,
         StatusCodes.FORBIDDEN,

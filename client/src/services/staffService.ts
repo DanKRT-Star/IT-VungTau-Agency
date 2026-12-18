@@ -1,5 +1,10 @@
 import api from './axios'
-import type { CreateStaffPayload, StaffAccount, UpdateStaffPayload } from '../types/auth'
+import type {
+  CreateStaffPayload,
+  PermissionCatalog,
+  StaffAccount,
+  UpdateStaffPayload,
+} from '../types/auth'
 import type { PaginatedResponse, PaginationMeta } from '../types/pagination'
 
 export interface StaffListParams {
@@ -11,6 +16,12 @@ export interface StaffListParams {
 
 // Quản lý tài khoản nhân sự (chỉ admin; GET danh sách cả pm). Dùng `api` nên tự gắn token và tự refresh khi 401.
 export const staffService = {
+  // Danh mục quyền (vẽ checkbox) + mẫu quyền theo role. Cần quyền staff.manage.
+  async getPermissionCatalog() {
+    const res = await api.get<PermissionCatalog>('/auth/permissions')
+    return { groups: res.data.groups ?? [], presets: res.data.presets ?? {} }
+  },
+
   async createStaffAccount(payload: CreateStaffPayload) {
     const res = await api.post('/auth/users', payload)
     return res.data

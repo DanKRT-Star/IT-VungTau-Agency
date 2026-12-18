@@ -4,12 +4,13 @@ import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Project from '#models/Project.js'
 import { fail } from '#utils/response.js'
-import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { hasPermission } from '#utils/permissions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 
 // Vai trò của một người trong một workspace:
-//   ADMIN  : admin hệ thống, thấy và làm mọi thứ (không cần là thành viên)
-//   LEAD   : PM phụ trách workspace (WorkspaceMember.role = LEAD)
+//   ADMIN  : người có quyền workspace.access_all (admin hệ thống), thấy và làm mọi thứ (không cần là thành viên)
+//   LEAD   : người phụ trách workspace (WorkspaceMember.role = LEAD)
 //   MEMBER : thành viên làm việc (được gán thẻ, kéo thẻ của mình...)
 //   VIEWER : chỉ xem
 //   null   : không liên quan đến workspace
@@ -18,14 +19,14 @@ export const WORKSPACE_MEMBER_ROLES = ['LEAD', 'MEMBER', 'VIEWER']
 export const WORKSPACE_ACCESS_ROLES = ['ADMIN', ...WORKSPACE_MEMBER_ROLES]
 
 export const resolveWorkspaceRole = async (user, workspaceId) => {
-  if (user.role === 'admin') return 'ADMIN'
+  if (hasPermission(user, 'workspace.access_all')) return 'ADMIN'
   const row = await WorkspaceMember.findOne({ workspaceId, userId: user._id }).select('role').lean()
   return row?.role ?? null
 }
 
 // Dùng cho danh sách: filter Mongo giới hạn các workspace người dùng được thấy
 export const getWorkspaceScope = async (user) => {
-  if (user.role === 'admin') return { filter: {} }
+  if (hasPermission(user, 'workspace.access_all')) return { filter: {} }
   const ids = await WorkspaceMember.distinct('workspaceId', { userId: user._id })
   return { filter: { _id: { $in: ids } } }
 }
@@ -58,18 +59,18 @@ export const requireWorkspaceAccess = (allowedRoles = WORKSPACE_ACCESS_ROLES) =>
     next()
   })
 
-// Thao tác quản lý workspace: admin / PM và (admin hoặc lead của workspace)
+// Thao tác quản lý workspace: cần quyền workspace.manage và (workspace.access_all hoặc lead của workspace)
 export const requireWorkspaceManager = [
-  authorizeRole('admin', 'pm'),
+  requirePermission('workspace.manage'),
   requireWorkspaceAccess(['ADMIN', 'LEAD']),
 ]
 
 // Vai trò có quyền quản lý (xem toàn bộ, sửa, kéo thẻ tự do)
 export const isManagerRole = (role) => role === 'ADMIN' || role === 'LEAD'
 
-// Có được quản lý workspace không: admin, hoặc PM là lead của workspace
+// Có được quản lý workspace không: toàn quyền (ADMIN), hoặc có workspace.manage và là lead của workspace
 export const canManageWorkspace = (user, role) =>
-  user.role === 'admin' || (user.role === 'pm' && role === 'LEAD')
+  role === 'ADMIN' || (role === 'LEAD' && hasPermission(user, 'workspace.manage'))
 
 // Workspace liên kết với dự án đã hoàn thành / hủy thì chặn thao tác ghi lên bảng.
 // Workspace độc lập (không có dự án) luôn mở.

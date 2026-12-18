@@ -9,6 +9,7 @@ import { recordAuditLog } from '#utils/auditLogger.js'
 import { WORKSPACE_MEMBER_ROLES, isManagerRole } from '#utils/workspaceAccess.js'
 import { getWorkspaceMembersList } from '#services/workspaceService.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { hasPermission } from '#utils/permissions.js'
 
 const displayNameOf = (user) =>
   user ? user.displayName || user.username : 'Tài khoản không còn tồn tại'
@@ -26,10 +27,10 @@ const logMemberAction = async (req, action, summary, details) => {
   })
 }
 
-// Chỉ tài khoản PM mới làm lead được (khớp authorizeRole('admin', 'pm') ở route quản lý)
+// Chỉ tài khoản có quyền project.lead mới làm lead được
 const validateRoleForUser = (role, user) => {
   if (!WORKSPACE_MEMBER_ROLES.includes(role)) return 'Vai trò không hợp lệ'
-  if (role === 'LEAD' && user.role !== 'pm') return 'Chỉ tài khoản PM mới được làm lead'
+  if (role === 'LEAD' && !hasPermission(user, 'project.lead')) return 'Tài khoản này không có quyền làm lead'
   return null
 }
 
@@ -54,7 +55,7 @@ const addMember = asyncHandler(async (req, res) => {
   }
 
   const targetUser = await User.findOne({ _id: userId, isActive: true }).select(
-    '_id username displayName role'
+    '_id username displayName role permissions'
   )
   if (!targetUser) {
     return fail(
@@ -63,7 +64,7 @@ const addMember = asyncHandler(async (req, res) => {
       'Không tìm thấy người dùng hoặc tài khoản đang bị khóa'
     )
   }
-  if (targetUser.role === 'admin') {
+  if (hasPermission(targetUser, 'workspace.access_all')) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Quản trị viên đã có toàn quyền trên mọi workspace')
   }
 
@@ -194,7 +195,7 @@ const addMembersBulk = asyncHandler(async (req, res) => {
 
   const ids = [...wanted.keys()]
   const [users, existing] = await Promise.all([
-    User.find({ _id: { $in: ids }, isActive: true }).select('_id username displayName role').lean(),
+    User.find({ _id: { $in: ids }, isActive: true }).select('_id username displayName role permissions').lean(),
     WorkspaceMember.find({ workspaceId, userId: { $in: ids } }).select('userId').lean(),
   ])
   const userById = new Map(users.map((u) => [String(u._id), u]))
@@ -205,7 +206,7 @@ const addMembersBulk = asyncHandler(async (req, res) => {
     const user = userById.get(userId)
     if (!user) {
       skipped.push({ userId, reason: 'Không tìm thấy người dùng hoặc tài khoản đang bị khóa' })
-    } else if (user.role === 'admin') {
+    } else if (hasPermission(user, 'workspace.access_all')) {
       skipped.push({ userId, reason: 'Quản trị viên đã có toàn quyền trên mọi workspace' })
     } else if (existingIds.has(userId)) {
       skipped.push({ userId, reason: 'Đã có trong workspace' })

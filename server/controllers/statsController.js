@@ -9,6 +9,7 @@ import { DAY_MS, VN_OFFSET_MS } from '#utils/time.js'
 import { toIdString } from '#utils/ids.js'
 import { num } from '#utils/numbers.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { hasPermission } from '#utils/permissions.js'
 
 const round = (v) => Math.round(v)
 
@@ -148,8 +149,8 @@ const getOverview = asyncHandler(async (req, res) => {
     )
   }
 
-  // Admin xem toàn công ty; PM chỉ xem dự án mình làm lead (không thấy số liệu của PM khác)
-  const isAdmin = req.user.role === 'admin'
+  // Người có project.view_all xem toàn công ty; người khác chỉ xem dự án mình làm lead (không thấy số liệu của người khác)
+  const isAdmin = hasPermission(req.user, 'project.view_all')
   const scope = isAdmin ? {} : { leadId: req.user._id }
   const sixMonthsAgo = new Date(now.getTime() - 183 * DAY_MS)
   const windowStart = new Date(Math.min(from.getTime(), sixMonthsAgo.getTime()))

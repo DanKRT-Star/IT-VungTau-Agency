@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useAuthStore } from '../../stores/useAuthStore'
 import { useServiceStore } from '../../stores/useServiceStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import { useStaffStore } from '../../stores/useStaffStore'
@@ -20,6 +19,8 @@ import { ProjectMoneyFields } from './draft/ProjectMoneyFields'
 import { ProjectTotalsSummary } from './draft/ProjectTotalsSummary'
 import { useCustomerStore } from '../../stores/useCustomerStore'
 import { SearchableSelect } from '../ui/SearchAbleSelect'
+import { usePermissions } from '../../hooks/usePermissions'
+import { PERM } from '../../utils/permissions'
 
 interface Props {
   project: Project
@@ -27,7 +28,7 @@ interface Props {
 }
 
 function ProjectEditModalBody({ project, onClose }: Props) {
-  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  const { canAssignLead, canViewStaff } = usePermissions()
   const { services, fetchServices } = useServiceStore()
   const { vendors, fetchVendorsAndSupporters } = useVendorStore()
   const { updateProject, loading } = useProjectStore()
@@ -38,9 +39,10 @@ function ProjectEditModalBody({ project, onClose }: Props) {
     if (customers.length === 0) void fetchCustomers()
     if (services.length === 0) void fetchServices()
     if (vendors.length === 0) void fetchVendorsAndSupporters()
-    if (isAdmin && staffAccounts.length === 0) void fetchStaffAccounts()
+    if (canAssignLead && canViewStaff && staffAccounts.length === 0) void fetchStaffAccounts()
   }, [
-    isAdmin,
+    canAssignLead,
+    canViewStaff,
     customers.length,
     services.length,
     vendors.length,
@@ -65,7 +67,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
 
   const pmSelectOptions = useMemo(() => {
     const options = staffAccounts
-      .filter((a) => a.role === 'pm' && a.isActive)
+      .filter((a) => a.isActive && a.permissions?.includes(PERM.projectLead))
       .map((pm) => ({
         value: pm._id,
         label: pm.displayName,
@@ -194,7 +196,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
     const updated = await updateProject(project._id, {
       projectName: name,
       ...(customerId !== originalCustomerId ? { customerId } : {}),
-      ...(isAdmin && leadId !== originalLeadId ? { leadId: leadId || null } : {}),
+      ...(canAssignLead && leadId !== originalLeadId ? { leadId: leadId || null } : {}),
       ...money,
       serviceItems: items.map(toServiceItemPayload),
       defaultReason: reason.trim(),
@@ -255,7 +257,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
           <ProjectMoneyFields {...money} onChange={(patch) => setMoney((m) => ({ ...m, ...patch }))} />
         </div>
 
-        {isAdmin && (
+        {canAssignLead && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="label">PM phụ trách</label>
@@ -280,7 +282,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
           </div>
         )}
 
-        {!isAdmin && (
+        {!canAssignLead && (
           <div>
             <label className="label">Lý do cập nhật (sẽ lưu vào lịch sử)</label>
             <input

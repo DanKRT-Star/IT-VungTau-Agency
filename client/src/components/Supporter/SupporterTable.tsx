@@ -31,7 +31,7 @@ export function SupporterTable({
 }) {
   const { vendors, deleteSupporter, bulkDeleteSupporters, loading: storeLoading } = useVendorStore()
   const loading = Boolean(listLoading) || storeLoading
-  const { canDelete } = usePermissions()
+  const { canManageSupporters: canEdit, canDeleteSupporters: canDelete } = usePermissions()
   const [editingSupporter, setEditingSupporter] = useState<Supporter | null>(null)
 
   const getManagedVendors = (s: Supporter) =>
@@ -157,9 +157,11 @@ export function SupporterTable({
                 )}
 
                 <div className="flex items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
-                  <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
-                    Sửa
-                  </RowButton>
+                  {canEdit && (
+                    <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
+                      Sửa
+                    </RowButton>
+                  )}
                   {canDelete && (
                     <RowButton kind="danger" disabled={loading} onClick={() => handleDelete(s)}>
                       Xóa
@@ -226,9 +228,11 @@ export function SupporterTable({
                   <Td className="text-xs text-mist-300">{s.note || '—'}</Td>
                   <Td align="right">
                     <RowActions>
-                      <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
-                        Sửa
-                      </RowButton>
+                      {canEdit && (
+                        <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
+                          Sửa
+                        </RowButton>
+                      )}
                       {canDelete && (
                         <RowButton
                           kind="danger"

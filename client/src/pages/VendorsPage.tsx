@@ -10,6 +10,7 @@ import { ListToolbar } from '../components/ui/ListToolbar'
 import { PaginationBar } from '../components/ui/PaginationBar'
 import { SegmentedTabs } from '../components/ui/SegmentedTabs'
 import { DEFAULT_PAGE_SIZE } from '../types/pagination'
+import { usePermissions } from '../hooks/usePermissions'
 
 type VendorTab = 'vendors' | 'supporters'
 
@@ -25,7 +26,16 @@ export function VendorsPage() {
     fetchSupportersPage,
     error,
   } = useVendorStore()
-  const [activeTab, setActiveTab] = useState<VendorTab>('vendors')
+  const { canViewVendors, canViewSupporters, canManageVendors, canManageSupporters } =
+    usePermissions()
+  // Tab mặc định là tab đầu tiên mà người dùng được xem
+  const [chosenTab, setActiveTab] = useState<VendorTab | null>(null)
+  const activeTab: VendorTab =
+    chosenTab && (chosenTab === 'vendors' ? canViewVendors : canViewSupporters)
+      ? chosenTab
+      : canViewVendors
+        ? 'vendors'
+        : 'supporters'
   const [showForm, setShowForm] = useState(false)
 
   const vendorSearch = usePagedListState()
@@ -34,15 +44,23 @@ export function VendorsPage() {
   const [supporterAssignment, setSupporterAssignment] = useState('all')
 
   useEffect(() => {
+    if (!canViewVendors) return
     void fetchVendorsPage({
       page: vendorSearch.page,
       pageSize: DEFAULT_PAGE_SIZE,
       ...(vendorSearch.debouncedQuery ? { q: vendorSearch.debouncedQuery } : {}),
       ...(vendorAssignment !== 'all' ? { assignment: vendorAssignment } : {}),
     })
-  }, [vendorSearch.page, vendorSearch.debouncedQuery, vendorAssignment, fetchVendorsPage])
+  }, [
+    canViewVendors,
+    vendorSearch.page,
+    vendorSearch.debouncedQuery,
+    vendorAssignment,
+    fetchVendorsPage,
+  ])
 
   useEffect(() => {
+    if (!canViewSupporters) return
     void fetchSupportersPage({
       page: supporterSearch.page,
       pageSize: DEFAULT_PAGE_SIZE,
@@ -50,6 +68,7 @@ export function VendorsPage() {
       ...(supporterAssignment !== 'all' ? { assignment: supporterAssignment } : {}),
     })
   }, [
+    canViewSupporters,
     supporterSearch.page,
     supporterSearch.debouncedQuery,
     supporterAssignment,
@@ -85,8 +104,17 @@ export function VendorsPage() {
           value={activeTab}
           onChange={setActiveTab}
           options={[
-            { value: 'vendors', label: `Nhà cung cấp (${vendorPagination.total})` },
-            { value: 'supporters', label: `Người hỗ trợ (${supporterPagination.total})` },
+            ...(canViewVendors
+              ? [{ value: 'vendors' as const, label: `Nhà cung cấp (${vendorPagination.total})` }]
+              : []),
+            ...(canViewSupporters
+              ? [
+                  {
+                    value: 'supporters' as const,
+                    label: `Người hỗ trợ (${supporterPagination.total})`,
+                  },
+                ]
+              : []),
           ]}
         />
       </Reveal>
@@ -119,7 +147,7 @@ export function VendorsPage() {
                   </label>
                 </ListToolbar>
               </div>
-              {addButton('+ Thêm nhà cung cấp')}
+              {canManageVendors && addButton('+ Thêm nhà cung cấp')}
             </div>
           </Reveal>
           <Reveal delay={80}>
@@ -170,7 +198,7 @@ export function VendorsPage() {
                   </label>
                 </ListToolbar>
               </div>
-              {addButton('+ Thêm người hỗ trợ')}
+              {canManageSupporters && addButton('+ Thêm người hỗ trợ')}
             </div>
           </Reveal>
           <Reveal delay={80}>

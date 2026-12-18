@@ -24,7 +24,11 @@ type WorkspaceFilter = '' | 'STANDALONE' | Project['status']
 export function WorkspacePage() {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
-  const { isAdmin, isManagerOrAdmin, canManageTargets } = usePermissions()
+  const {
+    canAccessAllWorkspaces,
+    canManageWorkspace,
+    canManageTargets,
+  } = usePermissions()
   const {
     paginatedBoards,
     pagination,
@@ -63,8 +67,8 @@ export function WorkspacePage() {
   )
 
   const selectableBoardIds = useMemo(
-    () => (isManagerOrAdmin ? myBoards.filter((b) => b.canManage).map((b) => b._id) : []),
-    [isManagerOrAdmin, myBoards]
+    () => (canManageWorkspace ? myBoards.filter((b) => b.canManage).map((b) => b._id) : []),
+    [canManageWorkspace, myBoards]
   )
 
   const {
@@ -79,7 +83,7 @@ export function WorkspacePage() {
   } = useMultiSelect(selectableBoardIds)
 
   const handleBulkArchive = async () => {
-    if (!isManagerOrAdmin || selectedCount === 0) return
+    if (!canManageWorkspace || selectedCount === 0) return
     if (
       !window.confirm(
         `Lưu trữ ${selectedCount} workspace đã chọn?\n\nCác workspace này sẽ bị ẩn khỏi danh sách và gỡ liên kết khỏi dự án (nếu có).`
@@ -156,7 +160,7 @@ export function WorkspacePage() {
                   </select>
                 </label>
               </ListToolbar>
-              {activeTab === 'BOARDS' && isManagerOrAdmin && (
+              {activeTab === 'BOARDS' && canManageWorkspace && (
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(true)}
@@ -168,7 +172,7 @@ export function WorkspacePage() {
             </div>
           </Reveal>
 
-          {isManagerOrAdmin && selectableBoardIds.length > 0 && (
+          {canManageWorkspace && selectableBoardIds.length > 0 && (
             <BulkActionBar
               selectedCount={selectedCount}
               totalSelectable={selectableBoardIds.length}
@@ -197,7 +201,7 @@ export function WorkspacePage() {
           ) : myBoards.length === 0 ? (
             <div className="surface p-8 text-center text-sm text-mist-400">
               {!hasFilter
-                ? isAdmin
+                ? canAccessAllWorkspaces
                   ? 'Chưa có workspace nào.'
                   : 'Bạn chưa phụ trách hoặc được mời vào workspace nào. Hãy nhờ PM hoặc Admin thêm bạn vào workspace.'
                 : 'Không tìm thấy workspace phù hợp với tìm kiếm hoặc bộ lọc.'}
@@ -209,7 +213,7 @@ export function WorkspacePage() {
                   key={board._id}
                   board={board}
                   index={i}
-                  selectionEnabled={isManagerOrAdmin}
+                  selectionEnabled={canManageWorkspace}
                   selected={isSelected(board._id)}
                   disabled={listLoading || saving}
                   onToggleSelect={() => toggleOne(board._id)}

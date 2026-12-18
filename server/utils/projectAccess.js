@@ -2,20 +2,21 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
 import { fail } from '#utils/response.js'
-import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { hasPermission } from '#utils/permissions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { toIdString } from '#utils/ids.js'
 
 // Vai trò của một người trong một dự án:
-//   ADMIN  : admin hệ thống, thấy và làm mọi thứ
+//   ADMIN  : người có quyền project.view_all (admin hệ thống), thấy mọi dự án
 //   LEAD   : PM phụ trách dự án (Project.leadId)
 //   null   : không liên quan đến dự án
 // Dự án không còn danh sách thành viên: thành viên nằm ở Workspace (xem utils/workspaceAccess.js).
 
-// Dùng cho danh sách: trả filter Mongo. Admin thấy hết, PM chỉ thấy dự án mình phụ trách,
+// Dùng cho danh sách: trả filter Mongo. Người có project.view_all thấy hết, người khác chỉ thấy dự án mình phụ trách,
 // các vai trò khác không thấy dự án nào (họ làm việc trong workspace).
 export const getProjectScope = async (user) => {
-  if (user.role === 'admin') {
+  if (hasPermission(user, 'project.view_all')) {
     return { filter: {}, memberProjectIds: new Set() }
   }
   return { filter: { leadId: user._id }, memberProjectIds: new Set() }
@@ -23,7 +24,7 @@ export const getProjectScope = async (user) => {
 
 // Vai trò trong từng dự án của danh sách (đã lọc bằng getProjectScope nên không có null)
 export const roleFromScope = (user, project) => {
-  if (user.role === 'admin') return 'ADMIN'
+  if (hasPermission(user, 'project.view_all')) return 'ADMIN'
   if (project.leadId && toIdString(project.leadId) === String(user._id)) return 'LEAD'
   return 'MEMBER'
 }
@@ -41,7 +42,7 @@ export const requireProjectAccess = (allowedRoles = ['ADMIN', 'LEAD']) =>
     if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
 
     let role = null
-    if (req.user.role === 'admin') {
+    if (hasPermission(req.user, 'project.view_all')) {
       role = 'ADMIN'
     } else if (project.leadId && String(project.leadId) === String(req.user._id)) {
       role = 'LEAD'
@@ -57,19 +58,19 @@ export const requireProjectAccess = (allowedRoles = ['ADMIN', 'LEAD']) =>
     next()
   })
 
-// Thao tác ghi trên dự án: người dùng phải là admin / PM và (admin hoặc lead của dự án).
+// Thao tác ghi trên dự án: cần quyền project.manage và (project.view_all hoặc là lead của dự án).
 // Dùng trực tiếp làm middleware: router.put('/:id', requireProjectManager, handler)
 export const requireProjectManager = [
-  authorizeRole('admin', 'pm'),
+  requirePermission('project.manage'),
   requireProjectAccess(['ADMIN', 'LEAD']),
 ]
 
 // Vai trò trong dự án có quyền quản lý (xem toàn bộ, sửa, kéo thẻ tự do)
 export const isManagerRole = (projectRole) => projectRole === 'ADMIN' || projectRole === 'LEAD'
 
-// Có được quản lý bảng công việc của dự án không: admin, hoặc PM là lead của dự án
+// Có được quản lý dự án không: có project.manage và (xem được mọi dự án, hoặc là lead của dự án)
 export const canManageProject = (user, isLead) =>
-  user.role === 'admin' || (isLead && user.role === 'pm')
+  hasPermission(user, 'project.manage') && (hasPermission(user, 'project.view_all') || Boolean(isLead))
 
 // Serializer theo vai trò, dùng danh sách trường được phép (allowlist) thay vì xóa từng trường nhạy cảm,
 // để thêm field mới vào model sau này không vô tình lộ ra cho member.

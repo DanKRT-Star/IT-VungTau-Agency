@@ -31,7 +31,7 @@ export function PriceListPage() {
   } = useServiceStore()
   const { vendors, fetchVendorsAndSupporters } = useVendorStore()
 
-  const { canEdit, canDelete } = usePermissions()
+  const { canManageServices: canEdit, canDeleteServices: canDelete } = usePermissions()
   const showActions = canEdit || canDelete
 
   const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()

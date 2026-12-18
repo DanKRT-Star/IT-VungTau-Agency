@@ -15,7 +15,7 @@ export function VendorDetailPage() {
   const { id: vendorId } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
-  const { canEdit, canDelete } = usePermissions()
+  const { canManageVendors: canEdit, canDeleteVendors: canDelete } = usePermissions()
 
   const {
     vendors,

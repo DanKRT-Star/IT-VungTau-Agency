@@ -6,13 +6,17 @@ import { AppNavbar } from './components/ui/AppNavbar'
 import { TooltipProvider } from './components/ui/tooltip'
 import { useAuthStore } from './stores/useAuthStore'
 import { useStaffStore } from './stores/useStaffStore'
+import { hasPermission, PERM } from './utils/permissions'
 
 export function App() {
   const accessToken = useAuthStore((state) => state.accessToken)
-  const role = useAuthStore((state) => state.user?.role)
+  // Chỉ tài khoản có quyền presence.track mới được ghi nhận thời gian làm việc
+  const tracksPresence = useAuthStore((state) =>
+    hasPermission(state.user, PERM.presenceTrack)
+  )
 
   useEffect(() => {
-    if (!accessToken || (role !== 'pm' && role !== 'dev')) return
+    if (!accessToken || !tracksPresence) return
 
     let lastHeartbeatAt = 0
     let heartbeatInFlight = false
@@ -46,7 +50,7 @@ export function App() {
     return () => {
       activityEvents.forEach((eventName) => window.removeEventListener(eventName, heartbeat))
     }
-  }, [accessToken, role])
+  }, [accessToken, tracksPresence])
 
   return (
     <TooltipProvider delay={0}>

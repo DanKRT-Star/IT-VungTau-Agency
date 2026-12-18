@@ -7,6 +7,7 @@ import { hashRefreshToken } from '#utils/refreshToken.js'
 import { BCRYPT_COST, MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from '#utils/constants.js'
 import { revokeSessions } from '#utils/sessions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { getEffectivePermissions } from '#utils/permissions.js'
 
 // GET /auth/me
 // protectedRoute đã xác thực token và gắn user (không có hashedPassword) vào req.user
@@ -14,7 +15,16 @@ export const getMe = (req, res) => {
   const { _id, username, email, displayName, role, phone, isActive } = req.user
   return res.status(StatusCodes.OK).json({
     success: true,
-    user: { _id, username, email, displayName, role, phone: phone || '', isActive },
+    user: {
+      _id,
+      username,
+      email,
+      displayName,
+      role,
+      permissions: getEffectivePermissions(req.user),
+      phone: phone || '',
+      isActive,
+    },
   })
 }
 

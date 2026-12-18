@@ -10,19 +10,19 @@ import {
   removeServicePackage,
   bulkRemoveServicePackages,
 } from '#controllers/serviceController.js'
-import { authorizeRole } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
 
 const router = Router()
 
 // Danh sách gói có giá vốn: dev không được xem
-router.get('/', authorizeRole('admin', 'pm'), getServices)
-router.get('/packages', authorizeRole('admin', 'pm'), getServicePackages)
-router.post('/packages/bulk-delete', authorizeRole('admin'), bulkRemoveServicePackages)
-router.post('/', authorizeRole('admin', 'pm'), createService)
-router.put('/:id', authorizeRole('admin', 'pm'), updateService)
-router.delete('/:id', authorizeRole('admin'), deleteService)
-router.post('/:id/packages', authorizeRole('admin', 'pm'), addServicePackage)
-router.put('/:id/packages/:packageId', authorizeRole('admin', 'pm'), updateServicePackage)
-router.delete('/:id/packages/:packageId', authorizeRole('admin'), removeServicePackage)
+router.get('/', requirePermission('service.view'), getServices)
+router.get('/packages', requirePermission('service.view'), getServicePackages)
+router.post('/packages/bulk-delete', requirePermission('service.delete'), bulkRemoveServicePackages)
+router.post('/', requirePermission('service.manage'), createService)
+router.put('/:id', requirePermission('service.manage'), updateService)
+router.delete('/:id', requirePermission('service.delete'), deleteService)
+router.post('/:id/packages', requirePermission('service.manage'), addServicePackage)
+router.put('/:id/packages/:packageId', requirePermission('service.manage'), updateServicePackage)
+router.delete('/:id/packages/:packageId', requirePermission('service.delete'), removeServicePackage)
 
 export default router

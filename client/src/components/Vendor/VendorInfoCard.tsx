@@ -76,15 +76,9 @@ export function VendorInfoCard({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              {onStartEdit && (
-                <button type="button" onClick={onStartEdit} className="btn btn-warning">
-                  Chỉnh sửa thông tin
-                </button>
-              )}
               <div className="flex flex-col gap-1 rounded-xl border border-ink-700 bg-ink-900/60 px-4 py-2.5 text-sm text-mist-300">
                 <span>
-                  PM:{' '}
+                  Kĩ thuật:{' '}
                   <b className="text-mist-100">
                     {pm ? `${pm.fullName} (${pm.phone})` : 'Chưa phân công'}
                   </b>
@@ -96,6 +90,13 @@ export function VendorInfoCard({
                   </b>
                 </span>
               </div>
+
+            <div className="flex items-center gap-2">
+              {onStartEdit && (
+                <button type="button" onClick={onStartEdit} className="btn btn-warning">
+                  Chỉnh sửa thông tin
+                </button>
+              )}
             </div>
           </div>
 

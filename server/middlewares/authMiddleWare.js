@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken'
 import { StatusCodes } from 'http-status-codes'
 import User from '#models/User.js'
 import { fail } from '#utils/response.js'
+import { hasAllPermissions, hasAnyPermission } from '#utils/permissions.js'
 
 export const protectedRoute = async (req, res, next) => {
   try {
@@ -34,11 +35,23 @@ export const protectedRoute = async (req, res, next) => {
   }
 }
 
-export const authorizeRole = (...allowedRoles) => (req, res, next) => {
+// Yêu cầu người dùng có TẤT CẢ các quyền được liệt kê. Dùng sau protectedRoute.
+export const requirePermission = (...permissions) => (req, res, next) => {
   if (!req.user) {
     return fail(res, StatusCodes.UNAUTHORIZED, 'Chưa xác thực người dùng')
   }
-  if (!allowedRoles.includes(req.user.role)) {
+  if (!hasAllPermissions(req.user, permissions)) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền thực hiện thao tác này')
+  }
+  next()
+}
+
+// Chỉ cần có MỘT trong các quyền được liệt kê.
+export const requireAnyPermission = (...permissions) => (req, res, next) => {
+  if (!req.user) {
+    return fail(res, StatusCodes.UNAUTHORIZED, 'Chưa xác thực người dùng')
+  }
+  if (!hasAnyPermission(req.user, permissions)) {
     return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền thực hiện thao tác này')
   }
   next()

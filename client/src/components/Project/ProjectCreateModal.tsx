@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useAuthStore } from '../../stores/useAuthStore'
 import { useCustomerStore } from '../../stores/useCustomerStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import { useServiceStore } from '../../stores/useServiceStore'
@@ -24,6 +23,8 @@ import { DraftItemsTable } from './draft/DraftItemsTable'
 import { PackagePicker } from './draft/PackagePicker'
 import { ProjectMoneyFields } from './draft/ProjectMoneyFields'
 import { ProjectTotalsSummary } from './draft/ProjectTotalsSummary'
+import { usePermissions } from '../../hooks/usePermissions'
+import { PERM } from '../../utils/permissions'
 
 const STEPS = ['Khách hàng & tên miền', 'Tên miền website', 'Dịch vụ', 'Xác nhận']
 const LAST_STEP = STEPS.length
@@ -34,15 +35,16 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
   const { createProject, loading } = useProjectStore()
   const { staffAccounts, fetchStaffAccounts } = useStaffStore()
 
-  // Admin chọn PM phụ trách; PM tạo dự án thì backend tự gán chính PM đó làm lead
-  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  // Người có quyền "chọn Lead" thì chọn người phụ trách; người có quyền "làm Lead" mà không chọn thì backend tự gán chính họ
+  const { canAssignLead, canBeLead, canViewStaff } = usePermissions()
   const pmOptions = useMemo(
-    () => staffAccounts.filter((a) => a.role === 'pm' && a.isActive),
+    () =>
+      staffAccounts.filter((a) => a.isActive && a.permissions?.includes(PERM.projectLead)),
     [staffAccounts]
   )
   useEffect(() => {
-    if (isAdmin) void fetchStaffAccounts()
-  }, [isAdmin, fetchStaffAccounts])
+    if (canAssignLead && canViewStaff) void fetchStaffAccounts()
+  }, [canAssignLead, canViewStaff, fetchStaffAccounts])
 
   const customerSelectOptions = useMemo(
     () =>
@@ -161,7 +163,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
   const validateStep = (current: number): string => {
     if (current === 1) {
       if (!customerId) return 'Vui lòng chọn khách hàng trước khi tiếp tục.'
-      if (isAdmin && !leadId) return 'Vui lòng chọn PM phụ trách dự án.'
+      if (canAssignLead && !canBeLead && !leadId) return 'Vui lòng chọn người phụ trách dự án.'
       if (!domainChoiceSelected) return 'Vui lòng cho biết khách hàng đã có tên miền hay chưa.'
     }
     if (current === 2) {
@@ -211,7 +213,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
     // Không gửi status: backend tự đặt (DRAFT nếu chưa có phí và chưa có gói, ngược lại ACTIVE)
     const created = await createProject({
       customerId,
-      ...(isAdmin ? { leadId } : {}),
+      ...(canAssignLead && leadId ? { leadId } : {}),
       projectName: projectName.trim(),
       ...money,
       serviceItems: items.map(toServiceItemPayload),
@@ -289,7 +291,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                 }}
               />
             </div>
-            {isAdmin && (
+            {canAssignLead && (
               <div>
                 <label className="label">PM phụ trách dự án</label>
                 <SearchableSelect
@@ -516,7 +518,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                 <dt className="text-xs text-mist-400">Tên dự án / tên miền</dt>
                 <dd className="font-medium text-mist-100">{projectName || '—'}</dd>
               </div>
-              {isAdmin && (
+              {canAssignLead && (
                 <div>
                   <dt className="text-xs text-mist-400">PM phụ trách</dt>
                   <dd className="font-medium text-mist-100">{pmName}</dd>

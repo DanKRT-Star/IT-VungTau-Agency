@@ -18,6 +18,7 @@ import logoImg from '../../assets/Logo.png'
 import { NAV_ITEMS } from '../../configs/nav'
 import { useServiceStore } from '../../stores/useServiceStore'
 import { useAuthStore } from '../../stores/useAuthStore'
+import { hasAnyPermission, hasPermission, PERM } from '../../utils/permissions'
 
 // Mục đang chọn: nền nhạt + vạch sáng bên trái + icon đổi màu
 const navBtn =
@@ -36,6 +37,7 @@ export function AppSidebar() {
   const { pathname, search } = useLocation()
   const { services, fetchServices } = useServiceStore()
   const user = useAuthStore((state) => state.user)
+  const canViewServices = hasPermission(user, PERM.serviceView)
 
   const isServicesRoute = pathname.startsWith('/services')
   const activeServiceId = new URLSearchParams(search).get('serviceId')
@@ -43,10 +45,10 @@ export function AppSidebar() {
   const servicesOpen = manualOpen ?? isServicesRoute
 
   useEffect(() => {
-    if (services.length === 0) {
+    if (canViewServices && services.length === 0) {
       fetchServices()
     }
-  }, [services.length, fetchServices])
+  }, [canViewServices, services.length, fetchServices])
 
   return (
     <Sidebar
@@ -82,7 +84,9 @@ export function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {NAV_ITEMS.filter((item) => !item.adminOnly || user?.role === 'admin').map(
+              {NAV_ITEMS.filter(
+                (item) => !item.permissions || hasAnyPermission(user, item.permissions)
+              ).map(
                 (item, index) => {
                   const isServiceItem = item.to === '/services'
                   // Các mục trượt vào lần lượt một lần khi tải trang

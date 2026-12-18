@@ -19,6 +19,15 @@ import {
   sessionTokenFilter,
 } from '#utils/refreshToken.js'
 import { STAFF_ROLES, BCRYPT_COST, MIN_PASSWORD_LENGTH } from '#utils/constants.js'
+import {
+  ROLE_PRESETS,
+  canGrantPermissions,
+  canManageUser,
+  getEffectivePermissions,
+  getPresetPermissions,
+  hasPermission,
+  normalizePermissions,
+} from '#utils/permissions.js'
 import { revokeSessions } from '#utils/sessions.js'
 import {
   OTP_LENGTH,
@@ -73,6 +82,7 @@ const toPublicUser = (user) => ({
   email: user.email,
   displayName: user.displayName,
   role: user.role,
+  permissions: getEffectivePermissions(user),
   isActive: user.isActive,
 })
 
@@ -87,11 +97,15 @@ const countManagedProjects = (userId) =>
 
 const countAssignedCustomers = (userId) => Customer.countDocuments({ supportStaffIds: userId })
 
-const STAFF_ROLE_SEARCH_LABELS = {
-  pm: 'Project Manager',
-  dev: 'Developer',
-  sales: 'Kinh doanh',
-}
+const STAFF_ROLE_SEARCH_LABELS = Object.fromEntries(
+  STAFF_ROLES.map((role) => [role, ROLE_PRESETS[role].label])
+)
+
+const ROLE_ERROR_MESSAGE = 'Vai trò không hợp lệ.'
+const SELF_CHANGE_MESSAGE = 'Bạn không thể tự thay đổi vai trò, quyền hoặc vô hiệu hóa chính mình.'
+const HIGHER_PRIVILEGE_MESSAGE = 'Bạn không thể thao tác trên tài khoản có quyền cao hơn mình.'
+const grantDeniedMessage = (missing) =>
+  `Bạn không thể cấp quyền mà chính mình không có: ${missing.join(', ')}.`
 
 const getStaffAccounts = asyncHandler(async (req, res) => {
   const paging = parsePagination(req.query, { defaultPageSize: 20 })
@@ -109,7 +123,7 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
     roleFilter = roleParam
   }
 
-  const isAdmin = req.user.role === 'admin'
+  const isAdmin = hasPermission(req.user, 'staff.manage')
   const filter = {
     role: roleFilter,
     ...(isAdmin ? {} : { isActive: true }),
@@ -133,7 +147,7 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
   }
 
   const listQuery = User.find(filter)
-    .select('_id username email displayName phone role isActive createdAt')
+    .select('_id username email displayName phone role permissions isActive createdAt')
     .sort({ createdAt: -1, _id: -1 })
   if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
 
@@ -150,7 +164,7 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
 })
 
 const createStaffAccount = asyncHandler(async (req, res) => {
-  const { username, password, email, displayName, role = 'dev', phone } = req.body
+  const { username, password, email, displayName, role = 'dev', phone, permissions } = req.body
 
   if (!username || !password || !email || !displayName) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập đầy đủ thông tin bắt buộc.')
@@ -174,8 +188,18 @@ const createStaffAccount = asyncHandler(async (req, res) => {
   const normalizedPhone = phone ? String(phone).trim() || undefined : undefined
   const normalizedRole = String(role).trim().toLowerCase()
   if (!STAFF_ROLES.includes(normalizedRole)) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM, Dev hoặc Kinh doanh.')
+    return fail(res, StatusCodes.BAD_REQUEST, ROLE_ERROR_MESSAGE)
   }
+
+  // Không gửi `permissions` thì dùng quyền mặc định của mẫu role; gửi lên thì lấy đúng danh sách đã tick
+  let grantedPermissions = getPresetPermissions(normalizedRole)
+  if (permissions !== undefined) {
+    const parsed = normalizePermissions(permissions)
+    if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, parsed.error)
+    grantedPermissions = parsed.permissions
+  }
+  const grant = canGrantPermissions(req.user, grantedPermissions)
+  if (!grant.ok) return fail(res, StatusCodes.FORBIDDEN, grantDeniedMessage(grant.missing))
 
   const conditions = [{ username: normalizedUsername }, { email: normalizedEmail }]
   if (normalizedPhone) conditions.push({ phone: normalizedPhone })
@@ -193,6 +217,7 @@ const createStaffAccount = asyncHandler(async (req, res) => {
     hashedPassword,
     displayName: String(displayName).trim(),
     role: normalizedRole,
+    permissions: grantedPermissions,
     isActive: true,
   }
   if (normalizedPhone) userData.phone = normalizedPhone
@@ -219,6 +244,7 @@ const createStaffAccount = asyncHandler(async (req, res) => {
       username: created.username,
       displayName: created.displayName,
       role: created.role,
+      permissions: created.permissions,
     },
   })
 
@@ -231,7 +257,7 @@ const createStaffAccount = asyncHandler(async (req, res) => {
 
 const updateStaffAccount = asyncHandler(async (req, res) => {
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
-  const allowedFields = ['displayName', 'email', 'phone', 'role', 'isActive']
+  const allowedFields = ['displayName', 'email', 'phone', 'role', 'permissions', 'isActive']
   const unsupportedFields = Object.keys(body).filter((field) => !allowedFields.includes(field))
   if (unsupportedFields.length > 0) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Có trường thông tin không được phép cập nhật.')
@@ -264,13 +290,18 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
   }
   if (Object.hasOwn(body, 'role')) {
     if (typeof body.role !== 'string') {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM, Dev hoặc Kinh doanh.')
+      return fail(res, StatusCodes.BAD_REQUEST, ROLE_ERROR_MESSAGE)
     }
     const role = body.role.trim().toLowerCase()
     if (!STAFF_ROLES.includes(role)) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Vai trò chỉ được phép là PM, Dev hoặc Kinh doanh.')
+      return fail(res, StatusCodes.BAD_REQUEST, ROLE_ERROR_MESSAGE)
     }
     set.role = role
+  }
+  if (Object.hasOwn(body, 'permissions')) {
+    const parsed = normalizePermissions(body.permissions)
+    if (parsed.error) return fail(res, StatusCodes.BAD_REQUEST, parsed.error)
+    set.permissions = parsed.permissions
   }
   if (Object.hasOwn(body, 'isActive')) {
     if (typeof body.isActive !== 'boolean') {
@@ -284,6 +315,30 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
     role: { $in: STAFF_ROLES },
   })
   if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+
+  // Chống leo thang đặc quyền: không tự đổi quyền của mình, không sửa người có quyền cao hơn, không cấp quyền mình không có
+  const isSelf = String(user._id) === String(req.user._id)
+  if (isSelf && (set.role || set.permissions || set.isActive === false)) {
+    return fail(res, StatusCodes.FORBIDDEN, SELF_CHANGE_MESSAGE)
+  }
+  if (!canManageUser(req.user, user)) {
+    return fail(res, StatusCodes.FORBIDDEN, HIGHER_PRIVILEGE_MESSAGE)
+  }
+  if (set.permissions) {
+    const grant = canGrantPermissions(req.user, set.permissions)
+    if (!grant.ok) return fail(res, StatusCodes.FORBIDDEN, grantDeniedMessage(grant.missing))
+  }
+  // Gỡ quyền làm Lead của người đang phụ trách dự án sẽ để dự án mồ côi: chặn giống việc đổi role PM
+  if (set.permissions && hasPermission(user, 'project.lead') && !set.permissions.includes('project.lead')) {
+    const managedCount = await countManagedProjects(user._id)
+    if (managedCount > 0) {
+      return fail(
+        res,
+        StatusCodes.CONFLICT,
+        `Không thể gỡ quyền làm Lead: tài khoản này đang phụ trách ${managedCount} dự án. Hãy chuyển người phụ trách sang người khác trước.`
+      )
+    }
+  }
 
   if (set.role && set.role !== user.role && user.role === 'pm') {
     const managedCount = await countManagedProjects(user._id)
@@ -370,6 +425,12 @@ const deactivateStaffAccount = asyncHandler(async (req, res) => {
     role: { $in: STAFF_ROLES },
   })
   if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  if (String(user._id) === String(req.user._id)) {
+    return fail(res, StatusCodes.FORBIDDEN, SELF_CHANGE_MESSAGE)
+  }
+  if (!canManageUser(req.user, user)) {
+    return fail(res, StatusCodes.FORBIDDEN, HIGHER_PRIVILEGE_MESSAGE)
+  }
 
   let managedProjectCount = 0
   if (user.isActive) {
@@ -409,7 +470,7 @@ const completeSignIn = async (req, res, user, { twoFactor = false } = {}) => {
   })
   const accessToken = signAccessToken(user, authSession._id)
 
-  if (STAFF_ROLES.includes(user.role)) {
+  if (hasPermission(user, 'presence.track')) {
     const now = new Date()
     await StaffPresence.create({
       userId: user._id,

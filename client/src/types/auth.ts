@@ -1,5 +1,33 @@
-export type UserRole = 'admin' | 'pm' | 'dev' | 'sales'
-export type StaffRole = 'pm' | 'dev' | 'sales'
+// Role chỉ là chức danh + mẫu quyền; có thể có mẫu mới ở backend (vd 'accountant') nên không khóa cứng union
+export type UserRole = string
+export type StaffRole = string
+
+// Khóa quyền, vd 'project.manage' (danh mục đầy đủ lấy từ GET /auth/permissions)
+export type PermissionKey = string
+
+export interface PermissionDef {
+  key: PermissionKey
+  label: string
+  description?: string
+  /** Quyền "đặc tính" (người này LÀ ai): admin không tự có */
+  trait?: boolean
+}
+
+export interface PermissionGroup {
+  key: string
+  label: string
+  permissions: PermissionDef[]
+}
+
+export interface RolePreset {
+  label: string
+  permissions: PermissionKey[]
+}
+
+export interface PermissionCatalog {
+  groups: PermissionGroup[]
+  presets: Record<string, RolePreset>
+}
 
 export interface AuthUser {
   _id: string
@@ -9,6 +37,8 @@ export interface AuthUser {
   role: UserRole
   phone?: string
   isActive: boolean
+  /** Danh sách quyền thực tế (admin: mọi quyền hành động) */
+  permissions?: PermissionKey[]
   createdAt?: string
 }
 
@@ -24,6 +54,8 @@ export interface CreateStaffPayload {
   password: string
   role: StaffRole
   phone?: string
+  /** Bỏ qua = dùng đúng mẫu quyền của role; [] = không có quyền nào */
+  permissions?: PermissionKey[]
 }
 
 export interface StaffAccount extends AuthUser {
@@ -47,6 +79,8 @@ export interface UpdateStaffPayload {
   phone: string | null
   role: StaffRole
   isActive: boolean
+  /** Thay thế toàn bộ quyền; bỏ qua = giữ nguyên */
+  permissions?: PermissionKey[]
 }
 
 // Kết quả bước 1 (mật khẩu đúng) khi server yêu cầu OTP

@@ -11,6 +11,7 @@ import type { Supporter, SupporterPayload, Vendor, VendorPayload } from "./vendo
 import type {
   AuthUser,
   CreateStaffPayload,
+  PermissionCatalog,
   StaffAccount,
   StaffPresencePeriod,
   ChangePasswordPayload,
@@ -224,6 +225,9 @@ export interface StaffState {
   paginatedStaffAccounts: StaffAccount[]
   pagination: PaginationMeta
   lastPageParams: StaffListParams | null
+  permissionCatalog: PermissionCatalog | null
+  permissionCatalogLoading: boolean
+  permissionCatalogError: string | null
   selectedStaff: StaffAccount | null
   presencePeriods: StaffPresencePeriod[]
   kpi: StaffKpi | null
@@ -242,6 +246,7 @@ export interface StaffState {
   kpiError: string | null
   myKpiError: string | null
   clearError: () => void
+  fetchPermissionCatalog: () => Promise<void>
   fetchStaffAccounts: () => Promise<void>
   fetchStaffAccountsPage: (params?: StaffListParams) => Promise<void>
   recordPresenceHeartbeat: () => Promise<void>

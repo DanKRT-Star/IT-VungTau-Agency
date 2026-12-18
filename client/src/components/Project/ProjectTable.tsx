@@ -20,6 +20,7 @@ import {
   Tr,
   type TableColumn,
 } from '../ui/DataTable'
+import { hasPermission, PERM } from '../../utils/permissions'
 
 export function ProjectTable({
   projects,
@@ -35,15 +36,15 @@ export function ProjectTable({
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [nowMs] = useState(() => Date.now())
 
-  const isAdmin = user?.role === 'admin'
+  const canDeleteProjects = hasPermission(user, PERM.projectDelete)
   const busy = loading || storeLoading
 
   const selectableIds = useMemo(
     () =>
-      isAdmin
+      canDeleteProjects
         ? projects.filter((p) => !getDeleteProjectBlockReason(p, nowMs)).map((p) => p._id)
         : [],
-    [isAdmin, projects, nowMs]
+    [canDeleteProjects, projects, nowMs]
   )
 
   const {
@@ -79,7 +80,7 @@ export function ProjectTable({
   }
 
   const handleBulkDelete = async () => {
-    if (!isAdmin || selectedCount === 0) return
+    if (!canDeleteProjects || selectedCount === 0) return
     if (!window.confirm(`Bạn có chắc chắn muốn xóa ${selectedCount} dự án đã chọn?`)) return
     const result = await bulkDeleteProjects(selectedIds)
     if (result && result.deletedCount > 0) {
@@ -88,7 +89,7 @@ export function ProjectTable({
   }
 
   const columns: TableColumn[] = [
-    ...(isAdmin
+    ...(canDeleteProjects
       ? [
           {
             label: (
@@ -113,7 +114,7 @@ export function ProjectTable({
 
   return (
     <div className="space-y-3">
-      {isAdmin && (
+      {canDeleteProjects && (
         <BulkActionBar
           selectedCount={selectedCount}
           totalSelectable={selectableIds.length}
@@ -246,7 +247,7 @@ export function ProjectTable({
                   index={i}
                   className={`align-top ${selected ? 'bg-rev/5' : ''}`}
                 >
-                  {isAdmin && (
+                  {canDeleteProjects && (
                     <Td className="w-10">
                       <SelectionCheckbox
                         checked={selected}

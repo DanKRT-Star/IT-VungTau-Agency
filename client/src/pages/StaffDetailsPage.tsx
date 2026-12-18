@@ -9,6 +9,7 @@ import { StaffProfileCard } from '../components/Staff/StaffProfileCard'
 import { useAuditLogStore } from '../stores/useAuditLogStore'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useStaffStore } from '../stores/useStaffStore'
+import { usePermissions } from '../hooks/usePermissions'
 import { getKpiRange, type KpiPreset } from '../utils/staffKpi'
 import {
   STAFF_ACTIVITY_PAGE_SIZE,
@@ -22,7 +23,9 @@ export function StaffDetailsPage() {
   const { id = '' } = useParams()
   const token = useAuthStore((state) => state.accessToken)
   const {
-    selectedStaff: staff,
+    selectedStaff,
+    staffAccounts,
+    fetchStaffAccounts,
     presencePeriods: periods,
     presenceLoading,
     presenceError,
@@ -42,6 +45,15 @@ export function StaffDetailsPage() {
     fetchAuditLogs,
   } = useAuditLogStore()
 
+  // Mỗi khối thông tin cần đúng quyền xem tương ứng (backend kiểm tra lại từng API)
+  const { canViewAllKpi, canViewAllPresence, canViewAudit } = usePermissions()
+
+  // Không có quyền xem hiện diện thì hồ sơ lấy từ danh sách nhân sự thay vì từ API hiện diện
+  const staff = selectedStaff?._id === id ? selectedStaff : (staffAccounts.find((s) => s._id === id) ?? null)
+  useEffect(() => {
+    if (!canViewAllPresence && staffAccounts.length === 0) void fetchStaffAccounts()
+  }, [canViewAllPresence, staffAccounts.length, fetchStaffAccounts])
+
   const [selectedDate, setSelectedDate] = useState(getTodayDateString)
   const [page, setPage] = useState(1)
   const [presenceRefreshTick, setPresenceRefreshTick] = useState(0)
@@ -60,28 +72,28 @@ export function StaffDetailsPage() {
   useEffect(() => reset, [reset])
 
   useEffect(() => {
-    if (!token || !id || !kpiFrom || !kpiTo) return
+    if (!canViewAllKpi || !token || !id || !kpiFrom || !kpiTo) return
     void fetchStaffKpi(id, kpiFrom, kpiTo)
-  }, [fetchStaffKpi, id, kpiFrom, kpiTo, token])
+  }, [canViewAllKpi, fetchStaffKpi, id, kpiFrom, kpiTo, token])
 
   useEffect(() => {
-    if (!token || !id) return
+    if (!canViewAudit || !token || !id) return
     void fetchAuditLogs({ actorId: id, page, pageSize: STAFF_ACTIVITY_PAGE_SIZE })
-  }, [fetchAuditLogs, id, page, token])
+  }, [canViewAudit, fetchAuditLogs, id, page, token])
 
   useEffect(() => {
-    if (selectedDate !== getTodayDateString()) return
+    if (!canViewAllPresence || selectedDate !== getTodayDateString()) return
     const interval = window.setInterval(() => {
       setPresenceRefreshTick((current) => current + 1)
     }, 30_000)
     return () => window.clearInterval(interval)
-  }, [selectedDate])
+  }, [canViewAllPresence, selectedDate])
 
   useEffect(() => {
-    if (!token || !id) return
+    if (!canViewAllPresence || !token || !id) return
     const { from, to } = getDayRange(selectedDate)
     void fetchPresenceForDay(id, from, to)
-  }, [fetchPresenceForDay, id, presenceRefreshTick, selectedDate, token])
+  }, [canViewAllPresence, fetchPresenceForDay, id, presenceRefreshTick, selectedDate, token])
 
   const dayStart = useMemo(() => new Date(`${selectedDate}T00:00:00`), [selectedDate])
   const dayEnd = useMemo(() => {
@@ -125,7 +137,7 @@ export function StaffDetailsPage() {
         </div>
       )}
 
-      {presenceLoading && !staff ? (
+      {canViewAllPresence && presenceLoading && !staff ? (
         <div className="surface shimmer h-32" role="status" aria-label="Đang tải nhân sự" />
       ) : staff ? (
         <Reveal>
@@ -133,6 +145,7 @@ export function StaffDetailsPage() {
         </Reveal>
       ) : null}
 
+      {canViewAllKpi && (
       <Reveal delay={30}>
         <StaffKpiSection
           kpi={kpi && kpi.user._id === id ? kpi : null}
@@ -152,7 +165,9 @@ export function StaffDetailsPage() {
           exporting={exportingKpi}
         />
       </Reveal>
+      )}
 
+      {canViewAllPresence && (
       <Reveal delay={40}>
         <StaffPresenceSection
           selectedDate={selectedDate}
@@ -165,7 +180,9 @@ export function StaffDetailsPage() {
           currentlyOnline={currentlyOnline}
         />
       </Reveal>
+      )}
 
+      {canViewAudit && (
       <Reveal delay={80}>
         <StaffActivitySection
           auditLogs={auditLogs}
@@ -175,6 +192,7 @@ export function StaffDetailsPage() {
           onPageChange={setPage}
         />
       </Reveal>
+      )}
     </div>
   )
 }

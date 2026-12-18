@@ -24,7 +24,7 @@ import {
 } from '../components/Dashboard'
 
 export function DashboardPage() {
-  const { canViewDashboard: allowed } = usePermissions()
+  const { canViewStats: allowed } = usePermissions()
 
   const [preset, setPreset] = useState<RangePreset>('12m')
   const [custom, setCustom] = useState<CustomRange>({ from: '', to: '' })

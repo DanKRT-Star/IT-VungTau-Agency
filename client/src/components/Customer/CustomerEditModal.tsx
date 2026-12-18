@@ -8,6 +8,7 @@ import { FormModal } from '../ui/FormModal'
 import { CustomerIdentityFields, CustomerTypeSelect } from './CustomerTypeField'
 import { buildSupportStaffIds, getCustomerSupportStaffIds } from '../../utils/supportStaff'
 import { CustomerSupportStaffFields } from './CustomerSupportStaffFields'
+import { hasPermission, PERM } from '../../utils/permissions'
 
 interface Props {
   customer: Customer | null
@@ -21,7 +22,8 @@ interface EditFormProps {
 
 function CustomerEditForm({ customer, onClose }: EditFormProps) {
   const { updateCustomer, loading } = useCustomerStore()
-  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  // Chỉ người có quyền "Xem mọi khách hàng" mới được chọn / đổi nhân viên phụ trách
+  const canAssignSupport = useAuthStore((s) => hasPermission(s.user, PERM.customerViewAll))
   const currentStaff = (customer.supportStaffIds ?? []).filter(
     (item): item is SupportStaff => typeof item === 'object' && item !== null
   )
@@ -46,7 +48,7 @@ function CustomerEditForm({ customer, onClose }: EditFormProps) {
   const submitCustomer = async ({ pmId, salesId, ...rest }: CustomerFormValues) => {
     await updateCustomer(customer._id, {
       ...rest,
-      ...(isAdmin && pmId && salesId ? { supportStaffIds: buildSupportStaffIds(pmId, salesId) } : {}),
+      ...(canAssignSupport && pmId && salesId ? { supportStaffIds: buildSupportStaffIds(pmId, salesId) } : {}),
     })
     if (!useCustomerStore.getState().error) onClose()
   }
@@ -98,7 +100,7 @@ function CustomerEditForm({ customer, onClose }: EditFormProps) {
             <CustomerIdentityFields />
           </div>
 
-          <CustomerSupportStaffFields readOnly={!isAdmin} currentStaff={currentStaff} />
+          <CustomerSupportStaffFields readOnly={!canAssignSupport} currentStaff={currentStaff} />
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="btn btn-ghost text-sm">

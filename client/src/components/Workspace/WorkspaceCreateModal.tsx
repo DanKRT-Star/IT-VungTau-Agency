@@ -6,6 +6,7 @@ import { useWorkspaceStore } from '../../stores/useWorkspaceStore'
 import type { WorkspaceMeta } from '../../types/workspace'
 import { FormModal } from '../ui/FormModal'
 import { SearchableSelect } from '../ui/SearchAbleSelect'
+import { hasPermission, PERM } from '../../utils/permissions'
 
 interface WorkspaceCreateModalProps {
   defaultProjectId?: string
@@ -22,7 +23,10 @@ export function WorkspaceCreateModal({
 }: WorkspaceCreateModalProps) {
   const user = useAuthStore((s) => s.user)
   const userId = user?._id
-  const isAdmin = user?.role === 'admin'
+  // Thấy mọi dự án để liên kết: cần project.view_all; chọn Lead: người không tự làm Lead được (vd admin)
+  const canViewAllProjects = hasPermission(user, PERM.projectViewAll)
+  const needsLeadPick = !hasPermission(user, PERM.projectLead)
+  const canViewStaff = hasPermission(user, PERM.staffView)
 
   const { boards, saving, fetchWorkspace, createWorkspace } = useWorkspaceStore()
   const { projects, fetchProjects } = useProjectStore()
@@ -37,8 +41,8 @@ export function WorkspaceCreateModal({
   useEffect(() => {
     void fetchWorkspace()
     void fetchProjects()
-    if (isAdmin) void fetchStaffAccounts()
-  }, [fetchWorkspace, fetchProjects, fetchStaffAccounts, isAdmin])
+    if (needsLeadPick && canViewStaff) void fetchStaffAccounts()
+  }, [fetchWorkspace, fetchProjects, fetchStaffAccounts, needsLeadPick, canViewStaff])
 
   const linkedProjectIds = useMemo(
     () => new Set(boards.map((b) => b.project?._id).filter(Boolean) as string[]),
@@ -49,11 +53,11 @@ export function WorkspaceCreateModal({
     () =>
       projects.filter((p) => {
         if (linkedProjectIds.has(p._id) && p._id !== defaultProjectId) return false
-        if (isAdmin) return true
+        if (canViewAllProjects) return true
         const pLeadId = typeof p.leadId === 'object' && p.leadId ? p.leadId._id : p.leadId
         return !!userId && pLeadId === userId
       }),
-    [projects, linkedProjectIds, defaultProjectId, isAdmin, userId]
+    [projects, linkedProjectIds, defaultProjectId, canViewAllProjects, userId]
   )
 
   const projectOptions = useMemo(
@@ -73,7 +77,7 @@ export function WorkspaceCreateModal({
   const pmOptions = useMemo(
     () =>
       staffAccounts
-        .filter((a) => a.role === 'pm' && a.isActive)
+        .filter((a) => a.isActive && a.permissions?.includes(PERM.projectLead))
         .map((pm) => ({
           value: pm._id,
           label: pm.displayName,
@@ -108,7 +112,7 @@ export function WorkspaceCreateModal({
       name: cleanName,
       description: description.trim(),
       ...(projectId ? { projectId } : {}),
-      ...(isAdmin && leadId ? { leadId } : {}),
+      ...(needsLeadPick && leadId ? { leadId } : {}),
     })
     if (created) {
       onCreated?.(created)
@@ -178,7 +182,7 @@ export function WorkspaceCreateModal({
           </p>
         </div>
 
-        {isAdmin && (
+        {needsLeadPick && (
           <div>
             <label className="label">PM phụ trách (tùy chọn)</label>
             <SearchableSelect

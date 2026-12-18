@@ -8,6 +8,7 @@ import { AddProjectMemberModal } from './AddProjectMemberModal'
 import { WorkspaceCreateModal } from '../Workspace/WorkspaceCreateModal'
 import { Badge } from '../ui/Badge'
 import { Reveal } from '../Dashboard'
+import { hasPermission, PERM } from '../../utils/permissions'
 
 interface ProjectMembersSectionProps {
   project: Project
@@ -44,8 +45,11 @@ export function ProjectMembersSection({
 }: ProjectMembersSectionProps) {
   const user = useAuthStore((s) => s.user)
   const fetchProjectById = useProjectStore((s) => s.fetchProjectById)
-  const { isAdmin, isLead } = getProjectPermissions(project, user)
-  const canManageMembers = isAdmin || isLead
+  const { isLead } = getProjectPermissions(project, user)
+  // Quản lý thành viên (workspace): cần workspace.manage và (toàn quyền mọi workspace hoặc là Lead dự án)
+  const canManageMembers =
+    hasPermission(user, PERM.workspaceManage) &&
+    (hasPermission(user, PERM.workspaceAccessAll) || isLead)
   const [showAddModal, setShowAddModal] = useState(false)
   const [showCreateWorkspaceModal, setShowCreateWorkspaceModal] = useState(false)
 

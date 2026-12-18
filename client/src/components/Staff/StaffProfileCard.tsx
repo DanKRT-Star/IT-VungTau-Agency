@@ -1,5 +1,6 @@
 import { CalendarDays, Mail, Phone, UserRound } from 'lucide-react'
 import { Badge } from '../ui/Badge'
+import { getRoleLabel } from '../../utils/roleLabel'
 
 interface StaffProfileData {
   displayName: string
@@ -26,7 +27,7 @@ export function StaffProfileCard({ staff }: Props) {
           <div>
             <h1 className="text-xl font-semibold text-mist-100">{staff.displayName}</h1>
             <p className="mt-1 text-sm text-mist-400">
-              @{staff.username} · {staff.role === 'pm' ? 'Project Manager' : 'Developer'}
+              @{staff.username} · {getRoleLabel(staff.role)}
             </p>
           </div>
         </div>

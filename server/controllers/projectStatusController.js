@@ -5,6 +5,7 @@ import { recordAuditLog } from '#utils/auditLogger.js'
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { formatVnDateKey, parseDeadline } from '#utils/time.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { hasPermission } from '#utils/permissions.js'
 
 const STATUS_TRANSITIONS = {
   DRAFT: ['ACTIVE', 'CANCELLED'],
@@ -85,11 +86,11 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     )
   }
   const isReopen = current.status === 'COMPLETED' || current.status === 'CANCELLED'
-  if (isReopen && req.user.role !== 'admin') {
+  if (isReopen && !hasPermission(req.user, 'project.reopen')) {
     return fail(
       res,
       StatusCodes.FORBIDDEN,
-      'Chỉ quản trị viên được mở lại dự án đã hoàn thành hoặc đã hủy'
+      'Bạn không có quyền mở lại dự án đã hoàn thành hoặc đã hủy'
     )
   }
   if ((REASON_REQUIRED_STATUSES.includes(nextStatus) || isReopen) && !reason) {

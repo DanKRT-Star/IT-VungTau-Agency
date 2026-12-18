@@ -26,6 +26,7 @@ import {
   ROLE_LABEL,
   ROLE_STYLE,
 } from '../utils/workspace'
+import { hasPermission, PERM } from '../utils/permissions'
 
 type WorkspaceTab = 'board' | 'members'
 
@@ -202,6 +203,10 @@ export function BoardDetailPage() {
   const meta = board?.workspace
   const linkedProject = meta?.project ?? null
   const canManage = !!meta?.canManage
+  // Trang chi tiết dự án chỉ mở được với người xem mọi dự án hoặc Lead của dự án
+  const canOpenProjectPage =
+    hasPermission(user, PERM.projectView) &&
+    (hasPermission(user, PERM.projectViewAll) || meta?.myRole === 'LEAD')
 
   // Dự án liên kết đã hoàn thành / hủy -> bảng công việc ở chế độ chỉ xem (bình luận vẫn mở)
   const isBoardLocked =
@@ -209,10 +214,10 @@ export function BoardDetailPage() {
   const canEditBoard = canManage && !isBoardLocked
 
   const projectRole: ProjectBoardRole = useMemo(() => {
-    if (user?.role === 'admin' || meta?.myRole === 'ADMIN') return 'ADMIN'
+    if (hasPermission(user, PERM.workspaceAccessAll) || meta?.myRole === 'ADMIN') return 'ADMIN'
     if (meta?.myRole === 'LEAD') return 'LEAD'
     return 'MEMBER'
-  }, [user?.role, meta?.myRole])
+  }, [user, meta?.myRole])
 
   const isManagerRole = projectRole === 'ADMIN' || projectRole === 'LEAD'
   const isMemberRole = meta?.myRole === 'MEMBER'
@@ -399,7 +404,7 @@ export function BoardDetailPage() {
             ← Quay lại Workspace
           </button>
           <div className="flex flex-wrap items-center gap-2">
-            {linkedProject && user?.role !== 'dev' && (
+            {linkedProject && canOpenProjectPage && (
               <Link to={`/projects/${linkedProject._id}`} className="btn btn-ghost">
                 Thông tin dự án
               </Link>
@@ -780,7 +785,10 @@ export function BoardDetailPage() {
                     : 'Tài khoản không còn tồn tại'
                   const username = memberUser?.username ? `@${memberUser.username}` : '-'
                   const isBusy = busyMemberId === m._id || workspaceSaving
-                  const isPmAccount = memberUser?.role === 'pm'
+                  // Chỉ tài khoản có quyền làm Lead mới chọn được LEAD (nếu API không trả quyền thì để server kiểm tra)
+                  const isPmAccount = memberUser?.permissions
+                    ? memberUser.permissions.includes(PERM.projectLead)
+                    : true
                   const isInactive = memberUser?.isActive === false
 
                   return (
@@ -891,7 +899,7 @@ export function BoardDetailPage() {
         <ProjectStatusModal
           projectName={linkedProject.projectName}
           currentStatus={linkedProject.status}
-          isAdmin={user?.role === 'admin'}
+          canReopen={hasPermission(user, PERM.projectReopen)}
           onSubmit={(status, reason) =>
             updateProjectStatus(linkedProject._id, { status, reason })
           }
