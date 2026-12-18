@@ -44,15 +44,6 @@ export function VendorDetailPage() {
     [vendors, vendorId]
   )
 
-  const supporterName = useMemo(() => {
-    if (!vendor?.supporterId) return 'Chưa phân công'
-    if (typeof vendor.supporterId === 'object' && vendor.supporterId !== null) {
-      return vendor.supporterId.fullName
-    }
-    const found = supporters.find((s) => s._id === vendor.supporterId)
-    return found ? found.fullName : 'Không rõ'
-  }, [vendor, supporters])
-
   const vendorServices = useMemo(() => {
     if (!vendorId) return []
     return services
@@ -75,13 +66,21 @@ export function VendorDetailPage() {
       ? selectedTabId
       : vendorServices[0]?._id || ''
 
-  const saveVendorInfo = async ({ name, taxCode, address, supporterId }: VendorEditValues) => {
+  const saveVendorInfo = async ({
+    name,
+    taxCode,
+    address,
+    pmSupporterId,
+    salesSupporterId,
+  }: VendorEditValues) => {
     if (!vendor) return
     await updateVendor(vendor._id, {
       name,
       taxCode: taxCode.trim(),
       address: address.trim(),
-      supporterId: supporterId || null,
+      ...(pmSupporterId && salesSupporterId
+        ? { supporterIds: [pmSupporterId, salesSupporterId] }
+        : {}),
     })
     if (!useVendorStore.getState().error) setIsEditingInfo(false)
   }
@@ -139,7 +138,6 @@ export function VendorDetailPage() {
         <VendorInfoCard
           vendor={vendor}
           supporters={supporters}
-          supporterName={supporterName}
           isEditing={isEditingInfo}
           loading={vendorLoading}
           onStartEdit={canEdit ? () => setIsEditingInfo(true) : undefined}
