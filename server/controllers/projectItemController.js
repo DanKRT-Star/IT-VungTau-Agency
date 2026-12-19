@@ -3,13 +3,27 @@ import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
 import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
+import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
+import FinancialEvent from '#models/FinancialEvent.js'
 import { processExpirationReminders } from '#jobs/expirationReminderJob.js'
 import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
-import { buildAddedItemsInvoiceData, buildBatchRenewalInvoiceData, makeInvoiceNumber } from '#utils/invoice.js'
+import {
+  buildAddedItemsInvoiceData,
+  buildBatchRenewalInvoiceData,
+  buildInvoiceAdjustment,
+  isRenewalInvoiceLine,
+  makeAdjustmentNumber,
+  makeInvoiceNumber,
+  sumInvoiceLines,
+} from '#utils/invoice.js'
 import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#utils/financials.js'
-import { recordLedgerEvents } from '#utils/ledger.js'
+import {
+  buildSupersededEventCopies,
+  getActiveProjectEvents,
+  recordLedgerEvents,
+} from '#utils/ledger.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
 import { calculateEndDate } from '#utils/serviceDates.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
@@ -22,6 +36,7 @@ import {
   loadProjectAndItem,
   pick,
   readReason,
+  resolveRenewalPricing,
   respondWithProject,
   validateServiceAndVendorRefs,
 } from '#services/projectService.js'
@@ -32,8 +47,10 @@ const executeRenewals = async (req, res, { project, customer, entries }) => {
   const now = new Date()
   const reason = readReason(req.body)
   const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
-  const results = entries.map(({ item, duration }) =>
-    applyRenewal(project, item, duration, now, reason, updatedBy)
+  // Gia hạn tính theo giá hiện hành của gói trong danh mục, không dùng giá lúc mua
+  const pricings = await Promise.all(entries.map(({ item }) => resolveRenewalPricing(item)))
+  const results = entries.map(({ item, duration }, index) =>
+    applyRenewal(project, item, duration, now, reason, updatedBy, pricings[index])
   )
 
   applyAutoStatus(project)
@@ -79,7 +96,8 @@ const executeRenewals = async (req, res, { project, customer, entries }) => {
         previousEndDate: result.previousEnd,
         newEndDate: result.newEnd,
         addedTotal: result.addedTotal,
-        vatRate: result.item.vatRate,
+        vatRate: result.renewal.vatRate,
+        sellingPrice: result.renewal.sellingPrice,
         invoiceNumber: invoice.invoiceNumber,
       },
     })
@@ -220,6 +238,229 @@ const addServiceItems = asyncHandler(async (req, res) => {
           `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
           `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`
       ),
+    },
+  })
+
+  return respondWithProject(res, project._id)
+})
+
+// Bỏ dòng của lần gia hạn khỏi hóa đơn gia hạn đã xuất:
+// - chưa thanh toán: sửa trực tiếp (xóa luôn hóa đơn nếu không còn dòng nào)
+// - đã thanh toán: giữ nguyên hóa đơn, lập phiếu điều chỉnh giảm phần tiền của lần gia hạn
+const removeRenewalFromInvoice = async ({
+  invoiceId,
+  item,
+  renewal,
+  project,
+  reason,
+  req,
+  now,
+  session,
+}) => {
+  const invoice = await Invoice.findById(invoiceId).session(session)
+  if (!invoice) return null
+
+  if (invoice.paymentStatus === 'PAID') {
+    const last = await InvoiceAdjustment.findOne({ invoiceId: invoice._id })
+      .sort({ issuedAt: -1, _id: -1 })
+      .session(session)
+      .lean()
+    const baseline = last ? { ...last.after, items: last.afterItems } : invoice
+    const index = baseline.items.findIndex((line) => isRenewalInvoiceLine(line, item, renewal))
+    if (index < 0) return null
+
+    const remaining = baseline.items.filter((_, i) => i !== index)
+    const adjustment = buildInvoiceAdjustment(baseline, {
+      items: remaining,
+      ...sumInvoiceLines(remaining),
+    })
+    if (!adjustment) return null
+
+    const _id = new mongoose.Types.ObjectId()
+    const adjustmentNumber = makeAdjustmentNumber(_id, now)
+    await InvoiceAdjustment.insertMany(
+      [
+        {
+          _id,
+          adjustmentNumber,
+          invoiceId: invoice._id,
+          invoiceNumber: invoice.invoiceNumber,
+          projectId: project._id,
+          projectName: project.projectName,
+          leadId: invoice.leadId ?? null,
+          customerId: invoice.customerId,
+          issuedAt: now,
+          reason: reason.slice(0, 500),
+          createdBy: req.user?._id ?? null,
+          ...adjustment,
+        },
+      ],
+      { session }
+    )
+    return { invoiceNumber: invoice.invoiceNumber, adjustmentNumber }
+  }
+
+  const index = invoice.items.findIndex((line) => isRenewalInvoiceLine(line, item, renewal))
+  if (index < 0) return null
+
+  const remaining = invoice.items.filter((_, i) => i !== index).map((line) => line.toObject())
+  if (remaining.length === 0) {
+    await Invoice.deleteOne({ _id: invoice._id }, { session })
+    return { invoiceNumber: invoice.invoiceNumber, deleted: true }
+  }
+
+  invoice.items = remaining
+  Object.assign(invoice, sumInvoiceLines(remaining))
+  invoice.$locals.allowProjectCorrection = true
+  await invoice.save({ session })
+  return { invoiceNumber: invoice.invoiceNumber }
+}
+
+// DELETE /projects/:id/items/:itemId/renewals/:renewalId   body: { reason? }
+// Hoàn tác MỘT lần gia hạn (chỉ lần gần nhất): trả hạn gói về trước lần gia hạn, hủy sự kiện doanh thu của lần
+// gia hạn trong sổ cái và gỡ dòng tương ứng khỏi hóa đơn gia hạn. Giá lúc mua của gói không bị đụng tới.
+const removeItemRenewal = asyncHandler(async (req, res) => {
+  const found = await loadProjectAndItem(req, res)
+  if (!found) return
+  const { project, item } = found
+
+  const renewal = item.renewals.id(req.params.renewalId)
+  if (!renewal) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy lần gia hạn của gói')
+  }
+  const latest = item.renewals[item.renewals.length - 1]
+  if (String(latest._id) !== String(renewal._id)) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      'Chỉ xóa được lần gia hạn gần nhất của gói. Hãy xóa các lần gia hạn sau trước.'
+    )
+  }
+  if (!renewal.previousEndDate) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      'Lần gia hạn này thiếu dữ liệu hạn cũ nên không thể hoàn tác tự động'
+    )
+  }
+
+  const customer = await Customer.findById(project.customerId)
+  if (!customer) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Không tìm thấy khách hàng của dự án')
+  }
+
+  const now = new Date()
+  const reason = readReason(req.body)
+  const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
+  const itemId = String(item._id)
+  const lineId = `${itemId}:renewal:${String(renewal._id)}`
+  const activeEvents = await getActiveProjectEvents(project._id)
+  const renewalEvent = activeEvents.find(
+    (event) => event.eventType === 'RENEWAL' && event.lines?.some((line) => line.lineId === lineId)
+  )
+
+  // Trả hạn về trước lần gia hạn. Đã quá hạn từ trước và đã có CHURN của kỳ đó thì là EXPIRED,
+  // còn lại để ACTIVE (job nhắc hạn sẽ tự chuyển EXPIRING_SOON / EXPIRED và ghi CHURN khi tới hạn).
+  const previousEnd = new Date(renewal.previousEndDate)
+  const newEnd = new Date(item.endDate)
+  const churnRecorded = activeEvents.some(
+    (event) =>
+      event.eventType === 'CHURN' &&
+      String(event.serviceItemId) === itemId &&
+      event.previousEndDate &&
+      new Date(event.previousEndDate).getTime() === previousEnd.getTime()
+  )
+  const addedTotal = Math.round(addVat(serviceCycleAmounts(renewal).revenue, renewal.vatRate))
+  const packageName = item.packageName
+  const duration = renewal.duration
+  const unit = item.durationUnit
+
+  const removedRenewal = renewal.toObject()
+  item.renewals.pull(renewal._id)
+  item.endDate = previousEnd
+  item.status = previousEnd <= now && churnRecorded ? 'EXPIRED' : 'ACTIVE'
+  item.reminders = []
+  item.reminder30SentAt = null
+
+  project.history.push({
+    updatedBy,
+    summary: `Xóa lần gia hạn gói ${packageName}`,
+    changes: [
+      {
+        detail:
+          `Xóa lần gia hạn thêm ${duration} ${unitLabel(unit)}: ` +
+          `hết hạn ${formatDate(newEnd)} → ${formatDate(previousEnd)}, ` +
+          `trừ ${formatVND(addedTotal)} (gồm VAT ${removedRenewal.vatRate}%) khỏi tổng thu`,
+        reason,
+      },
+    ],
+  })
+  applyAutoStatus(project, now)
+
+  let invoiceResult = null
+  await mongoose.connection.transaction(async (session) => {
+    await project.save({ session })
+
+    if (renewalEvent) {
+      // Sổ cái bất biến: thay sự kiện gia hạn bằng một ADJUSTMENT rỗng (không còn dòng doanh thu / chi phí)
+      const [copy] = buildSupersededEventCopies(
+        [renewalEvent],
+        {
+          projectId: project._id,
+          projectName: project.projectName,
+          leadId: project.leadId,
+          customerId: project.customerId,
+          customerName: customer.fullName,
+        },
+        new Map([[String(renewalEvent._id), { lines: [] }]])
+      )
+      await FinancialEvent.insertMany(
+        [
+          {
+            ...copy,
+            eventType: 'ADJUSTMENT',
+            isInitial: false,
+            invoiceId: null,
+            serviceItemId: null,
+            previousEndDate: null,
+          },
+        ],
+        { session }
+      )
+
+      if (renewalEvent.invoiceId) {
+        invoiceResult = await removeRenewalFromInvoice({
+          invoiceId: renewalEvent.invoiceId,
+          item: { packageName },
+          renewal: removedRenewal,
+          project,
+          reason,
+          req,
+          now,
+          session,
+        })
+      }
+    }
+  })
+
+  await recordAuditLog({
+    req,
+    action: 'SERVICE_ITEM_RENEWAL_REMOVE',
+    targetType: 'Project',
+    targetId: project._id,
+    targetName: `${project.projectName} / ${packageName}`,
+    summary: `Xóa lần gia hạn gói "${packageName}" (${duration} ${unitLabel(unit)})`,
+    reason: reason || null,
+    details: {
+      itemId: item._id,
+      packageName,
+      durationRemoved: duration,
+      durationUnit: unit,
+      restoredEndDate: previousEnd,
+      removedEndDate: newEnd,
+      removedTotal: addedTotal,
+      sellingPrice: removedRenewal.sellingPrice,
+      ...(invoiceResult ? { invoice: invoiceResult } : {}),
     },
   })
 
@@ -428,6 +669,7 @@ export {
   addServiceItems,
   renewServiceItem,
   renewServiceItems,
+  removeItemRenewal,
   cancelServiceItem,
   undoCancelServiceItem,
   runReminderCheck,

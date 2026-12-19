@@ -42,6 +42,15 @@ export interface ProjectReminderLog {
   sentTo?: string
 }
 
+// Giá áp dụng khi gia hạn một gói. CATALOG: giá hiện hành trong danh mục dịch vụ;
+// PROJECT_ITEM: dùng giá lúc mua (gói đã bị xóa khỏi danh mục hoặc khác kỳ tính giá)
+export interface RenewalPricing {
+  costPrice: number
+  sellingPrice: number
+  vatRate: number
+  source: 'CATALOG' | 'PROJECT_ITEM'
+}
+
 export interface ProjectServiceItem {
   _id?: string
   serviceId: ServiceCatalog | string
@@ -64,6 +73,8 @@ export interface ProjectServiceItem {
   cancelRequestedAt?: string | null
   cancelReason?: string
   renewals?: ProjectRenewal[]
+  // Giá hiện hành khi gia hạn gói này (server tính từ danh mục dịch vụ). Chỉ có với Admin/Lead
+  renewalPricing?: RenewalPricing
 }
 
 export interface ProjectFinancials {

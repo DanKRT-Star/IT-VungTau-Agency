@@ -4,7 +4,7 @@ import { useProjectStore } from '../../stores/useProjectStore'
 import { useStaffStore } from '../../stores/useStaffStore'
 import { useVendorStore } from '../../stores/useVendorStore'
 import { useDraftItems } from '../../hooks/useDraftItems'
-import type { Project } from '../../types/project'
+import type { Project, ProjectRenewal } from '../../types/project'
 import {
   calcTotals,
   toServiceItemPayload,
@@ -32,7 +32,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
   const { canAssignLead, canViewStaff } = usePermissions()
   const { services, fetchServices } = useServiceStore()
   const { vendors, fetchVendorsAndSupporters } = useVendorStore()
-  const { updateProject, loading } = useProjectStore()
+  const { updateProject, removeItemRenewal, loading } = useProjectStore()
   const { customers, fetchCustomers } = useCustomerStore()
   const { staffAccounts, fetchStaffAccounts } = useStaffStore()
 
@@ -117,15 +117,14 @@ function ProjectEditModalBody({ project, onClose }: Props) {
             ? it.serviceId._id
             : String(it.serviceId || '')
         const vendorId =
-          typeof it.vendorId === 'object' && it.vendorId !== null
-            ? it.vendorId
-            : null
+          typeof it.vendorId === 'object' && it.vendorId !== null ? it.vendorId : null
         return {
           uid: it._id || `init-${idx}`,
           existingId: it._id || null,
           existingEndDate: it.endDate,
           existingStartDate: it.startDate || undefined,
           hasRenewals: (it.renewals?.length ?? 0) > 0,
+          renewals: it.renewals ?? [],
           isInitial: it.isInitial !== false,
           serviceId,
           serviceName: services.find((s) => s._id === serviceId)?.name || 'Dịch vụ',
@@ -150,8 +149,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
 
   // Tên NCC của các gói cũ: lấy lại từ danh mục nếu backend không populate
   const displayItems = useMemo(
-    () =>
-      items.map((i) => (i.vendorName ? i : { ...i, vendorName: vendorOf(i.vendorId).name })),
+    () => items.map((i) => (i.vendorName ? i : { ...i, vendorName: vendorOf(i.vendorId).name })),
     [items, vendorOf]
   )
 
@@ -168,6 +166,30 @@ function ProjectEditModalBody({ project, onClose }: Props) {
     () => calcTotals(items, money.websiteDevFee, money.websiteDevCost, money.discount),
     [items, money]
   )
+
+  const [busyRenewalId, setBusyRenewalId] = useState<string | null>(null)
+
+  // Xóa lần gia hạn có hiệu lực ngay trên server (hoàn lại hạn, sổ cái và hóa đơn), không chờ bấm Lưu.
+  // Chỉ cập nhật lại phần gia hạn của gói đó trong form, các chỉnh sửa chưa lưu ở chỗ khác được giữ nguyên.
+  const handleDeleteRenewal = async (item: DraftItem, renewal: ProjectRenewal) => {
+    if (!item.existingId || !renewal._id) return
+    setFormError('')
+    setBusyRenewalId(renewal._id)
+    const updated = await removeItemRenewal(project._id, item.existingId, renewal._id, {
+      reason: reason.trim() || undefined,
+    })
+    setBusyRenewalId(null)
+    if (!updated) {
+      setFormError(useProjectStore.getState().error || 'Không thể xóa lần gia hạn')
+      return
+    }
+    const refreshed = updated.serviceItems?.find((it) => it._id === item.existingId)
+    updateItem(item.uid, {
+      renewals: refreshed?.renewals ?? [],
+      hasRenewals: (refreshed?.renewals?.length ?? 0) > 0,
+      existingEndDate: refreshed?.endDate,
+    })
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -256,7 +278,10 @@ function ProjectEditModalBody({ project, onClose }: Props) {
             )}
           </div>
 
-          <ProjectMoneyFields {...money} onChange={(patch) => setMoney((m) => ({ ...m, ...patch }))} />
+          <ProjectMoneyFields
+            {...money}
+            onChange={(patch) => setMoney((m) => ({ ...m, ...patch }))}
+          />
         </div>
 
         {canAssignLead && (
@@ -315,6 +340,8 @@ function ProjectEditModalBody({ project, onClose }: Props) {
               items={displayItems}
               onUpdate={updateItem}
               onRemove={removeItem}
+              onDeleteRenewal={handleDeleteRenewal}
+              busyRenewalId={busyRenewalId}
               lockReason={(item) =>
                 item.hasRenewals ? 'Gói đã có lịch sử gia hạn, không thể bỏ' : undefined
               }

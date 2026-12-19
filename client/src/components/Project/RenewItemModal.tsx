@@ -106,12 +106,12 @@ export function RenewItemModal({ projectId, item, onClose }: Props) {
           </div>
           <div className="mt-2 flex justify-between gap-3 border-t border-ink-700 pt-2 text-mist-300">
             <span>
-              Giá bán ({formatVND(item.sellingPrice)}/{unitText} × {Math.max(1, duration || 1)})
+              Giá bán ({formatVND(preview.sellingPrice)}/{unitText} × {Math.max(1, duration || 1)})
             </span>
             <span className="tabular-nums">{formatVND(preview.selling)}</span>
           </div>
           <div className="flex justify-between text-mist-300">
-            <span>VAT {item.vatRate || 0}%</span>
+            <span>VAT {preview.vatRate}%</span>
             <span className="tabular-nums">{formatVND(preview.vat)}</span>
           </div>
           <div className="flex justify-between border-t border-ink-700 pt-2 font-semibold text-mist-100">
