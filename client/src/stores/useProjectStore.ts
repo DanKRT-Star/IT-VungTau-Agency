@@ -254,6 +254,27 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
     }
   },
 
+  removeItemRenewal: async (projectId, itemId, renewalId, payload) => {
+    try {
+      set({ loading: true, error: null })
+      const updated = await projectService.removeItemRenewal(projectId, itemId, renewalId, payload)
+      set((state) => ({
+        projects: state.projects.map((p) => (p._id === projectId ? updated : p)),
+        paginatedProjects: state.paginatedProjects.map((p) => (p._id === projectId ? updated : p)),
+        loading: false,
+      }))
+      syncBoardStatus(updated)
+      toast.success('Đã xóa lần gia hạn')
+      return updated
+    } catch (error) {
+      console.error('Lỗi xảy ra khi removeItemRenewal:', error)
+      const message = getApiErrorMessage(error, 'Lỗi xóa lần gia hạn')
+      set({ loading: false, error: message })
+      toast.error(message)
+      return null
+    }
+  },
+
   renewServiceItems: async (projectId, payload) => {
     try {
       set({ loading: true, error: null })

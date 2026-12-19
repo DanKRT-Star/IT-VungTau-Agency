@@ -35,6 +35,7 @@ import { applyAutoStatus } from '#utils/projectAutoStatus.js'
 import { calculateEndDate, resolveServiceItemEndDate } from '#utils/serviceDates.js'
 import { formatVND, unitLabel } from '#utils/format.js'
 import { parseDeadline } from '#utils/time.js'
+import { toIdString } from '#utils/ids.js'
 import {
   PROJECT_FIELDS,
   SERVICE_ITEM_FIELDS,
@@ -49,6 +50,7 @@ import {
   validateServiceAndVendorRefs,
   valuesMatch,
   withFinancials,
+  attachRenewalPricing,
 } from '#services/projectService.js'
 import { getLinkedWorkspace } from '#services/workspaceService.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
@@ -308,11 +310,10 @@ const getProjects = asyncHandler(async (req, res) => {
   ])
 
   const ledgerByProject = await loadActiveLedgerByProject(projects.map((p) => p._id))
-  const data = projects.map((p) =>
-    serializeProject(
-      withFinancials(p, ledgerByProject.get(String(p._id))),
-      roleFromScope(req.user, p)
-    )
+  const plainProjects = projects.map((p) => withFinancials(p, ledgerByProject.get(String(p._id))))
+  await attachRenewalPricing(plainProjects)
+  const data = plainProjects.map((plain, index) =>
+    serializeProject(plain, roleFromScope(req.user, projects[index]))
   )
 
   return res.status(StatusCodes.OK).json({
@@ -333,7 +334,8 @@ const getProjectById = asyncHandler(async (req, res) => {
     getLinkedWorkspace(project._id),
     getActiveProjectEvents(project._id),
   ])
-  const serialized = serializeProject(withFinancials(project, activeEvents), req.projectAccess.role)
+  const [plainProject] = await attachRenewalPricing([withFinancials(project, activeEvents)])
+  const serialized = serializeProject(plainProject, req.projectAccess.role)
 
   return ok(res, {
     ...serialized,
@@ -363,6 +365,19 @@ const hasServiceItemsChanged = (beforeItems = [], afterItems = []) => {
     return fields.some((field) => !valuesMatch(before[field], after[field]))
   })
 }
+
+// Thông tin gốc của gói bị khóa khi gói đã được gia hạn (ngày hết hạn tự tính từ chúng)
+const RENEWED_ITEM_ID_FIELDS = ['serviceId', 'vendorId', 'packageId']
+const RENEWED_ITEM_LOCKED_FIELDS = [
+  ...RENEWED_ITEM_ID_FIELDS,
+  'packageName',
+  'duration',
+  'durationUnit',
+  'costPrice',
+  'sellingPrice',
+  'vatRate',
+  'startDate',
+]
 
 const updateProject = asyncHandler(async (req, res) => {
   const current = await Project.findOne({ _id: req.params.id, archivedAt: null })
@@ -425,6 +440,27 @@ const updateProject = asyncHandler(async (req, res) => {
         res,
         StatusCodes.BAD_REQUEST,
         `Không thể xóa gói "${removedRenewed.packageName}" vì đã có lịch sử gia hạn`
+      )
+    }
+
+    // Gói đã có lịch sử gia hạn thì thông tin gói bị khóa: muốn sửa phải xóa các lần gia hạn trước
+    // (DELETE /projects/:id/items/:itemId/renewals/:renewalId), để hạn, giá và hóa đơn không bị lệch nhau.
+    const lockedItem = current.serviceItems.find((existing) => {
+      if ((existing.renewals?.length || 0) === 0) return false
+      const raw = req.body.serviceItems.find((r) => r?._id && String(r._id) === String(existing._id))
+      if (!raw) return false
+      return RENEWED_ITEM_LOCKED_FIELDS.some((field) => {
+        if (raw[field] === undefined) return false
+        return RENEWED_ITEM_ID_FIELDS.includes(field)
+          ? toIdString(existing[field]) !== toIdString(raw[field])
+          : !valuesMatch(existing[field], raw[field])
+      })
+    })
+    if (lockedItem) {
+      return fail(
+        res,
+        StatusCodes.BAD_REQUEST,
+        `Gói "${lockedItem.packageName}" đã có lịch sử gia hạn, không thể sửa thông tin gói. Hãy xóa các lần gia hạn của gói trước.`
       )
     }
 

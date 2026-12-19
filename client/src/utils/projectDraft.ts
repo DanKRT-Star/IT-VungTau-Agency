@@ -1,4 +1,4 @@
-import type { ProjectServiceItem } from '../types/project'
+import type { ProjectRenewal, ProjectServiceItem } from '../types/project'
 import type { ServiceCatalog, ServicePackage } from '../types/service'
 import type { Vendor } from '../types/vendor'
 import { isDomainService as isDomainCatalog } from './serviceProjects'
@@ -13,6 +13,8 @@ export interface DraftItem {
   existingEndDate?: string
   existingStartDate?: string // ISO gốc từ server, dùng để không gửi lại ngày bắt đầu khi người dùng không đổi
   hasRenewals?: boolean
+  // Các lần gia hạn đã lưu (chỉ có ở form sửa), hiển thị thành hàng liên kết bên dưới gói
+  renewals?: ProjectRenewal[]
   isInitial?: boolean
   serviceId: string
   serviceName: string

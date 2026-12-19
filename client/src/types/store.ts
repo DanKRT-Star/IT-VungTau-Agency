@@ -152,6 +152,12 @@ export interface ProjectState {
     itemId: string,
     payload: { duration: number; reason?: string }
   ) => Promise<Project | null>
+  removeItemRenewal: (
+    projectId: string,
+    itemId: string,
+    renewalId: string,
+    payload?: { reason?: string }
+  ) => Promise<Project | null>
   renewServiceItems: (
     projectId: string,
     payload: { items: Array<{ itemId: string; duration: number }>; reason?: string }

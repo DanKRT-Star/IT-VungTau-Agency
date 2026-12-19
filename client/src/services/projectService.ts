@@ -98,6 +98,20 @@ export const projectService = {
     return res.data.data
   },
 
+  // Xóa lần gia hạn gần nhất của một gói: trả hạn gói, sổ cái và hóa đơn về trước lần gia hạn đó
+  removeItemRenewal: async (
+    projectId: string,
+    itemId: string,
+    renewalId: string,
+    payload: { reason?: string } = {}
+  ): Promise<Project> => {
+    const res = await api.delete(
+      `/projects/${projectId}/items/${itemId}/renewals/${renewalId}`,
+      { data: payload }
+    )
+    return res.data.data
+  },
+
   renewServiceItems: async (
     projectId: string,
     payload: { items: Array<{ itemId: string; duration: number }>; reason?: string }

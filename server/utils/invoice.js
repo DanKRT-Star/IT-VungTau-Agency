@@ -179,3 +179,20 @@ export const buildInvoiceAdjustment = (invoice, rebuilt) => {
     })),
   }
 }
+
+// Dòng của hóa đơn gia hạn ứng với một lần gia hạn (hóa đơn không lưu id gói nên đối chiếu theo nội dung)
+export const isRenewalInvoiceLine = (line, item, renewal) =>
+  String(line.description) === String(item.packageName) &&
+  Number(line.quantity) === Number(renewal.duration) &&
+  Number(line.unitPrice) === Math.round(Number(renewal.sellingPrice)) &&
+  Number(line.vatRate || 0) === Number(renewal.vatRate || 0) &&
+  (!line.periodEnd ||
+    !renewal.newEndDate ||
+    new Date(line.periodEnd).getTime() === new Date(renewal.newEndDate).getTime())
+
+export const sumInvoiceLines = (lines) => ({
+  subtotal: lines.reduce((sum, line) => sum + Number(line.subtotal || 0), 0),
+  discountAmount: lines.reduce((sum, line) => sum + Number(line.discountAmount || 0), 0),
+  vatAmount: lines.reduce((sum, line) => sum + Number(line.vatAmount || 0), 0),
+  total: lines.reduce((sum, line) => sum + Number(line.total || 0), 0),
+})

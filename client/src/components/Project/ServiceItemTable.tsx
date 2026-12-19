@@ -3,6 +3,7 @@ import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { ProjectServiceItem } from '../../types/project'
 import { formatDate, formatVND } from '../../utils/format'
+import { getCurrentPricing } from '../../utils/renewalPreview'
 import {
   ITEM_STATUS,
   canCancelItem,
@@ -86,10 +87,10 @@ export function ServiceItemsTable({
               )}
             </Td>
             <Td align="right" className="font-semibold text-rev tabular-nums">
-              {formatVND(item.sellingPrice)}
+              {formatVND(getCurrentPricing(item).sellingPrice)}
             </Td>
             <Td align="right" className="text-mist-400 tabular-nums">
-              {item.vatRate || 0}%
+              {getCurrentPricing(item).vatRate || 0}%
             </Td>
             <Td className="text-mist-300 tabular-nums">{formatDate(item.startDate)}</Td>
             <Td className="font-medium text-mist-100 tabular-nums">{formatDate(item.endDate)}</Td>

@@ -11,6 +11,7 @@ import {
   addServiceItems,
   renewServiceItem,
   renewServiceItems,
+  removeItemRenewal,
   cancelServiceItem,
   undoCancelServiceItem,
   runReminderCheck,
@@ -63,6 +64,13 @@ router.post(
   leadOrAdmin,
   requireProjectNotCancelled,
   renewServiceItem
+)
+router.delete(
+  '/:id/items/:itemId/renewals/:renewalId',
+  requirePermission('project.manage'),
+  leadOrAdmin,
+  requireProjectNotCancelled,
+  removeItemRenewal
 )
 router.post('/:id/items/:itemId/cancel', requirePermission('project.manage'), leadOrAdmin, cancelServiceItem)
 router.post(
