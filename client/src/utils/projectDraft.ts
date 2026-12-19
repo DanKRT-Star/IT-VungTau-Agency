@@ -11,6 +11,7 @@ export interface DraftItem {
   // Có khi gói đã đăng ký trước đó (chỉ có ở form sửa)
   existingId?: string | null
   existingEndDate?: string
+  existingStartDate?: string // ISO gốc từ server, dùng để không gửi lại ngày bắt đầu khi người dùng không đổi
   hasRenewals?: boolean
   isInitial?: boolean
   serviceId: string
@@ -27,7 +28,14 @@ export interface DraftItem {
   startDate: string // yyyy-MM-dd
 }
 
-export const todayInput = () => new Date().toISOString().slice(0, 10)
+// Ngày dạng yyyy-MM-dd theo giờ Việt Nam (UTC+7), khớp quy ước ngày của server.
+// Không dùng toISOString().slice(0, 10) trực tiếp vì nó trả ngày UTC (sai ngày trong khoảng 0h-7h sáng giờ VN).
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000
+
+export const toVnDateInput = (value: string | number | Date) =>
+  new Date(new Date(value).getTime() + VN_OFFSET_MS).toISOString().slice(0, 10)
+
+export const todayInput = () => toVnDateInput(Date.now())
 
 export const periodLabel = (p: Period) => (p === 'MONTH' ? 'tháng' : 'năm')
 
@@ -110,7 +118,12 @@ export const toServiceItemPayload = (item: DraftItem): ProjectServiceItem => ({
   costPrice: item.costPrice,
   sellingPrice: item.sellingPrice,
   vatRate: item.vatRate,
-  startDate: new Date(item.startDate).toISOString(),
+  // Gói cũ mà ngày bắt đầu không đổi: gửi lại đúng giá trị gốc. Nếu gửi 00:00Z của ngày đã chọn thì
+  // gói có giờ lẻ sẽ bị server hiểu là "đổi ngày bắt đầu" và tính lại ngày hết hạn.
+  startDate:
+    item.existingStartDate && item.startDate === toVnDateInput(item.existingStartDate)
+      ? item.existingStartDate
+      : new Date(item.startDate).toISOString(),
 })
 
 export const validateDiscount = (discount: number, invoiceTotal: number) =>

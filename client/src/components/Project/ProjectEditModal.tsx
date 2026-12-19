@@ -9,6 +9,7 @@ import {
   calcTotals,
   toServiceItemPayload,
   todayInput,
+  toVnDateInput,
   validateDiscount,
   type DraftItem,
 } from '../../utils/projectDraft'
@@ -123,6 +124,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
           uid: it._id || `init-${idx}`,
           existingId: it._id || null,
           existingEndDate: it.endDate,
+          existingStartDate: it.startDate || undefined,
           hasRenewals: (it.renewals?.length ?? 0) > 0,
           isInitial: it.isInitial !== false,
           serviceId,
@@ -136,7 +138,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
           costPrice: it.costPrice || 0,
           sellingPrice: it.sellingPrice || 0,
           vatRate: it.vatRate || 0,
-          startDate: it.startDate ? new Date(it.startDate).toISOString().slice(0, 10) : todayInput(),
+          startDate: it.startDate ? toVnDateInput(it.startDate) : todayInput(),
         }
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -113,18 +113,29 @@ export const serializeProject = (data, role) => {
   }
 }
 
-export const requireProjectOpen = asyncHandler(async (req, res, next) => {
-  const projectId = req.projectAccess?.projectId ?? req.params.id
-  const project = await Project.findById(projectId).select('status archivedAt').lean()
-  if (!project || project.archivedAt) {
-    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
-  }
-  if (['COMPLETED', 'CANCELLED'].includes(project.status)) {
-    return fail(
-      res,
-      StatusCodes.BAD_REQUEST,
-      'Dự án đã hoàn thành hoặc hủy, không thể thực hiện thao tác chỉnh sửa'
-    )
-  }
-  next()
-})
+// Chặn thao tác khi dự án đang ở một trong các trạng thái blockedStatuses.
+// Chạy SAU requireProjectAccess (dùng req.projectAccess.projectId).
+const requireProjectStatusNotIn = (blockedStatuses, message) =>
+  asyncHandler(async (req, res, next) => {
+    const projectId = req.projectAccess?.projectId ?? req.params.id
+    const project = await Project.findById(projectId).select('status archivedAt').lean()
+    if (!project || project.archivedAt) {
+      return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+    }
+    if (blockedStatuses.includes(project.status)) {
+      return fail(res, StatusCodes.BAD_REQUEST, message)
+    }
+    next()
+  })
+
+// Sửa thông tin / tiền của dự án: chỉ khi dự án chưa hoàn thành hoặc hủy (muốn sửa thì mở lại dự án trước)
+export const requireProjectOpen = requireProjectStatusNotIn(
+  ['COMPLETED', 'CANCELLED'],
+  'Dự án đã hoàn thành hoặc hủy, không thể thực hiện thao tác chỉnh sửa. Hãy mở lại dự án trước khi sửa.'
+)
+
+// Thêm / gia hạn gói: dự án COMPLETED vẫn được (tên miền, hosting vẫn phải gia hạn sau bàn giao), chỉ chặn dự án đã hủy
+export const requireProjectNotCancelled = requireProjectStatusNotIn(
+  ['CANCELLED'],
+  'Dự án đã hủy, không thể thêm hoặc gia hạn gói dịch vụ'
+)

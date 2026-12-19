@@ -9,6 +9,7 @@ import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import { hasPermission } from '#utils/permissions.js'
+import { normalizeHttpUrl } from '#utils/url.js'
 
 const canManageTargets = (user) => hasPermission(user, 'target.manage')
 
@@ -198,11 +199,15 @@ const addTargetLog = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Không thể nộp cho kỳ chưa tới')
   }
 
+  // Chỉ nhận liên kết http(s): client render proofUrl thành thẻ <a>, javascript: sẽ chạy mã khi bấm
+  const proof = normalizeHttpUrl(req.body?.proofUrl)
+  if (proof.error) return fail(res, StatusCodes.BAD_REQUEST, proof.error)
+
   const log = await TargetLog.create({
     targetId: target._id,
     periodKey,
     quantity,
-    proofUrl: typeof req.body?.proofUrl === 'string' ? req.body.proofUrl.trim() : '',
+    proofUrl: proof.value,
     note: typeof req.body?.note === 'string' ? req.body.note.trim() : '',
     submittedBy: req.user._id,
   })

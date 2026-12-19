@@ -137,3 +137,45 @@ export const buildBatchRenewalInvoiceData = (
       periodEnd: renewal.newEndDate,
     })),
   })
+export const makeAdjustmentNumber = (id, issuedAt) =>
+  `DC-${formatVnDateKey(issuedAt)}-${String(id).toUpperCase()}`
+
+const TOTAL_FIELDS = ['subtotal', 'discountAmount', 'vatAmount', 'total']
+
+export const pickInvoiceTotals = (source) =>
+  Object.fromEntries(TOTAL_FIELDS.map((field) => [field, amount(source?.[field])]))
+
+const ITEM_COMPARE_FIELDS = ['description', 'quantity', 'unitPrice', 'vatRate', 'subtotal', 'discountAmount', 'vatAmount', 'total']
+
+const itemSignature = (items = []) =>
+  JSON.stringify(
+    items.map((item) => ITEM_COMPARE_FIELDS.map((field) => (field === 'description' ? String(item?.[field] ?? '') : Number(item?.[field] ?? 0))))
+  )
+
+// So hóa đơn hiện tại với bản dựng lại từ dự án đã sửa (rebuilt = kết quả buildSaleInvoiceData / buildAddedItemsInvoiceData).
+// Trả null nếu không có gì thay đổi; ngược lại trả dữ liệu phiếu điều chỉnh (chưa có số phiếu / người lập).
+export const buildInvoiceAdjustment = (invoice, rebuilt) => {
+  if (!rebuilt) return null
+  const before = pickInvoiceTotals(invoice)
+  const after = pickInvoiceTotals(rebuilt)
+  const delta = Object.fromEntries(TOTAL_FIELDS.map((field) => [field, after[field] - before[field]]))
+  const totalsChanged = TOTAL_FIELDS.some((field) => delta[field] !== 0)
+  const itemsChanged = itemSignature(invoice.items) !== itemSignature(rebuilt.items)
+  if (!totalsChanged && !itemsChanged) return null
+  return {
+    before,
+    after,
+    delta,
+    afterItems: (rebuilt.items || []).map((item) => ({
+      description: item.description,
+      quantity: item.quantity,
+      unit: item.unit,
+      unitPrice: item.unitPrice,
+      vatRate: item.vatRate,
+      subtotal: item.subtotal,
+      discountAmount: item.discountAmount,
+      vatAmount: item.vatAmount,
+      total: item.total,
+    })),
+  }
+}

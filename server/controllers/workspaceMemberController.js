@@ -108,7 +108,10 @@ const updateMemberRole = asyncHandler(async (req, res) => {
   if (!row) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thành viên trong workspace')
 
   const nextRole = req.body?.role
-  const user = await User.findById(row.userId).select('displayName username role').lean()
+  // Phải lấy cả permissions: hasPermission() dựa vào đó (thiếu thì rơi về mẫu quyền theo role và kiểm sai)
+  const user = await User.findById(row.userId)
+    .select('displayName username role permissions')
+    .lean()
   if (!user) return fail(res, StatusCodes.BAD_REQUEST, 'Tài khoản không còn tồn tại')
 
   const roleError = validateRoleForUser(nextRole, user)

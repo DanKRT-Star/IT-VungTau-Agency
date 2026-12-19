@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
+import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -62,7 +63,11 @@ const getInvoiceById = asyncHandler(async (req, res) => {
   const scope = await getInvoiceScope(req.user)
   const invoice = await Invoice.findOne({ _id: req.params.id, ...scope })
   if (!invoice) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
-  return ok(res, invoice)
+  // Phiếu điều chỉnh (nếu dự án bị sửa sau khi hóa đơn đã thanh toán)
+  const adjustments = await InvoiceAdjustment.find({ invoiceId: invoice._id })
+    .sort({ issuedAt: 1, _id: 1 })
+    .lean()
+  return ok(res, { ...invoice.toObject(), adjustments })
 })
 
 const updatePaymentStatus = asyncHandler(async (req, res) => {

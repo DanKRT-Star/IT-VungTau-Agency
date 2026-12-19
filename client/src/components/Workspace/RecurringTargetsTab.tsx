@@ -10,6 +10,7 @@ import type {
 import { FormModal } from '../ui/FormModal'
 import { LogTargetModal } from './LogTarrgetModal'
 import { Reveal } from '../Animation/Reveal'
+import { isSafeHttpUrl } from '../../utils/url'
 
 interface Props {
   canManage: boolean
@@ -584,16 +585,20 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                       )}
                     </div>
                   </div>
-                  {log.proofUrl && (
-                    <a
-                      href={log.proofUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-1 block truncate text-sky-400 hover:underline"
-                    >
-                      {log.proofUrl}
-                    </a>
-                  )}
+                  {log.proofUrl &&
+                    (isSafeHttpUrl(log.proofUrl) ? (
+                      <a
+                        href={log.proofUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="mt-1 block truncate text-sky-400 hover:underline"
+                      >
+                        {log.proofUrl}
+                      </a>
+                    ) : (
+                      // Dữ liệu cũ có thể không phải http(s): chỉ hiển thị chữ, không cho bấm
+                      <span className="mt-1 block truncate text-mist-300">{log.proofUrl}</span>
+                    ))}
                   {log.note && <p className="mt-1 text-mist-300">{log.note}</p>}
                 </li>
               ))}

@@ -42,12 +42,23 @@ const invoiceSchema = new mongoose.Schema(
   { timestamps: true }
 )
 
-// Hóa đơn bất biến: sau khi tạo chỉ cho đổi trạng thái thanh toán (trừ khi sửa thông tin dự án qua updateProject)
+// Hóa đơn bất biến: sau khi tạo chỉ cho đổi trạng thái thanh toán.
+// Hóa đơn CHƯA thanh toán được phép đính chính khi sửa dự án / khách hàng (allowProjectCorrection).
+// Hóa đơn ĐÃ thanh toán (PAID) không bao giờ được sửa nội dung: phải lập phiếu điều chỉnh (InvoiceAdjustment).
 invoiceSchema.pre('save', function () {
-  if (this.isNew || this.$locals?.allowProjectCorrection) return
+  if (this.isNew) return
   const allowed = new Set(['paymentStatus', 'paidAt', 'updatedAt'])
   const illegal = this.modifiedPaths().filter((p) => !allowed.has(p))
-  if (illegal.length) throw new Error(`Hóa đơn bất biến, không được sửa: ${illegal.join(', ')}`)
+  if (illegal.length === 0) return
+
+  const lockedByPayment = this.paymentStatus === 'PAID' && !this.isModified('paymentStatus')
+  if (this.$locals?.allowProjectCorrection && !lockedByPayment) return
+
+  throw new Error(
+    lockedByPayment
+      ? `Hóa đơn đã thanh toán, không được sửa (hãy lập phiếu điều chỉnh): ${illegal.join(', ')}`
+      : `Hóa đơn bất biến, không được sửa: ${illegal.join(', ')}`
+  )
 })
 
 invoiceSchema.index({ issuedAt: -1, createdAt: -1, _id: -1 })

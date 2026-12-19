@@ -7,6 +7,7 @@ import { getActiveEventsFilter } from '#utils/ledger.js'
 import { fail, ok } from '#utils/response.js'
 import { DAY_MS, VN_OFFSET_MS } from '#utils/time.js'
 import { toIdString } from '#utils/ids.js'
+import { buildRenewedDueKeys, isChurnRenewedLater } from '#utils/retention.js'
 import { num } from '#utils/numbers.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { hasPermission } from '#utils/permissions.js'
@@ -232,6 +233,9 @@ const getOverview = asyncHandler(async (req, res) => {
       churned: 0,
     })
 
+  // CHURN của kỳ đáo hạn đã được gia hạn lại (muộn) không tính là churn nữa
+  const renewedDueKeys = buildRenewedDueKeys(events)
+
   for (const event of events) {
     const customerId = toIdString(event.customerId)
     const customerName = event.customerId?.fullName || event.customerName || 'Không rõ'
@@ -251,6 +255,7 @@ const getOverview = asyncHandler(async (req, res) => {
       eventVendor || firstServiceLine?.vendorId?.name || eventItem?.vendorId?.name
 
     if (event.eventType === 'CHURN') {
+      if (isChurnRenewedLater(event, renewedDueKeys)) continue
       if (inRange(event.previousEndDate || event.occurredAt, from, to)) {
         retention.due++
         retention.churned++

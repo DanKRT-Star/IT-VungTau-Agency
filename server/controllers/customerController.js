@@ -5,6 +5,7 @@ import Invoice from '#models/Invoice.js'
 import Project from '#models/Project.js'
 import User from '#models/User.js'
 import { hasPermission } from '#utils/permissions.js'
+import { getCustomerScope } from '#utils/customerAccess.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
@@ -43,7 +44,7 @@ const SUPPORT_POPULATE = 'displayName username role phone email'
 const canViewAllCustomers = (req) => hasPermission(req.user, 'customer.view_all')
 
 // Người có customer.view_all (admin) thấy mọi khách hàng; còn lại chỉ thấy khách hàng mình được gán phụ trách
-const visibilityScope = (req) => (canViewAllCustomers(req) ? {} : { [SUPPORT_FIELD]: req.user._id })
+const visibilityScope = (req) => getCustomerScope(req.user)
 
 const pickCustomerPayload = (body) => {
   const payload = Object.fromEntries(
@@ -200,6 +201,9 @@ const getSupportStaffOptions = asyncHandler(async (req, res) => {
 })
 
 const getCustomerById = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
+  }
   // Không thuộc phạm vi phụ trách thì trả 404 (không lộ việc khách hàng có tồn tại hay không)
   const customer = await Customer.findOne({
     _id: req.params.id,
@@ -238,6 +242,9 @@ export const getDeleteCustomerBlockReason = ({ projectCount = 0, unpaidInvoiceCo
 }
 
 const updateCustomer = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
+  }
   const customer = await Customer.findOne({ _id: req.params.id, ...visibilityScope(req) })
   if (!customer) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
@@ -320,7 +327,11 @@ const updateCustomer = asyncHandler(async (req, res) => {
 })
 
 const deleteCustomer = asyncHandler(async (req, res) => {
-  const customer = await Customer.findById(req.params.id)
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
+  }
+  // Cùng phạm vi với xem / sửa: ngoài phạm vi phụ trách thì coi như không tồn tại
+  const customer = await Customer.findOne({ _id: req.params.id, ...visibilityScope(req) })
   if (!customer) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
   }
@@ -361,7 +372,7 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
   const [customers, projectCounts, unpaidCounts] =
     objectIds.length > 0
       ? await Promise.all([
-          Customer.find({ _id: { $in: objectIds } }),
+          Customer.find({ _id: { $in: objectIds }, ...visibilityScope(req) }),
           Project.aggregate([
             { $match: { customerId: { $in: objectIds } } },
             { $group: { _id: '$customerId', count: { $sum: 1 } } },
