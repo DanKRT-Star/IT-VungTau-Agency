@@ -28,6 +28,7 @@ const markItemsCancelledWithProject = (projectId, now) =>
         'serviceItems.$[item].cancelRequestedAt': now,
         'serviceItems.$[item].cancelReason': PROJECT_CANCEL_ITEM_REASON,
       },
+      $inc: { __v: 1 }, // optimisticConcurrency: để save() đang giữ bản cũ bị từ chối thay vì ghi đè
     },
     {
       arrayFilters: [
@@ -45,6 +46,7 @@ const restoreItemsCancelledWithProject = (projectId) =>
         'serviceItems.$[item].cancelRequestedAt': null,
         'serviceItems.$[item].cancelReason': '',
       },
+      $inc: { __v: 1 },
     },
     {
       arrayFilters: [
@@ -111,6 +113,7 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     { _id: current._id, status: current.status },
     {
       $set: { status: nextStatus, completedAt, autoPaused: false },
+      $inc: { __v: 1 },
       $push: {
         statusHistory: {
           from: current.status,

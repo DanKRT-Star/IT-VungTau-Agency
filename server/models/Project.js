@@ -153,7 +153,11 @@ const projectSchema = new mongoose.Schema(
       default: [],
     },
   },
-  { timestamps: true }
+  // optimisticConcurrency: mọi save() đều kèm điều kiện __v, nên hai thao tác cùng đọc một phiên bản dự án
+  // (gia hạn bấm đúp, job quét hạn đè lên gia hạn vừa xong...) thì chỉ thao tác đầu thành công,
+  // thao tác sau nhận VersionError (errorHandler trả 409). Các lệnh ghi không qua save() mà đụng tới
+  // trạng thái / gói phải tự $inc: { __v: 1 } (xem projectStatusController).
+  { timestamps: true, optimisticConcurrency: true }
 )
 
 projectSchema.index({ archivedAt: 1, createdAt: -1, _id: -1 })

@@ -443,6 +443,24 @@ export const applyRenewal = (project, item, duration, now, reason, updatedBy, pr
 // Lý do do người dùng nhập kèm thao tác (gia hạn, hủy gói, ...); rỗng nếu không có
 export const readReason = (body) => (typeof body?.reason === 'string' ? body.reason.trim() : '')
 
+// Chống gia hạn trùng do bấm đúp / gửi lại request: cùng gói, cùng thời lượng, trong vài giây vừa rồi.
+// (Hai request chạy ĐỒNG THỜI đã bị optimisticConcurrency của Project chặn; đây là phần cho request nối tiếp nhau.)
+export const DUPLICATE_RENEWAL_WINDOW_MS = 5000
+export const DUPLICATE_RENEWAL_ERROR =
+  'Gói này vừa được gia hạn xong. Vui lòng tải lại trang để kiểm tra trước khi gia hạn tiếp.'
+export const isDuplicateRenewal = (
+  item,
+  duration,
+  now = new Date(),
+  windowMs = DUPLICATE_RENEWAL_WINDOW_MS
+) => {
+  const renewals = item?.renewals || []
+  const last = renewals[renewals.length - 1]
+  if (!last?.renewedAt) return false
+  const elapsed = now.getTime() - new Date(last.renewedAt).getTime()
+  return elapsed >= 0 && elapsed < windowMs && Number(last.duration) === Number(duration)
+}
+
 export const RENEW_DURATION_ERROR = `Thời lượng gia hạn phải là số nguyên từ 1 đến ${MAX_RENEW_DURATION}`
 export const isValidRenewDuration = (duration) =>
   Number.isInteger(duration) && duration >= 1 && duration <= MAX_RENEW_DURATION
