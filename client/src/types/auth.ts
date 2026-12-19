@@ -58,6 +58,10 @@ export interface CreateStaffPayload {
   permissions?: PermissionKey[]
 }
 
+export interface ResetStaffPasswordPayload {
+  newPassword: string
+}
+
 export interface StaffAccount extends AuthUser {
   role: StaffRole
   phone: string

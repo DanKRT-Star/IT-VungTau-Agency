@@ -3,11 +3,14 @@ import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { Reveal } from '../components/Animation/Reveal'
 import { StaffActivitySection } from '../components/Staff/StaffActivitySection'
+import { StaffAssignmentsSection } from '../components/Staff/StaffAssignmentsSection'
 import { StaffKpiSection } from '../components/Staff/StaffKpiSection'
 import { StaffPresenceSection } from '../components/Staff/StaffPresenceSection'
 import { StaffProfileCard } from '../components/Staff/StaffProfileCard'
 import { useAuditLogStore } from '../stores/useAuditLogStore'
 import { useAuthStore } from '../stores/useAuthStore'
+import { useCustomerStore } from '../stores/useCustomerStore'
+import { useProjectStore } from '../stores/useProjectStore'
 import { useStaffStore } from '../stores/useStaffStore'
 import { usePermissions } from '../hooks/usePermissions'
 import { getKpiRange, type KpiPreset } from '../utils/staffKpi'
@@ -45,14 +48,35 @@ export function StaffDetailsPage() {
     fetchAuditLogs,
   } = useAuditLogStore()
 
+  const projects = useProjectStore((state) => state.projects)
+  const projectsLoading = useProjectStore((state) => state.loading)
+  const projectsError = useProjectStore((state) => state.error)
+  const fetchProjects = useProjectStore((state) => state.fetchProjects)
+
+  const customers = useCustomerStore((state) => state.customers)
+  const customersLoading = useCustomerStore((state) => state.loading)
+  const customersError = useCustomerStore((state) => state.error)
+  const fetchCustomers = useCustomerStore((state) => state.fetchCustomers)
+
   // Mỗi khối thông tin cần đúng quyền xem tương ứng (backend kiểm tra lại từng API)
   const { canViewAllKpi, canViewAllPresence, canViewAudit } = usePermissions()
 
   // Không có quyền xem hiện diện thì hồ sơ lấy từ danh sách nhân sự thay vì từ API hiện diện
-  const staff = selectedStaff?._id === id ? selectedStaff : (staffAccounts.find((s) => s._id === id) ?? null)
+  const staff =
+    selectedStaff?._id === id
+      ? selectedStaff
+      : (staffAccounts.find((s) => s._id === id) ?? null)
+
   useEffect(() => {
     if (!canViewAllPresence && staffAccounts.length === 0) void fetchStaffAccounts()
   }, [canViewAllPresence, staffAccounts.length, fetchStaffAccounts])
+
+  // Tải danh sách dự án và khách hàng để lọc theo nhân sự (lead hoặc hỗ trợ)
+  useEffect(() => {
+    if (!token || !id) return
+    if (projects.length === 0) void fetchProjects()
+    if (customers.length === 0) void fetchCustomers()
+  }, [token, id, projects.length, customers.length, fetchProjects, fetchCustomers])
 
   const [selectedDate, setSelectedDate] = useState(getTodayDateString)
   const [page, setPage] = useState(1)
@@ -124,6 +148,8 @@ export function StaffDetailsPage() {
     : null
   const currentlyOnline = segments.some((segment) => segment.isOnline)
 
+  const pageError = presenceError || activityError || kpiError || projectsError || customersError
+
   return (
     <div className="space-y-5">
       <Link to="/staff" className="btn btn-ghost w-fit gap-2">
@@ -131,9 +157,9 @@ export function StaffDetailsPage() {
         Danh sách nhân sự
       </Link>
 
-      {(presenceError || activityError || kpiError) && (
+      {pageError && (
         <div role="alert" className="alert-error">
-          {presenceError || activityError || kpiError}
+          {pageError}
         </div>
       )}
 
@@ -146,52 +172,61 @@ export function StaffDetailsPage() {
       ) : null}
 
       {canViewAllKpi && (
-      <Reveal delay={30}>
-        <StaffKpiSection
-          kpi={kpi && kpi.user._id === id ? kpi : null}
-          loading={kpiLoading}
-          preset={kpiPreset}
-          onPresetChange={setKpiPreset}
-          customFrom={kpiCustomFrom}
-          customTo={kpiCustomTo}
-          onCustomFromChange={setKpiCustomFrom}
-          onCustomToChange={setKpiCustomTo}
-          rangeError={kpiRange.error}
-          onExport={
-            kpiFrom && kpiTo
-              ? () => void exportKpiReport({ type: 'staff', id }, kpiFrom, kpiTo)
-              : undefined
-          }
-          exporting={exportingKpi}
-        />
-      </Reveal>
+        <Reveal delay={30}>
+          <StaffKpiSection
+            kpi={kpi && kpi.user._id === id ? kpi : null}
+            loading={kpiLoading}
+            preset={kpiPreset}
+            onPresetChange={setKpiPreset}
+            customFrom={kpiCustomFrom}
+            customTo={kpiCustomTo}
+            onCustomFromChange={setKpiCustomFrom}
+            onCustomToChange={setKpiCustomTo}
+            rangeError={kpiRange.error}
+            onExport={
+              kpiFrom && kpiTo
+                ? () => void exportKpiReport({ type: 'staff', id }, kpiFrom, kpiTo)
+                : undefined
+            }
+            exporting={exportingKpi}
+          />
+        </Reveal>
       )}
 
       {canViewAllPresence && (
-      <Reveal delay={40}>
-        <StaffPresenceSection
-          selectedDate={selectedDate}
-          onDateChange={setSelectedDate}
-          segments={segments}
-          loading={presenceLoading}
-          totalOnlineMs={totalOnlineMs}
-          firstOnline={firstOnline}
-          lastOffline={lastOffline}
-          currentlyOnline={currentlyOnline}
-        />
-      </Reveal>
+        <Reveal delay={40}>
+          <StaffPresenceSection
+            selectedDate={selectedDate}
+            onDateChange={setSelectedDate}
+            segments={segments}
+            loading={presenceLoading}
+            totalOnlineMs={totalOnlineMs}
+            firstOnline={firstOnline}
+            lastOffline={lastOffline}
+            currentlyOnline={currentlyOnline}
+          />
+        </Reveal>
       )}
 
-      {canViewAudit && (
-      <Reveal delay={80}>
-        <StaffActivitySection
-          auditLogs={auditLogs}
-          pagination={pagination}
-          loading={activityLoading}
-          page={page}
-          onPageChange={setPage}
+      <Reveal delay={60}>
+        <StaffAssignmentsSection
+          staffId={id}
+          projects={projects}
+          customers={customers}
+          loading={projectsLoading || customersLoading}
         />
       </Reveal>
+
+      {canViewAudit && (
+        <Reveal delay={80}>
+          <StaffActivitySection
+            auditLogs={auditLogs}
+            pagination={pagination}
+            loading={activityLoading}
+            page={page}
+            onPageChange={setPage}
+          />
+        </Reveal>
       )}
     </div>
   )

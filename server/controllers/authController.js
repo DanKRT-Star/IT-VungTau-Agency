@@ -837,9 +837,69 @@ const signOut = asyncHandler(async (req, res) => {
   return res.sendStatus(StatusCodes.NO_CONTENT)
 })
 
+// POST /auth/users/:id/password   body: { newPassword }
+// Admin (hoặc người có staff.reset_password) đặt lại mật khẩu cho nhân sự, không cần mật khẩu cũ.
+// Tự đổi mật khẩu của mình thì dùng /auth/change-password (có xác minh mật khẩu hiện tại).
+const resetStaffPassword = asyncHandler(async (req, res) => {
+  const { newPassword } = req.body ?? {}
+  if (typeof newPassword !== 'string' || !newPassword) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập mật khẩu mới.')
+  }
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      `Mật khẩu mới phải có ít nhất ${MIN_PASSWORD_LENGTH} ký tự.`
+    )
+  }
+  if (Buffer.byteLength(newPassword, 'utf8') > MAX_PASSWORD_BYTES) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Mật khẩu mới quá dài.')
+  }
+
+  const user = await User.findOne({ _id: req.params.id, role: { $in: STAFF_ROLES } })
+  if (!user) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  if (String(user._id) === String(req.user._id)) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      'Hãy dùng chức năng đổi mật khẩu cá nhân để đổi mật khẩu của chính bạn.'
+    )
+  }
+  if (!canManageUser(req.user, user)) {
+    return fail(res, StatusCodes.FORBIDDEN, HIGHER_PRIVILEGE_MESSAGE)
+  }
+
+  user.hashedPassword = await bcrypt.hash(newPassword, BCRYPT_COST)
+  await user.save()
+
+  // Mật khẩu cũ coi như đã lộ / bị quên: đăng xuất mọi thiết bị (đóng presence từng phiên)
+  // và hủy các lượt OTP đang chờ được tạo bằng mật khẩu cũ.
+  const revokedSessions = await revokeSessions({ userId: user._id })
+  await OtpChallenge.deleteMany({ userId: user._id })
+
+  // Tuyệt đối không ghi mật khẩu (kể cả đã băm) vào audit log
+  await recordAuditLog({
+    req,
+    actorId: req.user._id,
+    action: 'USER_RESET_PASSWORD',
+    targetType: 'User',
+    targetId: user._id,
+    targetName: user.displayName,
+    summary: `Đặt lại mật khẩu tài khoản "${user.username}"`,
+    details: { username: user.username, revokedSessions },
+  })
+
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    message: 'Đã đặt lại mật khẩu. Nhân sự này cần đăng nhập lại bằng mật khẩu mới.',
+    revokedSessions,
+  })
+})
+
 export {
   createStaffAccount,
   deactivateStaffAccount,
+  resetStaffPassword,
   getStaffAccounts,
   refreshToken,
   resendOtp,

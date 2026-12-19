@@ -83,8 +83,7 @@ export function CustomerTable({
         ]
       : []),
     { label: 'Họ tên / Doanh nghiệp' },
-    { label: 'Loại' },
-    { label: 'CCCD / MST' },
+    { label: 'Loại / MST & CCCD' },
     { label: 'Phương thức liên lạc' },
     { label: 'PM / Kinh doanh' },
     { label: 'Thao tác' },
@@ -116,6 +115,7 @@ export function CustomerTable({
         ) : (
           customers.map((c) => {
             const isBusiness = c.customerType === 'business'
+            const taxOrId = (isBusiness ? c.taxCode : c.cccd) || '-'
             const selected = isSelected(c._id)
             const { pm, sales } = getCustomerSupportStaff(c)
             return (
@@ -150,9 +150,14 @@ export function CustomerTable({
                       </p>
                     </div>
                   </div>
-                  <Badge tone={isBusiness ? 'brand' : 'neutral'}>
-                    {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
-                  </Badge>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <Badge tone={isBusiness ? 'brand' : 'neutral'}>
+                      {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
+                    </Badge>
+                    <span className="text-xs text-mist-400 tabular-nums">
+                      {isBusiness ? 'MST' : 'CCCD'}: {taxOrId}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
@@ -188,6 +193,7 @@ export function CustomerTable({
           ) : (
             customers.map((c, i) => {
               const isBusiness = c.customerType === 'business'
+              const taxOrId = (isBusiness ? c.taxCode : c.cccd) || '-'
               const selected = isSelected(c._id)
               const { pm, sales } = getCustomerSupportStaff(c)
               return (
@@ -216,12 +222,17 @@ export function CustomerTable({
                     />
                   </Td>
                   <Td>
-                    <Badge tone={isBusiness ? 'brand' : 'neutral'}>
-                      {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
-                    </Badge>
-                  </Td>
-                  <Td className="text-mist-300 tabular-nums">
-                    {(isBusiness ? c.taxCode : c.cccd) || '-'}
+                    <div className="space-y-1">
+                      <Badge tone={isBusiness ? 'brand' : 'neutral'}>
+                        {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
+                      </Badge>
+                      <div className="text-xs text-mist-300 tabular-nums">
+                        <span className="text-mist-400">
+                          {isBusiness ? 'MST:' : 'CCCD:'}
+                        </span>{' '}
+                        {taxOrId}
+                      </div>
+                    </div>
                   </Td>
                   <Td>
                     <ContactCell phone={c.phone} email={c.email} />

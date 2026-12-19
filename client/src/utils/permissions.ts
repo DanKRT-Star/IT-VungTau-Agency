@@ -5,6 +5,7 @@ import type { AuthUser, PermissionKey } from '../types/auth'
 export const PERM = {
   staffView: 'staff.view',
   staffManage: 'staff.manage',
+  staffResetPassword: 'staff.reset_password',
   kpiViewAll: 'kpi.view_all',
   presenceViewAll: 'presence.view_all',
   presenceTrack: 'presence.track',

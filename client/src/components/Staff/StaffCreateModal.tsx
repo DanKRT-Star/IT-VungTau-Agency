@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { Check, Copy, Eye, EyeOff, Shuffle } from 'lucide-react'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useStaffStore } from '@/stores/useStaffStore'
@@ -9,6 +10,7 @@ import type { z } from 'zod'
 import { PermissionPicker } from './PermissionPicker'
 import { useRolePresets } from './useRolePresets'
 import { getGrantablePermissions } from '../../utils/permissions'
+import { generatePassword } from '../../utils/generatePassword'
 import type { PermissionKey } from '../../types/auth'
 
 type StaffCreateValues = z.infer<typeof staffCreateSchema>
@@ -31,16 +33,18 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
     grantable === null ? keys : keys.filter((key) => grantable.has(key))
 
   const defaultRole = 'dev' in presets ? 'dev' : (Object.keys(presets)[0] ?? 'dev')
-  const [permissions, setPermissions] = useState<PermissionKey[]>([])
-  // Người dùng đã tự chỉnh tick thì không ghi đè khi danh mục tải xong muộn
-  const [touched, setTouched] = useState(false)
+  // null = chưa chỉnh tay: danh sách quyền lấy thẳng từ mẫu của role đang chọn (tính lúc render,
+  // nên danh mục tải xong muộn vẫn tự cập nhật mà không cần effect). Có giá trị = quyền admin đã tick tay.
+  const [permissionOverride, setPermissionOverride] = useState<PermissionKey[] | null>(null)
+  const [showPassword, setShowPassword] = useState(false)
+  const [copied, setCopied] = useState(false)
 
   // Xóa lỗi cũ còn sót lại mỗi khi mở modal
   useEffect(() => {
     clearError()
   }, [clearError])
 
-  const { register, handleSubmit, getValues } = useForm<StaffCreateValues>({
+  const { register, handleSubmit, getValues, setValue, control } = useForm<StaffCreateValues>({
     resolver: zodResolver(staffCreateSchema),
     defaultValues: {
       username: '',
@@ -52,17 +56,28 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
     },
   })
 
-  // Danh mục tải xong: tick sẵn theo mẫu của role đang chọn
-  useEffect(() => {
-    if (!catalog || touched) return
-    setPermissions(limitToGrantable(getPresetPermissions(getValues('role'))))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog])
+  const selectedRole = useWatch({ control, name: 'role' })
+  const password = useWatch({ control, name: 'password' })
+  const permissions = permissionOverride ?? limitToGrantable(getPresetPermissions(selectedRole))
 
-  const applyPreset = (role: string) => {
-    setPermissions(limitToGrantable(getPresetPermissions(role)))
-    setTouched(false)
+  const fillGeneratedPassword = () => {
+    setValue('password', generatePassword(), { shouldValidate: true, shouldDirty: true })
+    setShowPassword(true) // phải thấy mật khẩu vừa tạo thì mới đưa lại cho nhân sự được
+    setCopied(false)
   }
+
+  const copyPassword = async () => {
+    try {
+      await navigator.clipboard.writeText(getValues('password'))
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // Trình duyệt chặn clipboard: vẫn bôi đen sao chép tay được
+    }
+  }
+
+  // Bỏ các tick thủ công, quay lại đúng mẫu của role đang chọn
+  const resetToPreset = () => setPermissionOverride(null)
 
   const submitStaff = async ({
     username,
@@ -120,7 +135,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
           <div>
             <label className="label">Vai trò</label>
             <select
-              {...register('role', { onChange: (e) => applyPreset(e.target.value) })}
+              {...register('role', { onChange: resetToPreset })}
               className="field"
             >
               {Object.entries(presets).map(([key, preset]) => (
@@ -154,21 +169,60 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
         </div>
 
         <div>
-          <label className="label">Mật khẩu khởi tạo</label>
-          <input
-            type="password"
-            required
-            minLength={8}
-            {...register('password')}
-            placeholder="Tối thiểu 8 ký tự"
-            className="field"
-          />
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label className="label mb-0!" htmlFor="create-password">
+              Mật khẩu khởi tạo
+            </label>
+            <button
+              type="button"
+              onClick={fillGeneratedPassword}
+              className="inline-flex items-center gap-1 text-xs text-rev hover:underline"
+            >
+              <Shuffle className="size-3.5" />
+              Tạo ngẫu nhiên
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <input
+                id="create-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                required
+                minLength={8}
+                {...register('password')}
+                placeholder="Tối thiểu 8 ký tự"
+                className="field pr-11"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-mist-400 hover:text-mist-200"
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+            {password && (
+              <button
+                type="button"
+                onClick={() => void copyPassword()}
+                className="btn btn-soft h-10 shrink-0 gap-1.5 px-3 text-xs"
+              >
+                {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                {copied ? 'Đã chép' : 'Sao chép'}
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-mist-400">
+            Sao chép mật khẩu trước khi bấm tạo để gửi cho nhân sự; sau khi tạo sẽ không xem lại được.
+          </p>
         </div>
 
         <section className="space-y-2 pt-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <label className="label !mb-0">Quyền của tài khoản</label>
+              <label className="label mb-0!">Quyền của tài khoản</label>
               <p className="text-xs text-mist-400">
                 Vai trò chỉ là mẫu để tick sẵn. Bạn có thể thêm / bớt quyền trước khi tạo.
               </p>
@@ -176,7 +230,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
             {catalog && (
               <button
                 type="button"
-                onClick={() => applyPreset(getValues('role'))}
+                onClick={resetToPreset}
                 className="text-xs text-rev hover:underline"
               >
                 Đặt lại theo mẫu vai trò
@@ -196,10 +250,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
             <PermissionPicker
               groups={catalog.groups}
               value={permissions}
-              onChange={(next) => {
-                setPermissions(next)
-                setTouched(true)
-              }}
+              onChange={setPermissionOverride}
               grantable={grantable}
             />
           )}

@@ -257,6 +257,8 @@ export interface StaffState {
   createStaffAccount: (payload: CreateStaffPayload) => Promise<boolean>
   updateStaffAccount: (id: string, payload: UpdateStaffPayload) => Promise<boolean>
   deactivateStaffAccount: (id: string) => Promise<boolean>
+  // Admin đặt lại mật khẩu cho nhân sự (không cần mật khẩu cũ)
+  resetStaffPassword: (id: string, newPassword: string) => Promise<boolean>
 }
 
 export interface WorkspaceState {

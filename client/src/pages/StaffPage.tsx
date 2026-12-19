@@ -3,6 +3,7 @@ import { StaffTable } from '../components/Staff/StaffTable'
 import { StaffCreateModal } from '../components/Staff/StaffCreateModal'
 import { StaffEditModal } from '../components/Staff/StaffEditModal'
 import { KpiExportModal } from '../components/Staff/KpiExportModal'
+import { StaffResetPasswordModal } from '../components/Staff/StaffResetPasswordModal'
 import { Reveal } from '../components/Animation/Reveal'
 import { ListToolbar } from '../components/ui/ListToolbar'
 import { PaginationBar } from '../components/ui/PaginationBar'
@@ -12,7 +13,7 @@ import { useStaffStore } from '../stores/useStaffStore'
 import { DEFAULT_PAGE_SIZE } from '../types/pagination'
 import type { StaffAccount } from '../types/auth'
 import { useRolePresets } from '../components/Staff/useRolePresets'
-import { canManageStaffAccount } from '../utils/permissions'
+import { PERM, canManageStaffAccount, hasPermission } from '../utils/permissions'
 import { usePermissions } from '../hooks/usePermissions'
 
 type RoleFilter = string // 'all' hoặc khóa role của một mẫu quyền
@@ -33,8 +34,10 @@ export function StaffPage() {
     fetchStaffAccountsPage,
     updateStaffAccount: saveStaff,
     deactivateStaffAccount,
+    resetStaffPassword,
   } = useStaffStore()
   const [editingUser, setEditingUser] = useState<StaffAccount | null>(null)
+  const [resettingUser, setResettingUser] = useState<StaffAccount | null>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [showExport, setShowExport] = useState(false)
   const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
@@ -48,6 +51,10 @@ export function StaffPage() {
       ...(roleFilter !== 'all' ? { role: roleFilter } : {}),
     })
   }, [page, debouncedQuery, roleFilter, fetchStaffAccountsPage])
+
+  // Đặt lại mật khẩu cần quyền riêng, không đụng tới chính mình và không vượt quyền của mình (backend kiểm tra lại)
+  const canResetPassword = (user: StaffAccount) =>
+    hasPermission(currentUser, PERM.staffResetPassword) && canManageStaffAccount(currentUser, user)
 
   const pageError =
     error ?? (!token ? 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.' : null)
@@ -142,6 +149,11 @@ export function StaffPage() {
             onDeactivate={deactivateStaff}
             onActivate={activateStaff}
             canManage={(user) => canManageStaffAccount(currentUser, user)}
+            canResetPassword={canResetPassword}
+            onResetPassword={(user) => {
+              clearError()
+              setResettingUser(user)
+            }}
           />
           <PaginationBar
             pagination={pagination}
@@ -169,6 +181,17 @@ export function StaffPage() {
           error={error}
           onClose={() => setEditingUser(null)}
           onSave={(payload) => saveStaff(editingUser._id, payload)}
+        />
+      )}
+
+      {resettingUser && (
+        <StaffResetPasswordModal
+          key={resettingUser._id}
+          user={resettingUser}
+          loading={isSaving}
+          error={error}
+          onClose={() => setResettingUser(null)}
+          onSubmit={(newPassword) => resetStaffPassword(resettingUser._id, newPassword)}
         />
       )}
     </div>

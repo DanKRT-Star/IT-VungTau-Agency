@@ -5,6 +5,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   USER_UPDATE: 'Cập nhật tài khoản',
   USER_DEACTIVATE: 'Vô hiệu hóa tài khoản',
   USER_CHANGE_PASSWORD: 'Đổi mật khẩu',
+  USER_RESET_PASSWORD: 'Đặt lại mật khẩu nhân sự',
   CUSTOMER_CREATE: 'Tạo khách hàng',
   CUSTOMER_UPDATE: 'Cập nhật khách hàng',
   CUSTOMER_DELETE: 'Xóa khách hàng',

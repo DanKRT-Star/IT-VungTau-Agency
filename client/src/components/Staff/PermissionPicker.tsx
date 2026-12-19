@@ -67,7 +67,7 @@ export function PermissionPicker({ groups, value, onChange, grantable, disabled 
                   <li key={perm.key}>
                     <label
                       className={`flex items-start gap-2 text-sm ${
-                        enabled ? 'cursor-pointer text-mist-200' : 'cursor-not-allowed text-mist-500'
+                        enabled ? 'cursor-pointer' : 'cursor-not-allowed text-mist-500'
                       }`}
                       title={enabled ? undefined : 'Bạn không có quyền này nên không thể cấp'}
                     >

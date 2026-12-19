@@ -51,4 +51,13 @@ export const staffService = {
     const res = await api.delete<{ user: StaffAccount }>(`/auth/users/${id}`)
     return res.data.user
   },
+
+  // Admin đặt lại mật khẩu cho nhân sự (cần quyền staff.reset_password). Không cần mật khẩu cũ.
+  async resetPassword(id: string, newPassword: string) {
+    const res = await api.post<{ message: string; revokedSessions: number }>(
+      `/auth/users/${id}/password`,
+      { newPassword }
+    )
+    return res.data
+  },
 }

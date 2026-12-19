@@ -9,6 +9,7 @@ import {
   deactivateStaffAccount,
   getStaffAccounts,
   updateStaffAccount,
+  resetStaffPassword,
 } from '#controllers/authController.js'
 import { getMe, changePassword } from '#controllers/profileController.js'
 import { getPermissionCatalogHandler } from '#controllers/permissionController.js'
@@ -60,6 +61,12 @@ router.get('/users/:id/presence', protectedRoute, requirePermission('presence.vi
 router.get('/users/:id/kpi', protectedRoute, requirePermission('kpi.view_all'), getStaffKpi)
 router.get('/users/:id/kpi/export', protectedRoute, requirePermission('kpi.view_all'), exportStaffKpi)
 router.patch('/users/:id', protectedRoute, requirePermission('staff.manage'), updateStaffAccount)
+router.post(
+  '/users/:id/password',
+  protectedRoute,
+  requirePermission('staff.reset_password'),
+  resetStaffPassword
+)
 router.delete('/users/:id', protectedRoute, requirePermission('staff.manage'), deactivateStaffAccount)
 
 export default router

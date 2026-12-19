@@ -260,4 +260,21 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
       return false
     }
   },
+
+  // Admin đặt lại mật khẩu cho nhân sự. Danh sách không đổi (không có trường mật khẩu) nên không cần tải lại.
+  resetStaffPassword: async (id, newPassword) => {
+    try {
+      set({ saving: true, error: null })
+      await staffService.resetPassword(id, newPassword)
+      set({ saving: false })
+      toast.success('Đã đặt lại mật khẩu')
+      return true
+    } catch (error) {
+      console.error('Lỗi xảy ra khi resetStaffPassword:', error)
+      const message = getAuthErrorMessage(error, 'Không thể đặt lại mật khẩu.')
+      set({ saving: false, error: message })
+      toast.error(message)
+      return false
+    }
+  },
 }))

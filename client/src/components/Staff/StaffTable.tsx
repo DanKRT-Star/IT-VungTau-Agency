@@ -33,6 +33,9 @@ interface StaffTableProps {
   onActivate: (user: StaffAccount) => void
   /** Có được sửa / khóa tài khoản này không (không tự sửa mình, không vượt quyền của mình) */
   canManage?: (user: StaffAccount) => boolean
+  /** Có hiện nút đặt lại mật khẩu cho tài khoản này không (cần quyền staff.reset_password) */
+  canResetPassword?: (user: StaffAccount) => boolean
+  onResetPassword?: (user: StaffAccount) => void
 }
 
 export function StaffTable({
@@ -45,6 +48,8 @@ export function StaffTable({
   onDeactivate,
   onActivate,
   canManage = () => true,
+  canResetPassword = () => false,
+  onResetPassword,
 }: StaffTableProps) {
   const catalog = useStaffStore((s) => s.permissionCatalog)
   return (
@@ -92,6 +97,15 @@ export function StaffTable({
                   <RowButton kind="detail" to={`/staff/${user._id}`}>
                     Chi tiết
                   </RowButton>
+                  {onResetPassword && canResetPassword(user) && (
+                    <RowButton
+                      kind="edit"
+                      disabled={saving}
+                      onClick={() => onResetPassword(user)}
+                    >
+                      Đổi mật khẩu
+                    </RowButton>
+                  )}
                   {canManage(user) && (
                     <>
                       <RowButton kind="edit" onClick={() => onEdit(user)}>
@@ -152,6 +166,15 @@ export function StaffTable({
                     <RowButton kind="detail" to={`/staff/${user._id}`}>
                       Chi tiết
                     </RowButton>
+                    {onResetPassword && canResetPassword(user) && (
+                      <RowButton
+                        kind="edit"
+                        disabled={saving}
+                        onClick={() => onResetPassword(user)}
+                      >
+                        Đổi mật khẩu
+                      </RowButton>
+                    )}
                     {canManage(user) && (
                       <>
                         <RowButton kind="edit" onClick={() => onEdit(user)}>

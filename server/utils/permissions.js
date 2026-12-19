@@ -24,6 +24,11 @@ export const PERMISSION_GROUPS = [
         'Tạo / sửa / vô hiệu hóa tài khoản',
         'Chỉ cấp được những quyền mà chính mình đang có và không sửa được tài khoản có quyền cao hơn mình.'
       ),
+      action(
+        'staff.reset_password',
+        'Đặt lại mật khẩu nhân sự',
+        'Đặt mật khẩu mới cho nhân sự (không cần mật khẩu cũ) và đăng xuất mọi thiết bị của họ. Không áp dụng cho tài khoản có quyền cao hơn mình.'
+      ),
       action('kpi.view_all', 'Xem & xuất KPI của mọi nhân sự'),
       action('presence.view_all', 'Xem lịch sử hiện diện của nhân sự'),
     ],
