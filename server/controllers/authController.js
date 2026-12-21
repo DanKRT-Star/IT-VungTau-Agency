@@ -18,7 +18,13 @@ import {
   hashRefreshToken,
   sessionTokenFilter,
 } from '#utils/refreshToken.js'
-import { STAFF_ROLES, BCRYPT_COST, MIN_PASSWORD_LENGTH } from '#utils/constants.js'
+import {
+  STAFF_ROLES,
+  ACCESS_TOKEN_TTL,
+  BCRYPT_COST,
+  MAX_PASSWORD_BYTES,
+  MIN_PASSWORD_LENGTH,
+} from '#utils/constants.js'
 import {
   ROLE_PRESETS,
   canGrantPermissions,
@@ -52,19 +58,24 @@ import {
   readSearchQuery,
 } from '#utils/pagination.js'
 
-const ACCESS_TOKEN_TTL = '15m'
-const MAX_PASSWORD_BYTES = 72
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // Hash giả để vẫn chạy bcrypt khi không tìm thấy tài khoản, tránh lộ username có tồn tại qua thời gian phản hồi
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync('khong-phai-mat-khau-that', BCRYPT_COST)
+
+const resolveSameSite = () => {
+  const value = String(process.env.REFRESH_COOKIE_SAMESITE ?? '').toLowerCase()
+  return ['lax', 'strict', 'none'].includes(value) ? value : 'none'
+}
 
 const getRefreshCookieOptions = () => {
   const isProd = process.env.NODE_ENV === 'production'
   return {
     httpOnly: true,
     secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    // Mặc định 'none' ở production để không phá cấu hình hiện tại. Nếu FE luôn gọi API cùng domain
+    // (qua Vercel rewrite) thì đặt REFRESH_COOKIE_SAMESITE=lax (hoặc strict) để giảm rủi ro CSRF.
+    sameSite: isProd ? resolveSameSite() : 'lax',
     maxAge: REFRESH_TOKEN_TTL,
   }
 }

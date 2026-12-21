@@ -12,9 +12,10 @@ import projectRoutes from '#routes/projectRoutes.js'
 import auditRoutes from '#routes/auditRoutes.js'
 import statsRoutes from '#routes/statsRoutes.js'
 import invoiceRoutes from '#routes/invoiceRoutes.js'
-import workspaceRoutes from '#routes/workspaceRoute.js'
-import { protectedRoute } from '#middlewares/authMiddleWare.js'
+import workspaceRoutes from '#routes/workspaceRoutes.js'
+import { protectedRoute } from '#middlewares/authMiddleware.js'
 import { errorHandler } from '#middlewares/errorHandler.js'
+import { securityHeaders } from '#middlewares/securityHeaders.js'
 import { fail } from '#utils/response.js'
 
 const app = express()
@@ -32,6 +33,9 @@ const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
   .map((item) => item.trim().replace(/\/+$/, ''))
   .filter(Boolean)
 
+app.disable('x-powered-by')
+app.use(securityHeaders)
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -47,7 +51,6 @@ app.use(
 
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
-app.disable('x-powered-by')
 
 app.get('/api/health', (req, res) => {
   return res.status(StatusCodes.OK).json({
@@ -70,9 +73,7 @@ app.use('/api/v1/invoices', protectedRoute, invoiceRoutes)
 app.use('/api/v1/audit-logs', protectedRoute, auditRoutes)
 app.use('/api/v1/workspace', protectedRoute, workspaceRoutes)
 
-
 app.use('/api', (req, res) => fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy đường dẫn'))
 app.use(errorHandler)
-
 
 export default app

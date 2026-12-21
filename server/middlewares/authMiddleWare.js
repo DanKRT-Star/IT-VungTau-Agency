@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken'
 import { StatusCodes } from 'http-status-codes'
 import User from '#models/User.js'
+import Session from '#models/Session.js'
 import { fail } from '#utils/response.js'
 import { hasAllPermissions, hasAnyPermission } from '#utils/permissions.js'
 
@@ -24,6 +25,12 @@ export const protectedRoute = async (req, res, next) => {
     }
     if (!user.isActive) {
       return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị vô hiệu hóa')
+    }
+
+    // Phiên đã bị đăng xuất / thu hồi thì access token còn hạn cũng không dùng được nữa.
+    // Token cũ (trước khi có sid) không có sid nên bỏ qua bước này.
+    if (decoded.sid && !(await Session.exists({ _id: decoded.sid }))) {
+      return fail(res, StatusCodes.UNAUTHORIZED, 'Phiên đăng nhập đã kết thúc')
     }
 
     req.user = user

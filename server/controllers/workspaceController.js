@@ -120,8 +120,9 @@ const listWorkspaces = handle(async (req, res) => {
   const conditions = [{ archivedAt: null }]
   if (Object.keys(scopeFilter).length > 0) conditions.push(scopeFilter)
 
-  if (req.query.projectId && mongoose.isValidObjectId(req.query.projectId)) {
-    conditions.push({ projectId: req.query.projectId })
+  const projectIdParam = getAsString(req.query.projectId)
+  if (projectIdParam && mongoose.isValidObjectId(projectIdParam)) {
+    conditions.push({ projectId: projectIdParam })
   }
 
   const status = getAsString(req.query.status)

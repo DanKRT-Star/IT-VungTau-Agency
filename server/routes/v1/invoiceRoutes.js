@@ -4,7 +4,7 @@ import {
   getInvoiceById,
   updatePaymentStatus,
 } from '#controllers/invoiceController.js'
-import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleware.js'
 
 const router = Router()
 
