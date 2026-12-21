@@ -33,6 +33,7 @@ import {
   RENEW_DURATION_ERROR,
   SERVICE_ITEM_FIELDS,
   applyRenewal,
+  isDuplicateRenewal,
   isValidRenewDuration,
   loadProjectAndItem,
   pick,
@@ -47,6 +48,14 @@ import {
 // lưu trong một transaction rồi ghi audit từng gói.
 const executeRenewals = async (req, res, { project, customer, entries }) => {
   const now = new Date()
+  const duplicated = entries.find(({ item, duration }) => isDuplicateRenewal(item, duration, now))
+  if (duplicated) {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      `Gói "${duplicated.item.packageName}" vừa được gia hạn xong, vui lòng tải lại trang trước khi thao tác tiếp`
+    )
+  }
   const reason = readReason(req.body)
   const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
   // Gia hạn tính theo giá hiện hành của gói trong danh mục, không dùng giá lúc mua
