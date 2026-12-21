@@ -3,7 +3,7 @@ import mongoose from 'mongoose'
 const changeItemSchema = new mongoose.Schema(
   {
     detail: { type: String, required: true, trim: true },
-    reason: { type: String, default: '', trim: true },
+    reason: { type: String, default: '', trim: true, maxlength: 500 },
   },
   { _id: false }
 )
@@ -127,7 +127,7 @@ const statusChangeSchema = new mongoose.Schema(
 const projectSchema = new mongoose.Schema(
   {
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
-    projectName: { type: String, required: true, trim: true },
+    projectName: { type: String, required: true, trim: true, maxlength: 300 },
     // PM phụ trách dự án. null với dự án cũ cho đến khi được gán (chỉ admin thấy)
     leadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     websiteDevFee: { type: Number, required: true, min: 0 },

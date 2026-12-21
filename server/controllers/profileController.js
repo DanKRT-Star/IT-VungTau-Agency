@@ -1,7 +1,7 @@
 import bcrypt from 'bcrypt'
 import { StatusCodes } from 'http-status-codes'
 import User from '#models/User.js'
-import { fail } from '#utils/response.js'
+import { fail, okMessage, send } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { hashRefreshToken } from '#utils/refreshToken.js'
 import { BCRYPT_COST, MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from '#utils/constants.js'
@@ -13,8 +13,7 @@ import { getEffectivePermissions } from '#utils/permissions.js'
 // protectedRoute đã xác thực token và gắn user (không có hashedPassword) vào req.user
 export const getMe = (req, res) => {
   const { _id, username, email, displayName, role, phone, isActive } = req.user
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     user: {
       _id,
       username,
@@ -102,5 +101,5 @@ export const changePassword = asyncHandler(async (req, res) => {
     summary: `Đổi mật khẩu tài khoản "${user.username}"`,
   })
 
-  return res.status(StatusCodes.OK).json({ success: true, message: 'Đổi mật khẩu thành công.' })
+  return okMessage(res, 'Đổi mật khẩu thành công.')
 })

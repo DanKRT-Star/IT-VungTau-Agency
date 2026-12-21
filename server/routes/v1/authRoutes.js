@@ -19,6 +19,7 @@ import {
   refreshLimiter,
   otpVerifyLimiter,
   otpResendLimiter,
+  heavyLimiter,
 } from '#middlewares/rateLimiter.js'
 import {
   getStaffPresence,
@@ -47,7 +48,7 @@ router.post('/change-password', protectedRoute, changePassword)
 router.post('/presence', protectedRoute, requirePermission('presence.track'), recordPresenceHeartbeat)
 // PM / dev xem và xuất KPI của chính mình
 router.get('/me/kpi', protectedRoute, requirePermission('kpi.view_own'), getMyKpi)
-router.get('/me/kpi/export', protectedRoute, requirePermission('kpi.view_own'), exportMyKpi)
+router.get('/me/kpi/export', protectedRoute, heavyLimiter, requirePermission('kpi.view_own'), exportMyKpi)
 
 // Danh mục quyền + mẫu role (frontend dùng để vẽ checkbox và tick sẵn khi chọn role)
 router.get('/permissions', protectedRoute, requirePermission('staff.manage'), getPermissionCatalogHandler)
@@ -56,10 +57,10 @@ router.post('/users', protectedRoute, requirePermission('staff.manage'), createS
 // PM / kinh doanh cần xem danh sách nhân sự để chọn người phụ trách khách hàng
 router.get('/users', protectedRoute, requirePermission('staff.view'), getStaffAccounts)
 // Đặt trước các route có :id để 'kpi' không bị hiểu là một id
-router.get('/users/kpi/export', protectedRoute, requirePermission('kpi.view_all'), exportAllKpi)
+router.get('/users/kpi/export', protectedRoute, heavyLimiter, requirePermission('kpi.view_all'), exportAllKpi)
 router.get('/users/:id/presence', protectedRoute, requirePermission('presence.view_all'), getStaffPresence)
 router.get('/users/:id/kpi', protectedRoute, requirePermission('kpi.view_all'), getStaffKpi)
-router.get('/users/:id/kpi/export', protectedRoute, requirePermission('kpi.view_all'), exportStaffKpi)
+router.get('/users/:id/kpi/export', protectedRoute, heavyLimiter, requirePermission('kpi.view_all'), exportStaffKpi)
 router.patch('/users/:id', protectedRoute, requirePermission('staff.manage'), updateStaffAccount)
 router.post(
   '/users/:id/password',

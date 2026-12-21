@@ -3,7 +3,7 @@ import { StatusCodes } from 'http-status-codes'
 import Service from '#models/Service.js'
 import Vendor from '#models/Vendor.js'
 import Project from '#models/Project.js'
-import { fail, ok, okMessage } from '#utils/response.js'
+import { fail, ok, okPaged, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -243,11 +243,7 @@ const getServicePackages = asyncHandler(async (req, res) => {
     ? flattened
     : flattened.slice(paging.skip, paging.skip + paging.pageSize)
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, data, buildPaginationMeta(paging, total))
 })
 
 const updateService = asyncHandler(async (req, res) => {

@@ -6,7 +6,7 @@ import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
 import { processExpirationReminders } from '#jobs/expirationReminderJob.js'
-import { fail } from '#utils/response.js'
+import { fail, send } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import {
@@ -672,8 +672,7 @@ const runReminderCheck = asyncHandler(async (req, res) => {
     s.autoCancelled && `${s.autoCancelled} dự án tự chuyển sang đã hủy`,
   ].filter(Boolean)
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message: parts.join(', '),
     data: s,
   })

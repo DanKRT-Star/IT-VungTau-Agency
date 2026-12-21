@@ -4,6 +4,7 @@ import { fail } from '#utils/response.js'
 
 const WINDOW_MS = 15 * 60 * 1000
 export const SIGNIN_MAX_FAILS_PER_ACCOUNT = 10 // mỗi cặp (IP, tài khoản)
+export const SIGNIN_MAX_FAILS_PER_USERNAME = 20 // mỗi tài khoản, từ mọi IP (không phụ thuộc IP / X-Forwarded-For)
 export const SIGNIN_MAX_FAILS_PER_IP = 30 // mỗi IP, mọi tài khoản (văn phòng dùng chung một IP nên để rộng hơn)
 
 const baseOptions = {
@@ -38,6 +39,13 @@ export const signInLimiter = [
     ...baseOptions,
     limit: SIGNIN_MAX_FAILS_PER_ACCOUNT,
     keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${accountKey(req)}`,
+  }),
+  // Chặn dò mật khẩu một tài khoản dù kẻ tấn công đổi IP liên tục (giả X-Forwarded-For, botnet...).
+  // Đánh đổi: người lạ có thể cố tình khóa tạm một tài khoản trong 15 phút, nên ngưỡng đặt cao hơn mức từng IP.
+  rateLimit({
+    ...baseOptions,
+    limit: SIGNIN_MAX_FAILS_PER_USERNAME,
+    keyGenerator: (req) => `user|${accountKey(req)}`,
   }),
 ]
 
@@ -119,3 +127,29 @@ export const otpResendLimiter = [
     keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${challengeKey(req)}`,
   }),
 ]
+
+// ---------------------------------------------------------------------------
+// Giới hạn chung cho API đã đăng nhập (đặt SAU protectedRoute nên có req.user), tính theo người dùng.
+// ---------------------------------------------------------------------------
+const userKey = (req) => (req.user?._id ? `u|${req.user._id}` : ipKeyGenerator(req.ip))
+
+export const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: userKey,
+  handler: (req, res) =>
+    fail(res, StatusCodes.TOO_MANY_REQUESTS, 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.'),
+})
+
+// Endpoint nặng (xuất Excel, KPI, thống kê tổng quan): chặt hơn nhiều
+export const heavyLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: userKey,
+  handler: (req, res) =>
+    fail(res, StatusCodes.TOO_MANY_REQUESTS, 'Yêu cầu báo cáo quá nhiều lần. Vui lòng thử lại sau 1 phút.'),
+})

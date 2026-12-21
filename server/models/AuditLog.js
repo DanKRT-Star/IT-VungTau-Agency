@@ -67,6 +67,16 @@ auditLogSchema.index({ actorId: 1, occurredAt: -1, _id: -1 })
 auditLogSchema.index({ action: 1, occurredAt: -1, _id: -1 })
 auditLogSchema.index({ outcome: 1, occurredAt: -1, _id: -1 })
 
+// Đăng nhập thất bại (dò mật khẩu, nhập sai OTP) sinh rất nhiều bản ghi: tự xóa sau 180 ngày.
+// Nhật ký nghiệp vụ và đăng nhập thành công vẫn giữ vĩnh viễn.
+auditLogSchema.index(
+  { occurredAt: 1 },
+  {
+    expireAfterSeconds: 180 * 24 * 60 * 60,
+    partialFilterExpression: { outcome: 'failure', action: 'AUTH_LOGIN' },
+  }
+)
+
 const AuditLog = mongoose.model('AuditLog', auditLogSchema)
 
 export default AuditLog

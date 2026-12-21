@@ -1,6 +1,7 @@
 // utils/jobLock.js
 import { randomUUID } from 'node:crypto'
 import JobLock from '#models/JobLock.js'
+import logger from '#utils/logger.js'
 
 const DUPLICATE_KEY = 11000
 
@@ -24,7 +25,7 @@ export const acquireJobLock = async (name, ttlMs, now = new Date()) => {
     owner,
     release: () =>
       JobLock.updateOne({ _id: name, owner }, { $set: { lockedUntil: new Date(0) } }).catch(
-        (error) => console.error(`[JobLock] Không nhả được khóa ${name}:`, error.message)
+        (error) => logger.error(`[JobLock] Không nhả được khóa ${name}:`, error.message)
       ),
   }
 }

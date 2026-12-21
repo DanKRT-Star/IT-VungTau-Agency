@@ -8,13 +8,14 @@ import Project from '#models/Project.js'
 import StaffPresence from '#models/StaffPresence.js'
 import OtpChallenge from '#models/OtpChallenge.js'
 import { sendLoginOtpEmail } from '#services/emailService.js'
-import { fail } from '#utils/response.js'
+import { fail, send, noContent } from '#utils/response.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { closeOpenPresence } from '#utils/staffPresence.js'
 import {
   REFRESH_GRACE_MS,
   REFRESH_TOKEN_TTL,
   generateRefreshToken,
+  nextSessionExpiry,
   hashRefreshToken,
   sessionTokenFilter,
 } from '#utils/refreshToken.js'
@@ -57,6 +58,7 @@ import {
   parsePagination,
   readSearchQuery,
 } from '#utils/pagination.js'
+import logger from '#utils/logger.js'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -84,7 +86,7 @@ const signAccessToken = (user, sessionId) =>
   jwt.sign(
     { userId: user._id, role: user.role, sid: String(sessionId) },
     process.env.ACCESS_TOKEN_SECRET,
-    { expiresIn: ACCESS_TOKEN_TTL }
+    { expiresIn: ACCESS_TOKEN_TTL, algorithm: 'HS256' }
   )
 
 const toPublicUser = (user) => ({
@@ -167,8 +169,7 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
     User.countDocuments(filter),
   ])
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     users: users.map(isAdmin ? toStaffUser : toPublicUser),
     pagination: buildPaginationMeta(paging, total),
   })
@@ -259,11 +260,10 @@ const createStaffAccount = asyncHandler(async (req, res) => {
     },
   })
 
-  return res.status(StatusCodes.CREATED).json({
-    success: true,
+  return send(res, {
     message: 'Tạo tài khoản nội bộ thành công.',
     user: toPublicUser(created),
-  })
+  }, StatusCodes.CREATED)
 })
 
 const updateStaffAccount = asyncHandler(async (req, res) => {
@@ -419,8 +419,7 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
     })
   }
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message:
       managedProjectCount > 0
         ? `Cập nhật tài khoản thành công. Lưu ý: PM này còn phụ trách ${managedProjectCount} dự án, hãy chuyển người phụ trách sang PM khác.`
@@ -460,8 +459,7 @@ const deactivateStaffAccount = asyncHandler(async (req, res) => {
   }
   await revokeSessions({ userId: user._id })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message:
       managedProjectCount > 0
         ? `Đã vô hiệu hóa tài khoản. Lưu ý: PM này còn phụ trách ${managedProjectCount} dự án, hãy chuyển người phụ trách sang PM khác.`
@@ -504,8 +502,7 @@ const completeSignIn = async (req, res, user, { twoFactor = false } = {}) => {
 
   res.cookie('refreshToken', newRefreshToken, getRefreshCookieOptions())
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message: `Chào mừng ${user.displayName} đã đăng nhập!`,
     accessToken,
     user: toPublicUser(user),
@@ -591,7 +588,7 @@ const signIn = asyncHandler(async (req, res) => {
     })
   } catch (error) {
     await OtpChallenge.deleteOne({ _id: challenge._id })
-    console.error('[OTP] Lỗi gửi mail:', error.message)
+    logger.error('[OTP] Lỗi gửi mail:', error.message)
     return fail(res, StatusCodes.SERVICE_UNAVAILABLE, 'Không gửi được mã OTP. Vui lòng thử lại sau.')
   }
 
@@ -606,8 +603,7 @@ const signIn = asyncHandler(async (req, res) => {
     details: { username: user.username, step: 'otp_sent' },
   })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     requiresOtp: true,
     message: 'Mã OTP đã được gửi tới email của bạn.',
     challengeToken,
@@ -750,12 +746,11 @@ const resendOtp = asyncHandler(async (req, res) => {
       ttlSeconds: OTP_TTL_MS / 1000,
     })
   } catch (error) {
-    console.error('[OTP] Lỗi gửi lại mail:', error.message)
+    logger.error('[OTP] Lỗi gửi lại mail:', error.message)
     return fail(res, StatusCodes.SERVICE_UNAVAILABLE, 'Không gửi được mã OTP. Vui lòng thử lại sau.')
   }
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message: 'Đã gửi lại mã OTP.',
     expiresInSeconds: OTP_TTL_MS / 1000,
     resendAfterSeconds: OTP_RESEND_COOLDOWN_MS / 1000,
@@ -779,6 +774,14 @@ const refreshToken = asyncHandler(async (req, res) => {
       rotatedAt: { $gt: new Date(now.getTime() - REFRESH_GRACE_MS) },
     })
     if (!session) {
+      // Token đã được xoay từ lâu (quá thời gian ân hạn) mà vẫn bị gửi lại: coi như token bị đánh cắp / dùng lại,
+      // thu hồi cả phiên để cả người giữ token cũ lẫn token mới đều phải đăng nhập lại.
+      const reused = await Session.findOne({ previousRefreshToken: tokenHash }).select('_id').lean()
+      if (reused) {
+        await revokeSessions({ _id: reused._id })
+        res.clearCookie('refreshToken', getRefreshCookieOptions())
+        return fail(res, StatusCodes.FORBIDDEN, 'Phiên đăng nhập không còn an toàn, vui lòng đăng nhập lại')
+      }
       return fail(res, StatusCodes.FORBIDDEN, 'Refresh token không hợp lệ')
     }
     alreadyRotated = true
@@ -806,7 +809,7 @@ const refreshToken = asyncHandler(async (req, res) => {
           refreshToken: hashRefreshToken(nextToken),
           previousRefreshToken: tokenHash,
           rotatedAt: now,
-          expiresAt: new Date(now.getTime() + REFRESH_TOKEN_TTL),
+          expiresAt: nextSessionExpiry(session.createdAt, now),
         },
       }
     )
@@ -817,8 +820,7 @@ const refreshToken = asyncHandler(async (req, res) => {
     }
   }
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     accessToken: signAccessToken(user, session._id),
   })
 })
@@ -845,7 +847,7 @@ const signOut = asyncHandler(async (req, res) => {
     })
   }
 
-  return res.sendStatus(StatusCodes.NO_CONTENT)
+  return noContent(res)
 })
 
 // POST /auth/users/:id/password   body: { newPassword }
@@ -900,8 +902,7 @@ const resetStaffPassword = asyncHandler(async (req, res) => {
     details: { username: user.username, revokedSessions },
   })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message: 'Đã đặt lại mật khẩu. Nhân sự này cần đăng nhập lại bằng mật khẩu mới.',
     revokedSessions,
   })

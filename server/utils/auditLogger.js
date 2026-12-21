@@ -1,4 +1,5 @@
 import AuditLog from '../models/AuditLog.js'
+import logger from '#utils/logger.js'
 
 const SENSITIVE_KEY = /password|token|secret|authorization|cookie|credential/i
 
@@ -47,6 +48,15 @@ const comparableAuditValue = (value) => {
   )
 }
 
+// Số định danh cá nhân / doanh nghiệp: chỉ lưu 4 ký tự cuối vào nhật ký (nhật ký không sửa / xóa được)
+const MASKED_AUDIT_FIELDS = new Set(['cccd', 'taxCode'])
+
+export const maskIdentifier = (value) => {
+  if (value == null || value === '') return value ?? null
+  const text = String(value)
+  return text.length <= 4 ? '*'.repeat(text.length) : `${'*'.repeat(text.length - 4)}${text.slice(-4)}`
+}
+
 export const getAuditChanges = (before, after, fields) =>
   fields.flatMap((field) => {
     const previousValue = toAuditValue(before?.[field])
@@ -58,6 +68,9 @@ export const getAuditChanges = (before, after, fields) =>
       return []
     }
 
+    if (MASKED_AUDIT_FIELDS.has(field)) {
+      return [{ field, before: maskIdentifier(previousValue), after: maskIdentifier(nextValue) }]
+    }
     return [{ field, before: previousValue, after: nextValue }]
   })
 
@@ -94,6 +107,6 @@ export const recordAuditLog = async ({
         : undefined,
     })
   } catch (error) {
-    console.error('[AuditLog] Không thể ghi nhật ký kiểm toán:', error.message)
+    logger.error('[AuditLog] Không thể ghi nhật ký kiểm toán:', error.message)
   }
 }

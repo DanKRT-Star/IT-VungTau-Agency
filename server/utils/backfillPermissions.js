@@ -1,5 +1,6 @@
 import User from '#models/User.js'
 import { ROLE_PRESETS, SUPER_ROLE } from '#utils/permissions.js'
+import logger from '#utils/logger.js'
 
 // Tài khoản tạo trước khi có hệ thống quyền chưa có User.permissions: điền theo mẫu role của họ.
 // Chạy mỗi lần khởi động, idempotent: chỉ đụng tới tài khoản CHƯA có trường permissions, nên quyền
@@ -15,7 +16,7 @@ export const backfillUserPermissions = async () => {
     modified += result.modifiedCount ?? 0
   }
   if (modified > 0) {
-    console.log(`[Permissions] Đã điền quyền theo mẫu role cho ${modified} tài khoản cũ.`)
+    logger.info(`[Permissions] Đã điền quyền theo mẫu role cho ${modified} tài khoản cũ.`)
   }
   return modified
 }

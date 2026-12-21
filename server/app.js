@@ -16,6 +16,7 @@ import workspaceRoutes from '#routes/workspaceRoutes.js'
 import { protectedRoute } from '#middlewares/authMiddleware.js'
 import { errorHandler } from '#middlewares/errorHandler.js'
 import { securityHeaders } from '#middlewares/securityHeaders.js'
+import { apiLimiter } from '#middlewares/rateLimiter.js'
 import { fail } from '#utils/response.js'
 
 const app = express()
@@ -50,6 +51,11 @@ app.use(
 )
 
 app.use(express.json({ limit: '1mb' }))
+// Express 5 để req.body là undefined khi request không có body: gán {} để controller destructure an toàn
+app.use((req, res, next) => {
+  req.body ??= {}
+  next()
+})
 app.use(cookieParser())
 
 app.get('/api/health', (req, res) => {
@@ -63,15 +69,15 @@ app.get('/api/health', (req, res) => {
 app.use('/api/v1/auth', authRoutes)
 
 // Mọi route nghiệp vụ phải đăng nhập
-app.use('/api/v1/stats', protectedRoute, statsRoutes)
-app.use('/api/v1/customers', protectedRoute, customerRoutes)
-app.use('/api/v1/supporters', protectedRoute, supporterRoutes)
-app.use('/api/v1/vendors', protectedRoute, vendorRoutes)
-app.use('/api/v1/services', protectedRoute, serviceRoutes)
-app.use('/api/v1/projects', protectedRoute, projectRoutes)
-app.use('/api/v1/invoices', protectedRoute, invoiceRoutes)
-app.use('/api/v1/audit-logs', protectedRoute, auditRoutes)
-app.use('/api/v1/workspace', protectedRoute, workspaceRoutes)
+app.use('/api/v1/stats', protectedRoute, apiLimiter, statsRoutes)
+app.use('/api/v1/customers', protectedRoute, apiLimiter, customerRoutes)
+app.use('/api/v1/supporters', protectedRoute, apiLimiter, supporterRoutes)
+app.use('/api/v1/vendors', protectedRoute, apiLimiter, vendorRoutes)
+app.use('/api/v1/services', protectedRoute, apiLimiter, serviceRoutes)
+app.use('/api/v1/projects', protectedRoute, apiLimiter, projectRoutes)
+app.use('/api/v1/invoices', protectedRoute, apiLimiter, invoiceRoutes)
+app.use('/api/v1/audit-logs', protectedRoute, apiLimiter, auditRoutes)
+app.use('/api/v1/workspace', protectedRoute, apiLimiter, workspaceRoutes)
 
 app.use('/api', (req, res) => fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy đường dẫn'))
 app.use(errorHandler)
