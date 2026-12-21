@@ -1,31 +1,20 @@
-import { StrictMode } from 'react'
+import { StrictMode, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import './index.css'
 import App from './App'
 import { ProtectedRoute } from './components/ProtectedRoute'
+import { RouteError } from './components/RouteError'
 import { LoginPage } from './pages/LoginPage'
-import { DashboardPage } from './pages/DashboardPage'
-import { CustomersPage } from './pages/CustomersPage'
-import { VendorsPage } from './pages/VendorsPage'
-import { VendorDetailPage } from './pages/VendorDetailPage'
-import { ServicesPage } from './pages/ServicesPage'
-import { PackageDetailPage } from './pages/PackageDetailPage'
-import { PriceListPage } from './pages/PriceListPage'
-import { ProjectsPage } from './pages/ProjectsPage'
-import { ProjectDetailPage } from './pages/ProjectDetailPage'
-import { CustomerDetailPage } from './pages/CustomerDetailPage'
-import { AuditLogPage } from './pages/AuditLogPage'
-import { StaffPage } from './pages/StaffPage'
-import { StaffDetailsPage } from './pages/StaffDetailsPage'
-import { InvoicesPage } from './pages/InvoicesPage'
-import { PersonalPage } from './pages/PersonalPage'
 import { getSavedTheme } from './utils/theme'
 import { PERM } from './utils/permissions'
 import { purgeLegacyStorage } from './stores/resetAllStores'
 import { Toaster } from 'sonner'
-import { WorkspacePage } from './pages/WorkspacePage'
-import { BoardDetailPage } from './pages/BoardDetailPage'
+
+// Tải trang theo nhu cầu: người dùng chỉ tải mã của trang đang mở, thay vì toàn bộ ứng dụng ngay từ đầu
+const lazyPage = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => ({
+  lazy: async () => ({ Component: (await load())[name] }),
+})
 
 document.documentElement.dataset.theme = getSavedTheme()
 purgeLegacyStorage()
@@ -34,62 +23,63 @@ const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   {
     element: <ProtectedRoute />,
+    errorElement: <RouteError />,
     children: [
       {
         path: '/',
         element: <App />,
         children: [
           { index: true, element: <Navigate to="/dashboard" replace /> },
-          { path: 'dashboard', element: <DashboardPage /> },
+          { path: 'dashboard', ...lazyPage(() => import('./pages/DashboardPage'), 'DashboardPage') },
           // Mỗi nhóm trang cần đúng quyền xem tương ứng (backend vẫn kiểm tra lại ở từng API)
           {
             element: <ProtectedRoute anyPermission={[PERM.projectView]} />,
             children: [
-              { path: 'projects', element: <ProjectsPage /> },
-              { path: 'projects/:id', element: <ProjectDetailPage /> },
+              { path: 'projects', ...lazyPage(() => import('./pages/ProjectsPage'), 'ProjectsPage') },
+              { path: 'projects/:id', ...lazyPage(() => import('./pages/ProjectDetailPage'), 'ProjectDetailPage') },
             ],
           },
           {
             element: <ProtectedRoute anyPermission={[PERM.customerView]} />,
             children: [
-              { path: 'customers', element: <CustomersPage /> },
-              { path: 'customers/:id', element: <CustomerDetailPage /> },
+              { path: 'customers', ...lazyPage(() => import('./pages/CustomersPage'), 'CustomersPage') },
+              { path: 'customers/:id', ...lazyPage(() => import('./pages/CustomerDetailPage'), 'CustomerDetailPage') },
             ],
           },
           {
             element: <ProtectedRoute anyPermission={[PERM.vendorView, PERM.supporterView]} />,
-            children: [{ path: 'vendors', element: <VendorsPage /> }],
+            children: [{ path: 'vendors', ...lazyPage(() => import('./pages/VendorsPage'), 'VendorsPage') }],
           },
           {
             element: <ProtectedRoute anyPermission={[PERM.vendorView]} />,
-            children: [{ path: 'vendors/:id', element: <VendorDetailPage /> }],
+            children: [{ path: 'vendors/:id', ...lazyPage(() => import('./pages/VendorDetailPage'), 'VendorDetailPage') }],
           },
           {
             element: <ProtectedRoute anyPermission={[PERM.serviceView]} />,
             children: [
-              { path: 'services', element: <ServicesPage /> },
-              { path: 'services/price-list', element: <PriceListPage /> },
-              { path: 'services/:serviceId/packages/:packageId', element: <PackageDetailPage /> },
+              { path: 'services', ...lazyPage(() => import('./pages/ServicesPage'), 'ServicesPage') },
+              { path: 'services/price-list', ...lazyPage(() => import('./pages/PriceListPage'), 'PriceListPage') },
+              { path: 'services/:serviceId/packages/:packageId', ...lazyPage(() => import('./pages/PackageDetailPage'), 'PackageDetailPage') },
             ],
           },
           {
             element: <ProtectedRoute anyPermission={[PERM.invoiceView]} />,
-            children: [{ path: 'invoices', element: <InvoicesPage /> }],
+            children: [{ path: 'invoices', ...lazyPage(() => import('./pages/InvoicesPage'), 'InvoicesPage') }],
           },
-          { path: 'personal', element: <PersonalPage /> },
-          { path: 'workspace', element: <WorkspacePage/>},
-          { path: 'workspace/:workspaceId', element: <BoardDetailPage/>},
+          { path: 'personal', ...lazyPage(() => import('./pages/PersonalPage'), 'PersonalPage') },
+          { path: 'workspace', ...lazyPage(() => import('./pages/WorkspacePage'), 'WorkspacePage')},
+          { path: 'workspace/:workspaceId', ...lazyPage(() => import('./pages/BoardDetailPage'), 'BoardDetailPage')},
           {
             path: 'audit-logs',
             element: <ProtectedRoute anyPermission={[PERM.auditView]} />,
-            children: [{ index: true, element: <AuditLogPage /> }],
+            children: [{ index: true, ...lazyPage(() => import('./pages/AuditLogPage'), 'AuditLogPage') }],
           },
           {
             path: 'staff',
             element: <ProtectedRoute anyPermission={[PERM.staffManage]} />,
             children: [
-              { index: true, element: <StaffPage /> },
-              { path: ':id', element: <StaffDetailsPage /> },
+              { index: true, ...lazyPage(() => import('./pages/StaffPage'), 'StaffPage') },
+              { path: ':id', ...lazyPage(() => import('./pages/StaffDetailsPage'), 'StaffDetailsPage') },
             ],
           },
           { path: '*', element: <Navigate to="/dashboard" replace /> },

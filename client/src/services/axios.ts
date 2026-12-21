@@ -1,12 +1,9 @@
 import axios from 'axios'
 import { useAuthStore } from '../stores/useAuthStore'
+import { API_BASE_URL } from '../configs/api'
 
 const api = axios.create({
-  // Dev: gọi thẳng backend local. Production: gọi cùng domain (/api/v1), Vercel chuyển tiếp sang backend
-  // theo vercel.json, nên cookie đăng nhập là cookie cùng domain. Đặt VITE_API_URL để ghi đè.
-  baseURL:
-    import.meta.env.VITE_API_URL ||
-    (import.meta.env.DEV ? 'http://localhost:5000/api/v1' : '/api/v1'),
+  baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
   withCredentials: true,
 })

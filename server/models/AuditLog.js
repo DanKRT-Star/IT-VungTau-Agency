@@ -53,6 +53,7 @@ const auditLogSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: null,
     },
+    expiresAt: { type: Date, default: undefined },
     request: {
       ip: { type: String, trim: true },
       userAgent: { type: String, trim: true, maxlength: 500 },
@@ -67,15 +68,10 @@ auditLogSchema.index({ actorId: 1, occurredAt: -1, _id: -1 })
 auditLogSchema.index({ action: 1, occurredAt: -1, _id: -1 })
 auditLogSchema.index({ outcome: 1, occurredAt: -1, _id: -1 })
 
-// Đăng nhập thất bại (dò mật khẩu, nhập sai OTP) sinh rất nhiều bản ghi: tự xóa sau 180 ngày.
-// Nhật ký nghiệp vụ và đăng nhập thành công vẫn giữ vĩnh viễn.
-auditLogSchema.index(
-  { occurredAt: 1 },
-  {
-    expireAfterSeconds: 180 * 24 * 60 * 60,
-    partialFilterExpression: { outcome: 'failure', action: 'AUTH_LOGIN' },
-  }
-)
+// Đăng nhập thất bại (dò mật khẩu, nhập sai OTP) sinh rất nhiều bản ghi nên được gắn `expiresAt` để tự xóa
+// (xem recordAuditLog). Bản ghi không có `expiresAt` (nhật ký nghiệp vụ, đăng nhập thành công) giữ vĩnh viễn.
+// Dùng field riêng thay vì TTL trên `occurredAt` vì `occurredAt` đã có index thường.
+auditLogSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 
 const AuditLog = mongoose.model('AuditLog', auditLogSchema)
 
