@@ -118,3 +118,23 @@ test('attachRenewalPricing adds the current catalog price to every item without 
   assert.equal(projects[0].serviceItems[1].renewalPricing.sellingPrice, 500000)
   assert.equal(projects[0].serviceItems[1].renewalPricing.source, 'PROJECT_ITEM')
 })
+
+test('keeps the item price when the catalog moved the package to another vendor', async () => {
+  const item = makeItem()
+  const ServiceModel = fakeServiceModel([
+    {
+      _id: item.packageId,
+      vendorId: id(), // danh mục đã đổi nhà cung cấp của gói này
+      packageName: item.packageName,
+      costPrice: 100,
+      sellingPrice: 600000,
+      vatRate: 8,
+      unitPeriod: 'YEAR',
+    },
+  ])
+
+  const pricing = await resolveRenewalPricing(item, { ServiceModel })
+  assert.equal(pricing.source, 'PROJECT_ITEM')
+  assert.equal(pricing.costPrice, 300000)
+  assert.equal(pricing.sellingPrice, 500000)
+})

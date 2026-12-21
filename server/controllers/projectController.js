@@ -51,6 +51,7 @@ import {
   valuesMatch,
   withFinancials,
   attachRenewalPricing,
+  resolveCatalogItems,
 } from '#services/projectService.js'
 import { getLinkedWorkspace } from '#services/workspaceService.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
@@ -126,8 +127,14 @@ const createProject = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Người phụ trách phải đang hoạt động và có quyền làm Lead')
   }
 
-  const normalizedItems = serviceItems.map((rawItem) => {
-    const item = pick(rawItem, SERVICE_ITEM_FIELDS)
+  // Giá, nhà cung cấp và kỳ tính lấy từ danh mục, không nhận từ client
+  const catalog = await resolveCatalogItems(
+    serviceItems.map((rawItem) => pick(rawItem, SERVICE_ITEM_FIELDS))
+  )
+  if (catalog.error) {
+    return fail(res, StatusCodes.BAD_REQUEST, catalog.error)
+  }
+  const normalizedItems = catalog.items.map((item) => {
     const start = item.startDate ? new Date(item.startDate) : new Date()
     const end = calculateEndDate(start, item.duration, item.durationUnit)
     return {
@@ -464,8 +471,17 @@ const updateProject = asyncHandler(async (req, res) => {
       )
     }
 
-    payload.serviceItems = req.body.serviceItems.map((rawItem) => {
-      const item = pick(rawItem, [...SERVICE_ITEM_FIELDS, '_id'])
+    // Gói mới / đổi gói lấy giá từ danh mục; gói giữ nguyên thì giữ giá đã lưu
+    const catalog = await resolveCatalogItems(
+      req.body.serviceItems.map((rawItem) => pick(rawItem, [...SERVICE_ITEM_FIELDS, '_id'])),
+      { existingItems: current.serviceItems }
+    )
+    if (catalog.error) {
+      return fail(res, StatusCodes.BAD_REQUEST, catalog.error)
+    }
+
+    payload.serviceItems = req.body.serviceItems.map((rawItem, index) => {
+      const item = catalog.items[index]
       const existing = item._id ? current.serviceItems.id(item._id) : null
       const kept = existing ? pick(existing.toObject(), SYSTEM_ITEM_FIELDS) : { status: 'ACTIVE' }
 
@@ -546,6 +562,20 @@ const updateProject = asyncHandler(async (req, res) => {
   const changes = describeProjectChanges(current, payload)
   if (customerChange) changes.push({ detail: customerChange.detail })
   if (leadChange) changes.push({ detail: leadChange.detail })
+
+  // Gói bị bỏ khỏi dự án (nhập nhầm): sự kiện churn của gói cũng phải hủy theo, nếu không tỷ lệ churn bị cao hơn thực tế
+  const removedItemIds = new Set(
+    Array.isArray(payload.serviceItems)
+      ? current.serviceItems
+          .filter(
+            (existing) =>
+              !payload.serviceItems.some(
+                (next) => next._id && String(next._id) === String(existing._id)
+              )
+          )
+          .map((existing) => String(existing._id))
+      : []
+  )
 
   current.set(payload)
   applyAutoStatus(current, now)
@@ -636,11 +666,21 @@ const updateProject = asyncHandler(async (req, res) => {
           {
             projectId: current._id,
             projectName: current.projectName,
-            leadId: current.leadId,
             customerId: current.customerId,
             customerName: customer.fullName,
           },
           overridesById
+        ).map((doc) =>
+          doc.eventType === 'CHURN' && removedItemIds.has(String(doc.serviceItemId))
+            ? {
+                ...doc,
+                eventType: 'ADJUSTMENT',
+                serviceItemId: null,
+                previousEndDate: null,
+                invoiceId: null,
+                lines: [],
+              }
+            : doc
         )
         await FinancialEvent.insertMany(copiedDocs, { session })
       }

@@ -60,14 +60,15 @@ export const getActiveProjectEvents = async (projectId, session = null) => {
 
 // Sao chép các sự kiện đang có hiệu lực sang bản ghi mới với `supersedes` trỏ về `_id` bản gốc.
 // Giữ nguyên eventType, occurredAt, invoiceId, lines (trừ khi overridesById cung cấp lines mới),
-// đồng thời cập nhật thông tin dự án / khách hàng / PM hiện tại.
+// đồng thời cập nhật thông tin dự án / khách hàng hiện tại. PM (`leadId`) giữ nguyên PM lúc sự kiện phát sinh:
+// đổi PM của dự án chỉ ảnh hưởng các sự kiện mới, không làm đổi doanh thu / KPI quá khứ của PM cũ.
 export const buildSupersededEventCopies = (activeEvents, ctx, overridesById = new Map()) =>
   activeEvents.map((event) => {
     const override = overridesById.get(String(event._id))
     return {
       projectId: ctx.projectId,
       projectName: ctx.projectName,
-      leadId: ctx.leadId ?? null,
+      leadId: event.leadId ?? null,
       customerId: ctx.customerId ?? null,
       customerName: ctx.customerName || '',
       invoiceId: event.invoiceId ?? null,
@@ -83,23 +84,3 @@ export const buildSupersededEventCopies = (activeEvents, ctx, overridesById = ne
       lines: override?.lines !== undefined ? override.lines : event.lines || [],
     }
   })
-
-// CHURN đang hiệu lực của một "kỳ" gói: cùng serviceItemId và previousEndDate (hạn gói lúc ghi churn) trùng
-// một trong các mốc `periodEnds`. Dùng khi hủy lần gia hạn: kỳ do lần gia hạn đó tạo ra không còn nữa,
-// nên CHURN ghi vào cuối kỳ ấy phải bị thay thế, nếu không gói bị tính churn hai lần.
-export const findChurnEventsOfPeriod = (activeEvents = [], serviceItemId, periodEnds = []) => {
-  const ends = new Set(
-    periodEnds
-      .filter(Boolean)
-      .map((value) => new Date(value).getTime())
-      .filter((time) => !Number.isNaN(time))
-  )
-  if (ends.size === 0) return []
-  return activeEvents.filter(
-    (event) =>
-      event.eventType === 'CHURN' &&
-      String(event.serviceItemId) === String(serviceItemId) &&
-      event.previousEndDate &&
-      ends.has(new Date(event.previousEndDate).getTime())
-  )
-}

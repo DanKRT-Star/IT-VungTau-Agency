@@ -97,9 +97,10 @@ const sendCustomerExpiringSummaryEmail = async ({ customer, entries }) => {
       let projectTotal = 0
 
       const rowsHtml = rows
-        .map(({ item, daysRemaining }) => {
+        .map(({ item, daysRemaining, renewalPricing }) => {
           const rowUrgency = getUrgency(daysRemaining)
-          const renewalGross = item.sellingPrice * (1 + item.vatRate / 100) * item.duration
+          const price = renewalPricing ?? item
+          const renewalGross = price.sellingPrice * (1 + price.vatRate / 100) * item.duration
           projectTotal += renewalGross
           grandTotal += renewalGross
 
@@ -209,9 +210,10 @@ const sendCompanyExpiringSummaryEmail = async ({ to, items }) => {
   if (!to || !Array.isArray(items) || items.length === 0) return
 
   const rowsHtml = items
-    .map(({ project, item, daysRemaining, dueMilestone, alreadyNotified }) => {
+    .map(({ project, item, daysRemaining, dueMilestone, alreadyNotified, renewalPricing }) => {
       const urgency = getUrgency(daysRemaining)
-      const renewalGross = item.sellingPrice * (1 + item.vatRate / 100) * item.duration
+      const price = renewalPricing ?? item
+      const renewalGross = price.sellingPrice * (1 + price.vatRate / 100) * item.duration
       const customerName = escapeHtml(project.customerId?.fullName || '-')
       const projectName = escapeHtml(project.projectName)
       const displayName = formatServiceItemName(item)

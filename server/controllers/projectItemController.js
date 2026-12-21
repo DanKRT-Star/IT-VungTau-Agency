@@ -5,7 +5,7 @@ import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
-import { runExpirationRemindersExclusive } from '#jobs/expirationReminderJob.js'
+import { processExpirationReminders } from '#jobs/expirationReminderJob.js'
 import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
@@ -21,24 +21,22 @@ import {
 import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#utils/financials.js'
 import {
   buildSupersededEventCopies,
-  findChurnEventsOfPeriod,
   getActiveProjectEvents,
   recordLedgerEvents,
 } from '#utils/ledger.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
 import { calculateEndDate } from '#utils/serviceDates.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
-import { DURATION_UNITS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
+import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import {
   RENEW_DURATION_ERROR,
   SERVICE_ITEM_FIELDS,
-  DUPLICATE_RENEWAL_ERROR,
   applyRenewal,
-  isDuplicateRenewal,
   isValidRenewDuration,
   loadProjectAndItem,
   pick,
   readReason,
+  resolveCatalogItems,
   resolveRenewalPricing,
   respondWithProject,
   validateServiceAndVendorRefs,
@@ -48,9 +46,6 @@ import {
 // lưu trong một transaction rồi ghi audit từng gói.
 const executeRenewals = async (req, res, { project, customer, entries }) => {
   const now = new Date()
-  if (entries.some(({ item, duration }) => isDuplicateRenewal(item, duration, now))) {
-    return fail(res, StatusCodes.CONFLICT, DUPLICATE_RENEWAL_ERROR)
-  }
   const reason = readReason(req.body)
   const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
   // Gia hạn tính theo giá hiện hành của gói trong danh mục, không dùng giá lúc mua
@@ -132,48 +127,29 @@ const addServiceItems = asyncHandler(async (req, res) => {
 
   const now = new Date()
   const reason = readReason(req.body)
-  const normalizedItems = []
+  const picked = []
   for (const rawItem of rawItems) {
     const item = pick(rawItem, SERVICE_ITEM_FIELDS)
     const packageName = typeof item.packageName === 'string' ? item.packageName.trim() : ''
-    const duration = Number(item.duration)
-    const costPrice = Number(item.costPrice ?? 0)
-    const sellingPrice = Number(item.sellingPrice ?? 0)
-    const vatRate = Number(item.vatRate ?? 0)
     const start = item.startDate ? new Date(item.startDate) : now
-
-    if (
-      !packageName ||
-      !mongoose.isValidObjectId(item.serviceId) ||
-      !mongoose.isValidObjectId(item.vendorId) ||
-      !Number.isInteger(duration) ||
-      duration < 1 ||
-      !DURATION_UNITS.includes(item.durationUnit) ||
-      !Number.isFinite(costPrice) ||
-      costPrice < 0 ||
-      !Number.isFinite(sellingPrice) ||
-      sellingPrice < 0 ||
-      !Number.isFinite(vatRate) ||
-      vatRate < 0 ||
-      Number.isNaN(start.getTime())
-    ) {
+    if (!packageName || Number.isNaN(start.getTime())) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Thông tin gói dịch vụ thêm mới không hợp lệ')
     }
-
-    normalizedItems.push({
-      ...item,
-      isInitial: false,
-      packageName,
-      duration,
-      costPrice,
-      sellingPrice,
-      vatRate,
-      startDate: start,
-      endDate: calculateEndDate(start, duration, item.durationUnit),
-      status: 'ACTIVE',
-      reminder30SentAt: null,
-    })
+    picked.push({ ...item, packageName, startDate: start })
   }
+
+  // Giá, nhà cung cấp và kỳ tính lấy từ danh mục, không nhận từ client
+  const catalog = await resolveCatalogItems(picked)
+  if (catalog.error) {
+    return fail(res, StatusCodes.BAD_REQUEST, catalog.error)
+  }
+  const normalizedItems = catalog.items.map((item) => ({
+    ...item,
+    isInitial: false,
+    endDate: calculateEndDate(item.startDate, Number(item.duration), item.durationUnit),
+    status: 'ACTIVE',
+    reminder30SentAt: null,
+  }))
 
   const refError = await validateServiceAndVendorRefs(normalizedItems)
   if (refError) {
@@ -376,13 +352,6 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
       event.previousEndDate &&
       new Date(event.previousEndDate).getTime() === previousEnd.getTime()
   )
-  // CHURN ghi vào cuối kỳ do lần gia hạn này tạo ra (gói hết hạn lần nữa sau khi gia hạn) không còn ý nghĩa
-  // khi kỳ đó bị hủy: phải thay thế nó, nếu không gói bị tính churn hai lần (một ở hạn cũ, một ở hạn mới).
-  // Churn ở hạn cũ (previousEnd) giữ nguyên: nó trở lại thành churn "chưa được gia hạn bù".
-  const staleChurnEvents = findChurnEventsOfPeriod(activeEvents, itemId, [
-    newEnd,
-    renewal.newEndDate,
-  ])
   const addedTotal = Math.round(addVat(serviceCycleAmounts(renewal).revenue, renewal.vatRate))
   const packageName = item.packageName
   const duration = renewal.duration
@@ -421,7 +390,6 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
         {
           projectId: project._id,
           projectName: project.projectName,
-          leadId: project.leadId,
           customerId: project.customerId,
           customerName: customer.fullName,
         },
@@ -454,32 +422,6 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
         })
       }
     }
-
-    if (staleChurnEvents.length > 0) {
-      // Cùng cách với sự kiện gia hạn: ADJUSTMENT rỗng trỏ supersedes về CHURN gốc (sổ cái vẫn chỉ thêm)
-      const churnCopies = buildSupersededEventCopies(
-        staleChurnEvents,
-        {
-          projectId: project._id,
-          projectName: project.projectName,
-          leadId: project.leadId,
-          customerId: project.customerId,
-          customerName: customer.fullName,
-        },
-        new Map(staleChurnEvents.map((event) => [String(event._id), { lines: [] }]))
-      )
-      await FinancialEvent.insertMany(
-        churnCopies.map((copy) => ({
-          ...copy,
-          eventType: 'ADJUSTMENT',
-          isInitial: false,
-          invoiceId: null,
-          serviceItemId: null,
-          previousEndDate: null,
-        })),
-        { session }
-      )
-    }
   })
 
   await recordAuditLog({
@@ -498,7 +440,6 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
       restoredEndDate: previousEnd,
       removedEndDate: newEnd,
       removedTotal: addedTotal,
-      voidedChurnEvents: staleChurnEvents.length,
       sellingPrice: removedRenewal.sellingPrice,
       ...(invoiceResult ? { invoice: invoiceResult } : {}),
     },
@@ -680,15 +621,7 @@ const undoCancelServiceItem = asyncHandler(async (req, res) => {
 })
 
 const runReminderCheck = asyncHandler(async (req, res) => {
-  const outcome = await runExpirationRemindersExclusive()
-  if (outcome.locked) {
-    return fail(
-      res,
-      StatusCodes.CONFLICT,
-      'Một lượt quét nhắc hạn khác đang chạy, vui lòng thử lại sau ít phút'
-    )
-  }
-  const s = outcome.result
+  const s = await processExpirationReminders()
   const parts = [
     `Đã gửi ${s.sent} email (nhắc ${s.sentItems} gói)`,
     s.failed && `${s.failed} gói gửi lỗi`,
@@ -702,7 +635,6 @@ const runReminderCheck = asyncHandler(async (req, res) => {
       `${s.paused} dự án bị tạm dừng (${s.pausedMailed} mail đã gửi` +
         `${s.pausedNoEmail ? `, ${s.pausedNoEmail} khách chưa có email` : ''}` +
         `${s.pausedMailFailed ? `, ${s.pausedMailFailed} mail lỗi` : ''})`,
-    s.conflicts && `${s.conflicts} dự án bị bỏ qua vì vừa được người khác thay đổi (sẽ xử lý ở lượt sau)`,
     s.resumed && `${s.resumed} dự án được kích hoạt lại`,
     s.autoCancelled && `${s.autoCancelled} dự án tự chuyển sang đã hủy`,
   ].filter(Boolean)

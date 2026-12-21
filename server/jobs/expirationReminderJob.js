@@ -1,15 +1,17 @@
 import cron from 'node-cron'
 import mongoose from 'mongoose'
 import Project from '#models/Project.js'
+import Service from '#models/Service.js'
 import {
   sendCompanyExpiringSummaryEmail,
   sendCustomerExpiringSummaryEmail,
   sendProjectPausedEmail,
 } from '#services/emailService.js'
 import { createChurnEvent } from '#utils/financials.js'
+import { toIdString } from '#utils/ids.js'
+import { pickRenewalPricing } from '#utils/renewalPricing.js'
 import { recordLedgerEvents } from '#utils/ledger.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
-import { runWithJobLock } from '#utils/jobLock.js'
 import { APP_TIMEZONE, VN_OFFSET_MS } from '#utils/time.js'
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24
@@ -52,22 +54,6 @@ const hasSentMilestone = (item, milestone) =>
 const hasAnyReminderSent = (item) =>
   (item.reminders || []).length > 0 || !!item.reminder30SentAt
 
-// Ghi mốc nhắc bằng $push nguyên tử (không qua save(), không phụ thuộc __v) cho các gói đã được nhắc
-const persistRemindersAtomically = async (project, entries, sentTo, sentAt) => {
-  for (const entry of entries) {
-    const update = {
-      $push: {
-        'serviceItems.$[it].reminders': { milestone: entry.dueMilestone, sentAt, sentTo },
-      },
-      $inc: { __v: 1 },
-    }
-    if (entry.dueMilestone === 30) update.$set = { 'serviceItems.$[it].reminder30SentAt': sentAt }
-    await Project.updateOne({ _id: project._id }, update, {
-      arrayFilters: [{ 'it._id': entry.item._id }],
-    })
-  }
-}
-
 const processExpirationReminders = async () => {
   const now = new Date()
   const stats = {
@@ -88,7 +74,6 @@ const processExpirationReminders = async () => {
     pausedMailSkipped: 0, // mail báo tạm dừng bị bỏ qua vì lý do trên
     resumed: 0, // dự án được bật lại ACTIVE
     autoCancelled: 0, // dự án tự chuyển CANCELLED
-    conflicts: 0, // dự án bị người khác sửa giữa lúc quét (VersionError): bỏ qua, lượt quét sau xử lý lại
     companySummaryItems: 0, // số gói trong bảng tổng hợp gửi công ty
     companySummarySent: 0, // 1 nếu gửi mail tổng hợp công ty thành công
     companySummaryFailed: 0, // 1 nếu gửi mail tổng hợp công ty lỗi
@@ -112,22 +97,24 @@ const processExpirationReminders = async () => {
   // customerId -> { customer, entries }: mọi gói sắp hết hạn / quá hạn của một khách, qua mọi dự án.
   // Cùng object entry được dùng cho cả mail khách và mail công ty.
   const customerBuckets = new Map()
+  // Email nhắc hạn báo số tiền gia hạn theo giá hiện hành trong danh mục (đúng với số tiền sẽ tính khi gia hạn)
+  const packagesByService = new Map(
+    (await Service.find().select('packages').lean()).map((svc) => [
+      String(svc._id),
+      svc.packages || [],
+    ])
+  )
   const collectEntry = (entry) => {
+    entry.renewalPricing = pickRenewalPricing(
+      entry.item,
+      packagesByService.get(toIdString(entry.item.serviceId))
+    )
     expiringForCompany.push(entry)
     const customer = entry.project.customerId
     if (!customer) return
     const key = String(customer._id)
     if (!customerBuckets.has(key)) customerBuckets.set(key, { customer, entries: [] })
     customerBuckets.get(key).entries.push(entry)
-  }
-  // Dự án không lưu được (bị sửa đồng thời): bỏ các gói của nó khỏi mail để không nhắc dựa trên dữ liệu cũ
-  const dropProjectEntries = (project) => {
-    for (let i = expiringForCompany.length - 1; i >= 0; i--) {
-      if (expiringForCompany[i].project === project) expiringForCompany.splice(i, 1)
-    }
-    for (const bucket of customerBuckets.values()) {
-      bucket.entries = bucket.entries.filter((entry) => entry.project !== project)
-    }
   }
 
   const projects = await Project.find({
@@ -237,33 +224,23 @@ const processExpirationReminders = async () => {
     if (transition) changed = true
 
     if (changed) {
-      try {
-        if (ledgerEvents.length > 0) {
-          // Trạng thái gói (EXPIRED/CANCELLED) và sự kiện CHURN phải cùng thành công hoặc cùng thất bại
-          await mongoose.connection.transaction(async (session) => {
-            await project.save({ session })
-            await recordLedgerEvents(
-              ledgerEvents,
-              {
-                projectId: project._id,
-                projectName: project.projectName,
-                leadId: project.leadId,
-                customerName: project.customerId?.fullName, // customerId đã populate ở truy vấn trên
-              },
-              session
-            )
-          })
-        } else {
-          await project.save()
-        }
-      } catch (error) {
-        if (error?.name !== 'VersionError') throw error
-        // Giữa lúc job đọc và lưu, có người gia hạn / sửa dự án này. Không ghi đè (và không ghi CHURN)
-        // dựa trên bản cũ: bỏ qua, lượt quét sau sẽ đọc lại dữ liệu mới.
-        stats.conflicts++
-        dropProjectEntries(project)
-        console.warn(`[Nhắc hạn] Bỏ qua dự án "${project.projectName}": vừa được người khác thay đổi`)
-        continue
+      if (ledgerEvents.length > 0) {
+        // Trạng thái gói (EXPIRED/CANCELLED) và sự kiện CHURN phải cùng thành công hoặc cùng thất bại
+        await mongoose.connection.transaction(async (session) => {
+          await project.save({ session })
+          await recordLedgerEvents(
+            ledgerEvents,
+            {
+              projectId: project._id,
+              projectName: project.projectName,
+              leadId: project.leadId,
+              customerName: project.customerId?.fullName, // customerId đã populate ở truy vấn trên
+            },
+            session
+          )
+        })
+      } else {
+        await project.save()
       }
     }
 
@@ -340,23 +317,7 @@ const processExpirationReminders = async () => {
     for (const project of touchedProjects) {
       try {
         await project.save()
-      } catch (saveError) {
-        let error = saveError
-        if (error?.name === 'VersionError') {
-          // Dự án vừa bị sửa: mail đã gửi nên vẫn phải ghi mốc nhắc, nếu không mai sẽ gửi trùng.
-          // Ghi nguyên tử từng mốc, không phụ thuộc phiên bản.
-          try {
-            await persistRemindersAtomically(
-              project,
-              triggers.filter((entry) => entry.project === project),
-              customer.email,
-              now
-            )
-            continue
-          } catch (fallbackError) {
-            error = fallbackError
-          }
-        }
+      } catch (error) {
         console.error(
           `[Nhắc hạn] Mail đã gửi nhưng lưu mốc nhắc lỗi (${project.projectName}):`,
           error.message
@@ -389,26 +350,13 @@ const processExpirationReminders = async () => {
   return stats
 }
 
-const EXPIRATION_JOB_LOCK = 'expiration-reminders'
-const EXPIRATION_JOB_LOCK_TTL_MS = 30 * 60 * 1000
-
-// Chạy job với khóa: cron, nhiều instance và nút chạy thủ công không bao giờ chạy chồng nhau
-// (chạy chồng làm ghi CHURN và gửi mail nhắc trùng). Trả { locked: true } nếu đang có lượt khác chạy,
-// ngược lại { locked: false, result: stats }.
-const runExpirationRemindersExclusive = () =>
-  runWithJobLock(EXPIRATION_JOB_LOCK, EXPIRATION_JOB_LOCK_TTL_MS, processExpirationReminders)
-
 const startExpirationReminderJob = () => {
   cron.schedule(
     '0 8 * * *',
     async () => {
       try {
-        const outcome = await runExpirationRemindersExclusive()
-        if (outcome.locked) {
-          console.log('[Cron] Bỏ qua: lượt quét nhắc hạn khác đang chạy')
-        } else {
-          console.log('[Cron] Quét nhắc hạn xong:', outcome.result)
-        }
+        const stats = await processExpirationReminders()
+        console.log('[Cron] Quét nhắc hạn xong:', stats)
       } catch (error) {
         console.error('[Cron] Lỗi quét nhắc hạn:', error.message)
       }
@@ -420,7 +368,6 @@ const startExpirationReminderJob = () => {
 export {
   startExpirationReminderJob,
   processExpirationReminders,
-  runExpirationRemindersExclusive,
   calculateEndDate,
   REMINDER_MILESTONES,
 }
