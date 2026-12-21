@@ -196,3 +196,4 @@ export const sumInvoiceLines = (lines) => ({
   vatAmount: lines.reduce((sum, line) => sum + Number(line.vatAmount || 0), 0),
   total: lines.reduce((sum, line) => sum + Number(line.total || 0), 0),
 })
+

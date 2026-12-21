@@ -18,7 +18,7 @@ import {
   deleteCardTask,
   createCardComment,
 } from '#controllers/cardController.js'
-import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleware.js'
 import { requireWorkspaceAccess, requireWorkspaceOpen } from '#utils/workspaceAccess.js'
 
 const router = Router({ mergeParams: true })

@@ -8,7 +8,7 @@ import {
   deleteCustomer,
   bulkDeleteCustomers,
 } from '#controllers/customerController.js'
-import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleware.js'
 
 const router = Router()
 

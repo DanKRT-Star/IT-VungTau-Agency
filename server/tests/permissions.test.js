@@ -14,7 +14,7 @@ import {
   hasPermission,
   normalizePermissions,
 } from '../utils/permissions.js'
-import { requirePermission } from '../middlewares/authMiddleWare.js'
+import { requirePermission } from '../middlewares/authMiddleware.js'
 
 const user = (role, permissions) => ({ role, ...(permissions ? { permissions } : {}) })
 

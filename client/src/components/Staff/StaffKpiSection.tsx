@@ -141,7 +141,7 @@ function PmTiles({ m }: { m: PmKpiMetrics }) {
       <Tile
         label="Gia hạn / rời bỏ"
         value={`${m.renewals} / ${m.churn}`}
-        hint="Gói dịch vụ trong kỳ"
+        hint="Gói có hạn rơi vào kỳ (churn đã loại gói gia hạn muộn)"
       />
     </>
   )

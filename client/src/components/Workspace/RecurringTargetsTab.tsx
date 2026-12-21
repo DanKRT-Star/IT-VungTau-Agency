@@ -8,7 +8,7 @@ import type {
   TargetLogItem,
 } from '../../types/target'
 import { FormModal } from '../ui/FormModal'
-import { LogTargetModal } from './LogTarrgetModal'
+import { LogTargetModal } from './LogTargetModal'
 import { Reveal } from '../Animation/Reveal'
 import { isSafeHttpUrl } from '../../utils/url'
 

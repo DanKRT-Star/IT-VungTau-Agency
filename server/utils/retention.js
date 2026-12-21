@@ -24,3 +24,17 @@ export const isChurnRenewedLater = (event, renewedDueKeys) => {
   const key = dueKey(event)
   return !!key && renewedDueKeys.has(key)
 }
+
+// Kết quả của một sự kiện trong kỳ [inRange]: 'renewed' (gia hạn một kỳ đáo hạn nằm trong kỳ báo cáo),
+// 'churned' (rời đi ở kỳ đáo hạn nằm trong kỳ báo cáo, trừ kỳ sau đó đã được gia hạn muộn) hoặc null.
+// Trang thống kê và KPI PM cùng dùng hàm này để hai nơi luôn ra cùng một con số.
+export const retentionOutcome = (event, renewedDueKeys, inRange) => {
+  if (event.eventType === 'CHURN') {
+    if (isChurnRenewedLater(event, renewedDueKeys)) return null
+    return inRange(event.previousEndDate || event.occurredAt) ? 'churned' : null
+  }
+  if (event.eventType === 'RENEWAL') {
+    return inRange(event.previousEndDate) ? 'renewed' : null
+  }
+  return null
+}

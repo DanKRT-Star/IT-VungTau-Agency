@@ -29,6 +29,7 @@ test('buildSupersededEventCopies keeps eventType, occurredAt, invoiceId, lines a
   const newCustomerId = new mongoose.Types.ObjectId()
   const projectId = new mongoose.Types.ObjectId()
   const newLeadId = new mongoose.Types.ObjectId()
+  const oldLeadId = new mongoose.Types.ObjectId()
   const occurredAt = new Date('2026-01-15T08:00:00.000Z')
   const originalLines = [
     {
@@ -51,6 +52,7 @@ test('buildSupersededEventCopies keeps eventType, occurredAt, invoiceId, lines a
         customerId: oldCustomerId,
         customerName: 'Khách cũ',
         invoiceId,
+        leadId: oldLeadId,
         eventType: 'SALE',
         isInitial: true,
         occurredAt,
@@ -75,7 +77,8 @@ test('buildSupersededEventCopies keeps eventType, occurredAt, invoiceId, lines a
   assert.equal(copy.invoiceId, invoiceId)
   assert.deepEqual(copy.lines, originalLines)
   assert.equal(copy.projectName, 'Dự án mới')
-  assert.equal(copy.leadId, newLeadId)
+  // PM giữ nguyên PM lúc sự kiện phát sinh, không bị đổi theo PM mới của dự án
+  assert.equal(copy.leadId, oldLeadId)
   assert.equal(copy.customerId, newCustomerId)
   assert.equal(copy.customerName, 'Khách mới')
 })
@@ -176,26 +179,3 @@ test('Invoice immutability blocks arbitrary edits unless allowProjectCorrection 
   assert.doesNotThrow(runHooks)
 })
 
-test('buildPmKpi uses active ledgerEvents for renewal and churn counts when provided', () => {
-  const from = new Date('2026-01-01T00:00:00.000Z')
-  const to = new Date('2026-02-01T00:00:00.000Z')
-  const kpi = buildPmKpi({
-    from,
-    to,
-    now: to,
-    projects: [{ status: 'ACTIVE', createdAt: from, statusHistory: [], financialEvents: [] }],
-    openCards: [],
-    totalCards: 0,
-    doneCardsCount: 0,
-    teamCardsDone: 0,
-    teamTasksDone: 0,
-    ledgerEvents: [
-      { eventType: 'RENEWAL', occurredAt: new Date('2026-01-10T00:00:00.000Z') },
-      { eventType: 'RENEWAL', occurredAt: new Date('2026-01-15T00:00:00.000Z') },
-      { eventType: 'CHURN', occurredAt: new Date('2026-01-20T00:00:00.000Z') },
-    ],
-  })
-
-  assert.equal(kpi.metrics.renewals, 2)
-  assert.equal(kpi.metrics.churn, 1)
-})

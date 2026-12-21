@@ -13,7 +13,7 @@ import {
 } from '#controllers/authController.js'
 import { getMe, changePassword } from '#controllers/profileController.js'
 import { getPermissionCatalogHandler } from '#controllers/permissionController.js'
-import { protectedRoute, requirePermission } from '#middlewares/authMiddleWare.js'
+import { protectedRoute, requirePermission } from '#middlewares/authMiddleware.js'
 import {
   signInLimiter,
   refreshLimiter,

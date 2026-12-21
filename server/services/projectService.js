@@ -14,6 +14,7 @@ import {
   serviceCycleAmounts,
 } from '#utils/financials.js'
 import { getActiveEventsFilter, getActiveProjectEvents } from '#utils/ledger.js'
+import { pickRenewalPricing } from '#utils/renewalPricing.js'
 import { toIdString } from '#utils/ids.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
 import { calculateEndDate } from '#utils/serviceDates.js'
@@ -104,6 +105,87 @@ export const validateServiceAndVendorRefs = async (
   }
 
   return null
+}
+
+// Server là nguồn giá duy nhất: không nhận giá do client gửi.
+// - Gói đã có trong dự án và không đổi gói (cùng packageId): giữ nguyên dịch vụ, nhà cung cấp, kỳ tính và giá đã lưu
+//   (giá lúc mua, kể cả khi danh mục đã đổi giá).
+// - Gói mới hoặc đổi sang gói khác: lấy dịch vụ, nhà cung cấp, kỳ tính, giá vốn, giá bán và VAT hiện hành
+//   từ danh mục theo packageId. Tên gói do client đặt được giữ lại (gói tên miền dùng tên miền làm tên gói).
+export const resolveCatalogItems = async (
+  rawItems,
+  { existingItems = [], ServiceModel = Service } = {}
+) => {
+  const existingById = new Map(existingItems.map((item) => [String(item._id), item]))
+
+  for (const raw of rawItems) {
+    const duration = Number(raw.duration)
+    if (!Number.isInteger(duration) || duration < 1) {
+      return { error: 'Thời lượng gói phải là số nguyên từ 1 trở lên' }
+    }
+  }
+
+  const needsCatalog = rawItems.map((raw) => {
+    const existing = raw._id ? existingById.get(String(raw._id)) : null
+    const samePackage =
+      existing && toIdString(raw.packageId ?? existing.packageId) === toIdString(existing.packageId)
+    return existing && samePackage ? null : toIdString(raw.packageId)
+  })
+
+  const wantedIds = [...new Set(needsCatalog.filter(Boolean))]
+  if (wantedIds.some((id) => !mongoose.isValidObjectId(id))) {
+    return { error: 'Gói dịch vụ không hợp lệ' }
+  }
+  const services =
+    wantedIds.length > 0
+      ? await ServiceModel.find({ 'packages._id': { $in: wantedIds } })
+          .select('packages')
+          .lean()
+      : []
+  const catalog = new Map()
+  for (const service of services) {
+    for (const pkg of service.packages || []) catalog.set(String(pkg._id), { service, pkg })
+  }
+
+  const items = []
+  for (let index = 0; index < rawItems.length; index += 1) {
+    const raw = rawItems[index]
+    const packageId = needsCatalog[index]
+    if (packageId === null) {
+      const existing = existingById.get(String(raw._id))
+      items.push({
+        ...raw,
+        serviceId: existing.serviceId,
+        vendorId: existing.vendorId,
+        packageId: existing.packageId,
+        durationUnit: existing.durationUnit,
+        costPrice: existing.costPrice,
+        sellingPrice: existing.sellingPrice,
+        vatRate: existing.vatRate,
+      })
+      continue
+    }
+
+    if (!packageId) return { error: 'Vui lòng chọn gói từ danh mục dịch vụ' }
+    const entry = catalog.get(packageId)
+    if (!entry) {
+      return { error: `Gói "${raw.packageName || packageId}" không còn trong danh mục dịch vụ` }
+    }
+    const { service, pkg } = entry
+    const packageName = typeof raw.packageName === 'string' ? raw.packageName.trim() : ''
+    items.push({
+      ...raw,
+      serviceId: service._id,
+      vendorId: pkg.vendorId,
+      packageId: pkg._id,
+      packageName: packageName || pkg.packageName,
+      durationUnit: pkg.unitPeriod,
+      costPrice: pkg.costPrice,
+      sellingPrice: pkg.sellingPrice,
+      vatRate: pkg.vatRate ?? 0,
+    })
+  }
+  return { items }
 }
 
 export const pick = (source, fields) =>
@@ -331,36 +413,7 @@ export const loadProjectAndItem = async (req, res) => {
   return { project, item }
 }
 
-// Giá áp dụng cho một lần gia hạn: lấy giá HIỆN TẠI của gói trong danh mục dịch vụ.
-// Giá đã lưu trên gói của dự án (item.*) là giá lúc mua, chỉ sửa được qua API cập nhật dự án
-// và không bị đổi khi gia hạn. Không tìm được gói phù hợp thì dùng giá của gói trong dự án.
-export const pickRenewalPricing = (item, packages = []) => {
-  const fallback = {
-    costPrice: item.costPrice,
-    sellingPrice: item.sellingPrice,
-    vatRate: item.vatRate,
-    source: 'PROJECT_ITEM',
-  }
-
-  const catalogPackage = item.packageId
-    ? packages.find((pkg) => String(pkg._id) === String(item.packageId))
-    : // Dữ liệu cũ chưa có packageId: đối chiếu theo tên gói và nhà cung cấp
-      packages.find(
-        (pkg) =>
-          pkg.packageName === item.packageName &&
-          toIdString(pkg.vendorId) === toIdString(item.vendorId)
-      )
-
-  // Giá của gói tính theo kỳ (tháng/năm): khác kỳ với gói trong dự án thì không so sánh được
-  if (!catalogPackage || catalogPackage.unitPeriod !== item.durationUnit) return fallback
-
-  return {
-    costPrice: catalogPackage.costPrice,
-    sellingPrice: catalogPackage.sellingPrice,
-    vatRate: catalogPackage.vatRate ?? item.vatRate,
-    source: 'CATALOG',
-  }
-}
+export { pickRenewalPricing }
 
 export const resolveRenewalPricing = async (item, { ServiceModel = Service } = {}) => {
   const serviceId = toIdString(item.serviceId)
@@ -443,27 +496,18 @@ export const applyRenewal = (project, item, duration, now, reason, updatedBy, pr
 // Lý do do người dùng nhập kèm thao tác (gia hạn, hủy gói, ...); rỗng nếu không có
 export const readReason = (body) => (typeof body?.reason === 'string' ? body.reason.trim() : '')
 
-// Chống gia hạn trùng do bấm đúp / gửi lại request: cùng gói, cùng thời lượng, trong vài giây vừa rồi.
-// (Hai request chạy ĐỒNG THỜI đã bị optimisticConcurrency của Project chặn; đây là phần cho request nối tiếp nhau.)
-export const DUPLICATE_RENEWAL_WINDOW_MS = 5000
-export const DUPLICATE_RENEWAL_ERROR =
-  'Gói này vừa được gia hạn xong. Vui lòng tải lại trang để kiểm tra trước khi gia hạn tiếp.'
-export const isDuplicateRenewal = (
-  item,
-  duration,
-  now = new Date(),
-  windowMs = DUPLICATE_RENEWAL_WINDOW_MS
-) => {
-  const renewals = item?.renewals || []
-  const last = renewals[renewals.length - 1]
-  if (!last?.renewedAt) return false
-  const elapsed = now.getTime() - new Date(last.renewedAt).getTime()
-  return elapsed >= 0 && elapsed < windowMs && Number(last.duration) === Number(duration)
-}
-
 export const RENEW_DURATION_ERROR = `Thời lượng gia hạn phải là số nguyên từ 1 đến ${MAX_RENEW_DURATION}`
 export const isValidRenewDuration = (duration) =>
   Number.isInteger(duration) && duration >= 1 && duration <= MAX_RENEW_DURATION
+
+// Bấm gia hạn hai lần liên tiếp (double-click, request gửi lại): cùng thời lượng trong khoảng ngắn là trùng
+export const DUPLICATE_RENEWAL_WINDOW_MS = 15 * 1000
+export const isDuplicateRenewal = (item, duration, now = new Date()) =>
+  (item?.renewals ?? []).some((renewal) => {
+    if (Number(renewal.duration) !== Number(duration) || !renewal.renewedAt) return false
+    const elapsed = now.getTime() - new Date(renewal.renewedAt).getTime()
+    return elapsed >= 0 && elapsed < DUPLICATE_RENEWAL_WINDOW_MS
+  })
 
 const UNEXPIRED_ITEM_STATUSES = new Set(['ACTIVE', 'EXPIRING_SOON'])
 

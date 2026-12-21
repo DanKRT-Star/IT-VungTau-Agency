@@ -19,7 +19,6 @@
   },
   "scripts": {
     "test": "node --test",
-    "seed:dashboard": "node seedDashboardProjects.js",
     "migrate:user-phone-index": "node scripts/migrateUserPhoneIndex.js",
     "start": "node server.js",
     "dev": "nodemon server.js"

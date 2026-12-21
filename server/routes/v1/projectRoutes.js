@@ -20,7 +20,7 @@ import {
   updateProjectStatus,
   updateProjectDeadline,
 } from '#controllers/projectStatusController.js'
-import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleware.js'
 import {
   requireProjectAccess,
   requireProjectNotCancelled,
@@ -80,6 +80,6 @@ router.post(
   undoCancelServiceItem
 )
 
-// Thành viên và bảng công việc đã chuyển sang workspace: xem routes/workspaceRoute.js
+// Thành viên và bảng công việc đã chuyển sang workspace: xem routes/workspaceRoutes.js
 
 export default router

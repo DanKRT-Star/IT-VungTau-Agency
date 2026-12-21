@@ -4,7 +4,7 @@ import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Project from '#models/Project.js'
 import { fail } from '#utils/response.js'
-import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleware.js'
 import { hasPermission } from '#utils/permissions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 

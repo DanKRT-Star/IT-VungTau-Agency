@@ -1,5 +1,6 @@
 import { DAY_MS, VN_OFFSET_MS } from '#utils/time.js'
-import { PROJECT_STATUSES } from '#utils/constants.js'
+import { PROJECT_STATUSES, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
+import { buildRenewedDueKeys, retentionOutcome } from '#utils/retention.js'
 
 // Tính KPI nhân sự từ dữ liệu bảng công việc, dự án và thời gian online.
 // File này chỉ chứa các hàm thuần (không truy cập DB) để dễ kiểm thử; controller nạp dữ liệu rồi gọi vào đây.
@@ -220,6 +221,7 @@ export const buildPmKpi = ({
   teamCardsDone,
   teamTasksDone,
   ledgerEvents,
+  leadId = null,
 }) => {
   const inRange = (value) => value && new Date(value) >= from && new Date(value) < to
 
@@ -243,7 +245,11 @@ export const buildPmKpi = ({
         if (new Date(project.completedAt) <= dueAt(project.deadline)) onTimeProjects += 1
       }
     }
-    const history = project.statusHistory || []
+    // Chỉ tính các lần đổi trạng thái do người dùng thực hiện: hệ thống tự hủy / tự tạm dừng
+    // (gói hết hạn, mọi gói đã hủy) không phải việc của PM nên không được trừ điểm
+    const history = (project.statusHistory || []).filter(
+      (entry) => !(entry.by == null && entry.byName === SYSTEM_ACTOR_NAME)
+    )
     if (history.some((entry) => entry.to === 'CANCELLED' && inRange(entry.at))) cancelled += 1
     if (history.some((entry) => entry.to === 'PAUSED' && inRange(entry.at))) paused += 1
     if (!Array.isArray(ledgerEvents)) {
@@ -256,10 +262,14 @@ export const buildPmKpi = ({
   }
 
   if (Array.isArray(ledgerEvents)) {
+    // Cùng định nghĩa với trang thống kê: tính theo kỳ đáo hạn, bỏ churn của kỳ đã được gia hạn muộn.
+    // ledgerEvents gồm cả sự kiện của PM khác (để nhận ra kỳ đã gia hạn muộn); chỉ đếm sự kiện của PM này.
+    const renewedDueKeys = buildRenewedDueKeys(ledgerEvents)
     for (const event of ledgerEvents) {
-      if (!inRange(event.occurredAt)) continue
-      if (event.eventType === 'RENEWAL') renewals += 1
-      else if (event.eventType === 'CHURN') churn += 1
+      if (leadId && String(event.leadId ?? '') !== String(leadId)) continue
+      const outcome = retentionOutcome(event, renewedDueKeys, inRange)
+      if (outcome === 'renewed') renewals += 1
+      else if (outcome === 'churned') churn += 1
     }
   }
 

@@ -21,5 +21,6 @@ export const MAX_RENEW_DURATION = 120 // số tháng / năm tối đa cho một 
 export const MIN_PASSWORD_LENGTH = 8
 export const MAX_PASSWORD_BYTES = 72 // bcrypt chỉ xử lý tối đa 72 byte
 export const BCRYPT_COST = 10
+export const ACCESS_TOKEN_TTL = '15m'
 
 export const SYSTEM_ACTOR_NAME = 'Hệ thống' // tên người thực hiện khi thao tác do hệ thống tự chạy

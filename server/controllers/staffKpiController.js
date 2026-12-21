@@ -174,10 +174,14 @@ const loadPmKpi = async (userId, from, to, now) => {
     Project.find({ leadId: userId, archivedAt: null })
       .select('status deadline completedAt createdAt statusHistory')
       .lean(),
+    // Lấy sự kiện của mọi PM có kỳ đáo hạn trong khoảng (không lọc theo leadId) để nhận ra churn đã được
+    // gia hạn muộn dù người gia hạn là PM khác; buildPmKpi chỉ đếm sự kiện thuộc PM này
     getActiveEventsFilter({
-      leadId: userId,
       eventType: { $in: ['RENEWAL', 'CHURN'] },
-      occurredAt: inRange,
+      $or: [
+        { previousEndDate: inRange },
+        { previousEndDate: null, occurredAt: inRange }, // dữ liệu cũ chưa có ngày đáo hạn
+      ],
     }),
   ])
   const activeProjectIds = new Set(
@@ -204,7 +208,9 @@ const loadPmKpi = async (userId, from, to, now) => {
     Card.find({ workspaceId: { $in: allIds }, 'tasks.completedAt': inRange })
       .select('tasks.isDone tasks.completedAt')
       .lean(),
-    FinancialEvent.find(activeLedgerFilter).select('eventType occurredAt').lean(),
+    FinancialEvent.find(activeLedgerFilter)
+      .select('eventType occurredAt previousEndDate serviceItemId lines.serviceItemId leadId')
+      .lean(),
   ])
 
   const doneColumnIds = await loadDoneColumnIds(uniqueIds(cards.map((c) => c.boardId)))
@@ -231,6 +237,7 @@ const loadPmKpi = async (userId, from, to, now) => {
     teamCardsDone,
     teamTasksDone,
     ledgerEvents,
+    leadId: userId,
   })
 }
 

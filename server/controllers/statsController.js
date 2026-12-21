@@ -7,8 +7,9 @@ import { getActiveEventsFilter } from '#utils/ledger.js'
 import { fail, ok } from '#utils/response.js'
 import { DAY_MS, VN_OFFSET_MS } from '#utils/time.js'
 import { toIdString } from '#utils/ids.js'
-import { buildRenewedDueKeys, isChurnRenewedLater } from '#utils/retention.js'
+import { buildRenewedDueKeys, retentionOutcome } from '#utils/retention.js'
 import { num } from '#utils/numbers.js'
+import { pickRenewalPricing } from '#utils/renewalPricing.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { hasPermission } from '#utils/permissions.js'
 
@@ -182,6 +183,7 @@ const getOverview = asyncHandler(async (req, res) => {
       .lean(),
     Service.find().lean(),
   ])
+  const packagesByService = new Map(services.map((svc) => [toIdString(svc._id), svc.packages || []]))
   const liveItems = new Map(
     liveProjects.flatMap((p) => (p.serviceItems || []).map((i) => [toIdString(i._id), i]))
   )
@@ -235,6 +237,7 @@ const getOverview = asyncHandler(async (req, res) => {
 
   // CHURN của kỳ đáo hạn đã được gia hạn lại (muộn) không tính là churn nữa
   const renewedDueKeys = buildRenewedDueKeys(events)
+  const dueInRange = (date) => inRange(date, from, to)
 
   for (const event of events) {
     const customerId = toIdString(event.customerId)
@@ -255,8 +258,7 @@ const getOverview = asyncHandler(async (req, res) => {
       eventVendor || firstServiceLine?.vendorId?.name || eventItem?.vendorId?.name
 
     if (event.eventType === 'CHURN') {
-      if (isChurnRenewedLater(event, renewedDueKeys)) continue
-      if (inRange(event.previousEndDate || event.occurredAt, from, to)) {
+      if (retentionOutcome(event, renewedDueKeys, dueInRange) === 'churned') {
         retention.due++
         retention.churned++
         if (serviceId) {
@@ -273,7 +275,7 @@ const getOverview = asyncHandler(async (req, res) => {
       continue
     }
 
-    if (event.eventType === 'RENEWAL' && inRange(event.previousEndDate, from, to)) {
+    if (retentionOutcome(event, renewedDueKeys, dueInRange) === 'renewed') {
       retention.due++
       retention.renewed++
       if (serviceId) {
@@ -373,7 +375,11 @@ const getOverview = asyncHandler(async (req, res) => {
       if (!running) continue
 
       service.running++
-      const monthlyMrr = num(item.sellingPrice) / (item.durationUnit === 'YEAR' ? 12 : 1)
+      // Chu kỳ đang chạy: lần gia hạn gần nhất (giá tại thời điểm gia hạn) hoặc chính gói nếu chưa gia hạn.
+      // Gói đã gia hạn có thể khác giá gốc nên MRR không được lấy giá gốc của gói.
+      const latestRenewal = item.renewals?.[item.renewals.length - 1]
+      const cycle = latestRenewal ?? item
+      const monthlyMrr = num(cycle.sellingPrice) / (item.durationUnit === 'YEAR' ? 12 : 1)
       if (item.cancelAtEnd) {
         scheduledChurnMrr += monthlyMrr
         continue
@@ -381,9 +387,10 @@ const getOverview = asyncHandler(async (req, res) => {
 
       mrr += monthlyMrr
       const days = (new Date(item.endDate) - now) / DAY_MS
-      const latestRenewal = item.renewals?.[item.renewals.length - 1]
       const duration = num(latestRenewal?.duration || item.duration || 1)
-      const value = num(item.sellingPrice) * duration
+      // Dự báo lần gia hạn tới: hệ thống sẽ tính theo giá hiện hành trong danh mục (xem pickRenewalPricing)
+      const nextPricing = pickRenewalPricing(item, packagesByService.get(toIdString(item.serviceId)))
+      const value = num(nextPricing.sellingPrice) * duration
       const upcomingItem = {
         projectId: toIdString(project._id),
         serviceItemId: toIdString(item._id),
