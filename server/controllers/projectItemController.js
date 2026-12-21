@@ -21,6 +21,7 @@ import {
 import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#utils/financials.js'
 import {
   buildSupersededEventCopies,
+  findChurnEventsOfPeriod,
   getActiveProjectEvents,
   recordLedgerEvents,
 } from '#utils/ledger.js'
@@ -352,6 +353,8 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
       event.previousEndDate &&
       new Date(event.previousEndDate).getTime() === previousEnd.getTime()
   )
+  // CHURN của kỳ vừa bị gỡ (hết hạn sau lần gia hạn) không còn đúng nữa nên phải thay bằng ADJUSTMENT rỗng
+  const staleChurnEvents = findChurnEventsOfPeriod(activeEvents, itemId, [newEnd])
   const addedTotal = Math.round(addVat(serviceCycleAmounts(renewal).revenue, renewal.vatRate))
   const packageName = item.packageName
   const duration = renewal.duration
@@ -421,6 +424,27 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
           session,
         })
       }
+    }
+
+    if (staleChurnEvents.length > 0) {
+      const copies = buildSupersededEventCopies(
+        staleChurnEvents,
+        {
+          projectId: project._id,
+          projectName: project.projectName,
+          customerId: project.customerId,
+          customerName: customer.fullName,
+        },
+        new Map(staleChurnEvents.map((event) => [String(event._id), { lines: [] }]))
+      ).map((copy) => ({
+        ...copy,
+        eventType: 'ADJUSTMENT',
+        isInitial: false,
+        invoiceId: null,
+        serviceItemId: null,
+        previousEndDate: null,
+      }))
+      await FinancialEvent.insertMany(copies, { session })
     }
   })
 
