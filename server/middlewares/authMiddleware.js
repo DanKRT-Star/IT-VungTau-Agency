@@ -14,7 +14,7 @@ export const protectedRoute = async (req, res, next) => {
 
     let decoded
     try {
-      decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET)
+      decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, { algorithms: ['HS256'] })
     } catch {
       return fail(res, StatusCodes.UNAUTHORIZED, 'Access token hết hạn hoặc không hợp lệ')
     }

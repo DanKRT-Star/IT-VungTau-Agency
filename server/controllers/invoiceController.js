@@ -2,7 +2,7 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
-import { fail, ok } from '#utils/response.js'
+import { fail, ok, okPaged } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
@@ -49,11 +49,7 @@ const getInvoices = asyncHandler(async (req, res) => {
     Invoice.countDocuments(filter),
   ])
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data: invoices,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, invoices, buildPaginationMeta(paging, total))
 })
 
 const getInvoiceById = asyncHandler(async (req, res) => {

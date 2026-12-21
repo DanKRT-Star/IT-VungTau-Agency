@@ -4,7 +4,7 @@ import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import User from '#models/User.js'
 import Card from '#models/Card.js'
-import { fail, ok } from '#utils/response.js'
+import { fail, ok, send } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { WORKSPACE_MEMBER_ROLES, isManagerRole } from '#utils/workspaceAccess.js'
 import { getWorkspaceMembersList } from '#services/workspaceService.js'
@@ -253,14 +253,13 @@ const addMembersBulk = asyncHandler(async (req, res) => {
   }
 
   // 201 nếu thêm được ít nhất 1 người, 200 nếu không ai được thêm
-  return res.status(added.length > 0 ? StatusCodes.CREATED : StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     data: {
       members: await getWorkspaceMembersList(workspaceId),
       addedCount: added.length,
       skipped,
     },
-  })
+  }, added.length > 0 ? StatusCodes.CREATED : StatusCodes.OK)
 })
 
 export { listMembers, addMember, addMembersBulk, updateMemberRole, removeMember }

@@ -4,7 +4,7 @@ import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
-import { fail, ok } from '#utils/response.js'
+import { fail, ok, send } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { parseDeadline } from '#utils/time.js'
 import { ORDER_STEP, ensureBoard } from '#utils/board.js'
@@ -56,10 +56,7 @@ const respondWithCard = async (res, cardId, workspaceId, status = StatusCodes.OK
     CardComment.countDocuments({ cardId, workspaceId }),
   ])
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
-  return res.status(status).json({
-    success: true,
-    data: serializeCard(card, commentCount),
-  })
+  return ok(res, serializeCard(card, commentCount), status)
 }
 
 const logCardAction = async (req, action, summary, details) => {
@@ -125,7 +122,7 @@ const listBoardCards = handle(async (req, res) => {
 
   const data = cards.map((card) => serializeCard(card, commentMap.get(String(card._id)) || 0))
 
-  return res.status(StatusCodes.OK).json({ success: true, data })
+  return ok(res, data)
 })
 
 // GET /workspace/:id/board/cards/:cardId
@@ -144,8 +141,7 @@ const getCardDetail = handle(async (req, res) => {
     .populate('authorId', USER_SELECT)
     .sort({ createdAt: 1 })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     data: {
       card: serializeCard(card, comments.length),
       comments: comments.map(serializeComment),
@@ -566,6 +562,11 @@ const updateCardTask = handle(async (req, res) => {
   const task = card.tasks.id(taskId)
   if (!task) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy task')
 
+  // Người chỉ xem (VIEWER) không được sửa task, kể cả khi vẫn còn trong danh sách người được gán của thẻ
+  if (isViewerMember(req)) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Bạn chỉ có quyền xem, không thể cập nhật task')
+  }
+
   const workspaceRole = req.workspaceAccess.role
   const isManager = isManagerRole(workspaceRole)
   const isCardAssignee = (card.assignees || []).some((id) => sameId(id, req.user._id))
@@ -644,6 +645,10 @@ const deleteCardTask = handle(async (req, res) => {
 
   const task = card.tasks.id(taskId)
   if (!task) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy task')
+
+  if (isViewerMember(req)) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Bạn chỉ có quyền xem, không thể xóa task')
+  }
 
   const workspaceRole = req.workspaceAccess.role
   const isManager = isManagerRole(workspaceRole)

@@ -1,4 +1,4 @@
-import { StatusCodes } from 'http-status-codes'
+import { send } from '#utils/response.js'
 import { getPermissionCatalog } from '#utils/permissions.js'
 
 // GET /auth/permissions
@@ -6,4 +6,4 @@ import { getPermissionCatalog } from '#utils/permissions.js'
 //   { groups: [{ key, label, permissions: [{ key, label, description?, trait? }] }],
 //     presets: { pm: { label, permissions: [...] }, ... } }
 export const getPermissionCatalogHandler = (req, res) =>
-  res.status(StatusCodes.OK).json({ success: true, ...getPermissionCatalog() })
+  send(res, getPermissionCatalog())

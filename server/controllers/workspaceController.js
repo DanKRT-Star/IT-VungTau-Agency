@@ -15,7 +15,7 @@ import {
 } from '#utils/workspaceAccess.js'
 import { ensureBoard, serializeBoard } from '#utils/board.js'
 import { sameId } from '#utils/ids.js'
-import { fail, ok } from '#utils/response.js'
+import { fail, ok, okPaged } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -248,11 +248,7 @@ const listWorkspaces = handle(async (req, res) => {
     }
   })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, data, buildPaginationMeta(paging, total))
 })
 
 // GET /workspace/:id

@@ -6,10 +6,10 @@ export const SUPPORTER_ROLES = ['pm', 'sales']
 const supporterSchema = new mongoose.Schema(
   {
     role: { type: String, enum: SUPPORTER_ROLES, required: true }, // PM hoặc kinh doanh của nhà cung cấp
-    fullName: { type: String, required: true, trim: true },
-    phone: { type: String, required: true, trim: true },
-    email: { type: String, default: '', trim: true, lowercase: true }, // không bắt buộc
-    note: { type: String, default: '', trim: true },
+    fullName: { type: String, required: true, trim: true, maxlength: 300 },
+    phone: { type: String, required: true, trim: true, maxlength: 30 },
+    email: { type: String, default: '', trim: true, lowercase: true, maxlength: 254 }, // không bắt buộc
+    note: { type: String, default: '', trim: true, maxlength: 1000 },
   },
   { timestamps: true }
 )

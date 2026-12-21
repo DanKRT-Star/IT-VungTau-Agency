@@ -3,7 +3,7 @@ import { StatusCodes } from 'http-status-codes'
 import Session from '#models/Session.js'
 import StaffPresence from '#models/StaffPresence.js'
 import User from '#models/User.js'
-import { fail } from '#utils/response.js'
+import { fail, send, noContent } from '#utils/response.js'
 import { sessionTokenFilter } from '#utils/refreshToken.js'
 import {
   closeOpenPresence,
@@ -69,7 +69,7 @@ const recordPresenceHeartbeat = asyncHandler(async (req, res) => {
     await currentPresence.save()
   }
 
-  return res.sendStatus(StatusCodes.NO_CONTENT)
+  return noContent(res)
 })
 
 const getStaffPresence = asyncHandler(async (req, res) => {
@@ -117,8 +117,7 @@ const getStaffPresence = asyncHandler(async (req, res) => {
     }))
     .filter((period) => period.endedAt == null || period.endedAt >= from)
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     user: {
       _id: user._id,
       username: user.username,

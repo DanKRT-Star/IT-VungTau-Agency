@@ -4,7 +4,7 @@ import Vendor from '#models/Vendor.js'
 import Supporter, { SUPPORTER_ROLES } from '#models/Supporter.js'
 import Service from '#models/Service.js'
 import Project from '#models/Project.js'
-import { fail, ok, okMessage } from '#utils/response.js'
+import { fail, ok, okPaged, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
 import { toIdList } from '#utils/supportStaff.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
@@ -131,11 +131,7 @@ const getVendors = asyncHandler(async (req, res) => {
     Vendor.countDocuments(filter),
   ])
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data: vendors,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, vendors, buildPaginationMeta(paging, total))
 })
 
 const getVendorById = asyncHandler(async (req, res) => {

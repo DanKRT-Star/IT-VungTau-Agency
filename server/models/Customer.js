@@ -17,10 +17,18 @@ const customerSchema = new mongoose.Schema(
       default: 'individual',
       required: true,
     },
-    fullName: { type: String, required: true, trim: true }, // họ tên hoặc tên doanh nghiệp
-    phone: { type: String, required: true, trim: true },
-    email: { type: String, required: true, trim: true, lowercase: true },
-    address: { type: String, default: '', trim: true },
+    fullName: { type: String, required: true, trim: true, maxlength: 300 }, // họ tên hoặc tên doanh nghiệp
+    phone: { type: String, required: true, trim: true, maxlength: 30 },
+    // Một địa chỉ duy nhất: chặn dấu phẩy / chấm phẩy / khoảng trắng vì SMTP hiểu đó là nhiều người nhận
+    email: {
+      type: String,
+      required: true,
+      trim: true,
+      lowercase: true,
+      maxlength: 254,
+      match: [/^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+$/, 'Email không hợp lệ'],
+    },
+    address: { type: String, default: '', trim: true, maxlength: 500 },
 
     // Nhân viên của công ty phụ trách khách hàng: đúng 1 PM + 1 nhân viên kinh doanh.
     // Kiểm tra vai trò ở controller (validateSupportStaff) vì cần truy vấn User; khách hàng cũ có thể đang để trống.

@@ -2,7 +2,7 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Workspace from '#models/Workspace.js'
 import Card from '#models/Card.js'
-import { fail } from '#utils/response.js'
+import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { MAX_COLUMNS, ORDER_STEP, ensureBoard, serializeBoard } from '#utils/board.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -18,7 +18,7 @@ const sameName = (a, b) => a.toLowerCase() === b.toLowerCase()
 const loadBoard = (req) => ensureBoard(req.workspaceAccess.workspaceId, req.user?._id)
 
 const respondWithBoard = (res, board, status = StatusCodes.OK) =>
-  res.status(status).json({ success: true, data: serializeBoard(board) })
+  ok(res, serializeBoard(board), status)
 
 const logColumnAction = async (req, action, summary, details) => {
   const workspace = await Workspace.findById(req.workspaceAccess.workspaceId).select('name').lean()
@@ -67,10 +67,7 @@ const getBoard = handle(async (req, res) => {
   // để trang bảng không cần tải cả danh sách workspace
   const { members, ...workspace } = await loadWorkspaceMeta(workspaceId, req.user, role)
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data: { ...serializeBoard(board), members, workspace },
-  })
+  return ok(res, { ...serializeBoard(board), members, workspace })
 })
 
 // POST /workspace/:id/board/columns   body: { name, isDone? }

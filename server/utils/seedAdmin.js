@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt'
 import User from '#models/User.js'
+import logger from '#utils/logger.js'
 
 export const ensureInitialAdmin = async () => {
   try {
@@ -11,7 +12,7 @@ export const ensureInitialAdmin = async () => {
     // NODE_ENV trống hoặc giá trị khác (vd quên cấu hình trên server) thì bắt buộc có SEED_ADMIN_PASSWORD.
     const isLocalEnv = ['development', 'test'].includes(process.env.NODE_ENV)
     if (!rawPassword && !isLocalEnv) {
-      console.error('[Seed] Thiếu SEED_ADMIN_PASSWORD, bỏ qua việc tạo admin ban đầu.')
+      logger.error('[Seed] Thiếu SEED_ADMIN_PASSWORD, bỏ qua việc tạo admin ban đầu.')
       return
     }
     const password = rawPassword || 'Admin@123456'
@@ -22,7 +23,7 @@ export const ensureInitialAdmin = async () => {
 
     const duplicate = await User.findOne({ $or: [{ username }, { email }] })
     if (duplicate) {
-      console.warn(
+      logger.warn(
         `Chưa có admin, nhưng "${duplicate.username}" đã tồn tại với role "${duplicate.role}". ` +
           'Hãy đổi SEED_ADMIN_USERNAME/EMAIL hoặc nâng quyền thủ công.'
       )
@@ -39,8 +40,8 @@ export const ensureInitialAdmin = async () => {
       isActive: true,
     })
 
-    console.log(`Đã khởi tạo tài khoản admin mặc định: "${username}".`)
+    logger.info(`Đã khởi tạo tài khoản admin mặc định: "${username}".`)
   } catch (error) {
-    console.error('Lỗi khi seed tài khoản admin ban đầu:', error)
+    logger.error('Lỗi khi seed tài khoản admin ban đầu:', error)
   }
 }

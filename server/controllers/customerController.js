@@ -9,7 +9,7 @@ import { getCustomerScope } from '#utils/customerAccess.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
-import { fail, ok, okMessage } from '#utils/response.js'
+import { fail, ok, okPaged, okMessage } from '#utils/response.js'
 import {
   SUPPORT_STAFF_ROLES,
   sameIdSet,
@@ -179,11 +179,7 @@ const getCustomers = asyncHandler(async (req, res) => {
     Customer.countDocuments(filter),
   ])
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data: customers,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, customers, buildPaginationMeta(paging, total))
 })
 
 // Danh sách nhân viên có thể phụ trách khách hàng, tách sẵn theo vai trò (PM / kinh doanh).
