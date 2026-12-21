@@ -74,6 +74,9 @@ export const getAuditChanges = (before, after, fields) =>
     return [{ field, before: previousValue, after: nextValue }]
   })
 
+// Nhật ký đăng nhập thất bại tự xóa sau từng ấy ngày (các nhật ký khác giữ vĩnh viễn)
+const FAILED_LOGIN_RETENTION_MS = 180 * 24 * 60 * 60 * 1000
+
 export const recordAuditLog = async ({
   req,
   actorId = null,
@@ -96,6 +99,10 @@ export const recordAuditLog = async ({
       targetName: targetName ? String(targetName).slice(0, 300) : undefined,
       outcome,
       occurredAt,
+      expiresAt:
+        outcome === 'failure' && String(action).startsWith('AUTH_')
+          ? new Date(new Date(occurredAt).getTime() + FAILED_LOGIN_RETENTION_MS)
+          : undefined,
       summary: summary ? String(summary).slice(0, 500) : undefined,
       reason: reason ? String(reason).slice(0, 1000) : undefined,
       details: details == null ? null : sanitize(details),

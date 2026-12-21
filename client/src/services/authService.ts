@@ -5,12 +5,11 @@ import type {
   SignInResponse,
   SignInSuccessResponse,
 } from '../types/auth'
+import { API_BASE_URL } from '../configs/api'
 
 // Instance riêng, không interceptor, không import store (tránh vòng import)
 const authClient = axios.create({
-  baseURL:
-    import.meta.env.VITE_API_URL ||
-    (import.meta.env.DEV ? 'http://localhost:5000/api/v1' : '/api/v1'),
+  baseURL: API_BASE_URL,
   withCredentials: true,
 })
 

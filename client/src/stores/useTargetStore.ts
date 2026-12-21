@@ -5,6 +5,9 @@ import { targetService } from '../services/targetService'
 import { getApiErrorMessage } from '../utils/apiError'
 import type { TargetStoreState } from '../types/store'
 
+// Chỉ nhận kết quả của lần tải mới nhất (đổi tuần / tháng liên tục thì phản hồi cũ không được ghi đè)
+let latestTargetsRequestId = 0
+
 export const useTargetStore = create<TargetStoreState>()((set, get) => ({
   frequency: 'WEEKLY',
   periodKey: '',
@@ -29,9 +32,11 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
 
   fetchTargets: async (frequency, period) => {
     const targetFreq = frequency ?? get().frequency
+    const requestId = ++latestTargetsRequestId
     try {
       set({ loading: true, error: null, frequency: targetFreq })
       const data = await targetService.listTargets(targetFreq, period)
+      if (requestId !== latestTargetsRequestId) return
       set({
         frequency: data.frequency,
         periodKey: data.periodKey,
@@ -39,6 +44,7 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
         loading: false,
       })
     } catch (error) {
+      if (requestId !== latestTargetsRequestId) return
       console.error('Lỗi xảy ra khi fetchTargets:', error)
       const message = getApiErrorMessage(error, 'Lỗi tải chỉ tiêu định kỳ')
       set({ loading: false, error: message })
