@@ -20,6 +20,7 @@ const buildInvoiceData = ({
     const netSubtotal = line.revenue - line.discountExVat
     const vatAmount = amount((netSubtotal * line.vatRate) / 100)
     return {
+      lineId: line.lineId ?? null,
       description: line.description,
       quantity: line.quantity,
       unit: line.unit,
@@ -55,6 +56,7 @@ const buildInvoiceData = ({
 }
 
 const serviceItemLine = (item) => ({
+  lineId: `${item._id}:sale`,
   description: item.packageName,
   quantity: Number(item.duration),
   unit: unitLabel(item.durationUnit),
@@ -80,6 +82,7 @@ export const buildSaleInvoiceData = (project, customer, issuedAt = new Date()) =
   const lines = []
   if (Number(project.websiteDevFee || 0) > 0) {
     lines.push({
+      lineId: 'web',
       description: 'Phí làm web',
       quantity: 1,
       unit: 'dịch vụ',
@@ -124,6 +127,7 @@ export const buildBatchRenewalInvoiceData = (
     sourceType: 'RENEWAL',
     issuedAt,
     lines: renewals.map(({ item, renewal }) => ({
+      lineId: `${item._id}:renewal:${renewal._id}`,
       description: item.packageName,
       quantity: Number(renewal.duration),
       unit: unitLabel(renewal.durationUnit),
@@ -167,6 +171,9 @@ export const buildInvoiceAdjustment = (invoice, rebuilt) => {
     after,
     delta,
     afterItems: (rebuilt.items || []).map((item) => ({
+      lineId: item.lineId ?? null,
+      periodStart: item.periodStart ?? null,
+      periodEnd: item.periodEnd ?? null,
       description: item.description,
       quantity: item.quantity,
       unit: item.unit,
@@ -182,6 +189,7 @@ export const buildInvoiceAdjustment = (invoice, rebuilt) => {
 
 // Dòng của hóa đơn gia hạn ứng với một lần gia hạn (hóa đơn không lưu id gói nên đối chiếu theo nội dung)
 export const isRenewalInvoiceLine = (line, item, renewal) =>
+  line.lineId ? line.lineId === `${item._id}:renewal:${renewal._id}` :
   String(line.description) === String(item.packageName) &&
   Number(line.quantity) === Number(renewal.duration) &&
   Number(line.unitPrice) === Math.round(Number(renewal.sellingPrice)) &&

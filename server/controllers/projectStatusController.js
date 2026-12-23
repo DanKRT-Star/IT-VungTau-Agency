@@ -1,3 +1,4 @@
+import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
 import { fail, ok } from '#utils/response.js'
@@ -19,7 +20,7 @@ const REASON_REQUIRED_STATUSES = ['PAUSED', 'CANCELLED']
 const PROJECT_CANCEL_ITEM_REASON = 'Dự án bị hủy'
 const LIVE_ITEM_STATUSES = ['ACTIVE', 'EXPIRING_SOON']
 
-const markItemsCancelledWithProject = (projectId, now) =>
+const markItemsCancelledWithProject = (projectId, now, session) =>
   Project.updateOne(
     { _id: projectId },
     {
@@ -31,13 +32,14 @@ const markItemsCancelledWithProject = (projectId, now) =>
       $inc: { __v: 1 }, // optimisticConcurrency: để save() đang giữ bản cũ bị từ chối thay vì ghi đè
     },
     {
+      session,
       arrayFilters: [
         { 'item.status': { $in: LIVE_ITEM_STATUSES }, 'item.cancelAtEnd': { $ne: true } },
       ],
     }
   )
 
-const restoreItemsCancelledWithProject = (projectId) =>
+const restoreItemsCancelledWithProject = (projectId, session) =>
   Project.updateOne(
     { _id: projectId },
     {
@@ -49,6 +51,7 @@ const restoreItemsCancelledWithProject = (projectId) =>
       $inc: { __v: 1 },
     },
     {
+      session,
       arrayFilters: [
         {
           'item.status': { $in: LIVE_ITEM_STATUSES },
@@ -115,7 +118,10 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
   const fromLabel = PROJECT_STATUS_LABELS[current.status]
   const toLabel = PROJECT_STATUS_LABELS[nextStatus]
 
-  const updated = await Project.findOneAndUpdate(
+  let updated
+  try {
+    await mongoose.connection.transaction(async (session) => {
+  updated = await Project.findOneAndUpdate(
     { _id: current._id, status: current.status },
     {
       $set: { status: nextStatus, completedAt, completedLeadId, autoPaused: false },
@@ -136,24 +142,23 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
         },
       },
     },
-    { returnDocument: 'after' }
+    { returnDocument: 'after', session }
   ).select('status completedAt')
   if (!updated) {
-    return fail(
-      res,
-      StatusCodes.CONFLICT,
-      'Trạng thái dự án vừa được người khác thay đổi, vui lòng tải lại'
-    )
+    const error = new Error('Trạng thái dự án vừa được người khác thay đổi, vui lòng tải lại')
+    error.status = StatusCodes.CONFLICT
+    throw error
   }
 
   if (nextStatus === 'CANCELLED') {
-    await markItemsCancelledWithProject(current._id, now)
+    await markItemsCancelledWithProject(current._id, now, session)
   } else if (current.status === 'CANCELLED') {
-    await restoreItemsCancelledWithProject(current._id)
+    await restoreItemsCancelledWithProject(current._id, session)
   }
 
   await recordAuditLog({
     req,
+    session,
     action: 'PROJECT_STATUS_CHANGE',
     targetType: 'Project',
     targetId: current._id,
@@ -162,6 +167,11 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     details: { from: current.status, to: nextStatus, reason },
   })
 
+    })
+  } catch (error) {
+    if (error.status === StatusCodes.CONFLICT) return fail(res, error.status, error.message)
+    throw error
+  }
   return ok(res, {
     projectId: String(current._id),
     status: updated.status,

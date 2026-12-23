@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 
 const invoiceItemSchema = new mongoose.Schema(
   {
+    lineId: { type: String, default: null },
     description: { type: String, required: true, trim: true },
     quantity: { type: Number, required: true, min: 0 },
     unit: { type: String, default: 'gói' },

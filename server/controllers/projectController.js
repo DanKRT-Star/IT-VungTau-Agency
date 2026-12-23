@@ -12,6 +12,7 @@ import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import { fail, ok, okMessage } from '#utils/response.js'
 import { getProjectScope, roleFromScope, serializeProject } from '#utils/projectAccess.js'
+import { lockInvoice } from '#utils/invoiceLock.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { buildDefaultBoard } from '#utils/board.js'
 import {
@@ -72,20 +73,21 @@ const normalizeWorkspaceName = (value) =>
 
 // Đổi PM phụ trách dự án thì đồng bộ lead của workspace đang liên kết (nếu có):
 // PM cũ về MEMBER, PM mới lên LEAD. Xóa hàm này nếu muốn lead workspace hoàn toàn độc lập.
-const syncLinkedWorkspaceLead = async (projectId, { previousLeadId, nextLeadId }, actorId) => {
-  const workspace = await Workspace.findOne({ projectId, archivedAt: null }).select('_id').lean()
+const syncLinkedWorkspaceLead = async (projectId, { previousLeadId, nextLeadId }, actorId, session) => {
+  const workspace = await Workspace.findOne({ projectId, archivedAt: null }).select('_id').session(session).lean()
   if (!workspace) return
   if (previousLeadId) {
     await WorkspaceMember.updateOne(
       { workspaceId: workspace._id, userId: previousLeadId, role: 'LEAD' },
-      { $set: { role: 'MEMBER' } }
+      { $set: { role: 'MEMBER' } },
+      { session }
     )
   }
   if (nextLeadId) {
     await WorkspaceMember.updateOne(
       { workspaceId: workspace._id, userId: nextLeadId },
       { $set: { role: 'LEAD' }, $setOnInsert: { addedBy: actorId ?? null } },
-      { upsert: true }
+      { upsert: true, session }
     )
   }
 }
@@ -226,35 +228,35 @@ const createProject = asyncHandler(async (req, res) => {
       },
       session
     )
-  })
-
-  await recordAuditLog({
-    req,
-    action: 'PROJECT_CREATE',
-    targetType: 'Project',
-    targetId: project._id,
-    targetName: project.projectName,
-    summary: `Tạo dự án "${project.projectName}"`,
-    details: {
-      projectName: project.projectName,
-      customerId: project.customerId,
-      itemCount: project.serviceItems.length,
-      workspaceId,
-      changes: [
-        { field: 'projectName', before: null, after: project.projectName },
-        { field: 'customerId', before: null, after: project.customerId },
-        { field: 'websiteDevFee', before: null, after: project.websiteDevFee },
-        { field: 'websiteDevCost', before: null, after: project.websiteDevCost },
-        { field: 'discount', before: null, after: project.discount },
-        ...project.serviceItems.map((item, index) => ({
-          field: `Gói dịch vụ ${index + 1}`,
-          before: null,
-          after:
-            `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
-            `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`,
-        })),
-      ],
-    },
+    await recordAuditLog({
+      session,
+      req,
+      action: 'PROJECT_CREATE',
+      targetType: 'Project',
+      targetId: project._id,
+      targetName: project.projectName,
+      summary: `Tạo dự án "${project.projectName}"`,
+      details: {
+        projectName: project.projectName,
+        customerId: project.customerId,
+        itemCount: project.serviceItems.length,
+        workspaceId,
+        changes: [
+          { field: 'projectName', before: null, after: project.projectName },
+          { field: 'customerId', before: null, after: project.customerId },
+          { field: 'websiteDevFee', before: null, after: project.websiteDevFee },
+          { field: 'websiteDevCost', before: null, after: project.websiteDevCost },
+          { field: 'discount', before: null, after: project.discount },
+          ...project.serviceItems.map((item, index) => ({
+            field: `Gói dịch vụ ${index + 1}`,
+            before: null,
+            after:
+              `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
+              `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`,
+          })),
+        ],
+      },
+    })
   })
 
   return respondWithProject(res, project._id, StatusCodes.CREATED)
@@ -399,6 +401,13 @@ const updateProject = asyncHandler(async (req, res) => {
     serviceItems: current.serviceItems.map((item) => item.toObject()),
   }
   const payload = pick(req.body, PROJECT_FIELDS)
+  if (Array.isArray(req.body.serviceItems)) {
+    const existingIds = new Set(current.serviceItems.map(item => String(item._id)))
+    const ids = req.body.serviceItems.map(item => item?._id ? String(item._id) : '')
+    if (ids.some(id => !existingIds.has(id)) || new Set(ids).size !== ids.length) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Không thêm gói qua API sửa dự án; vui lòng dùng chức năng thêm gói')
+    }
+  }
   if (Object.hasOwn(payload, 'deadline')) {
     const parsed = parseDeadline(payload.deadline)
     if (parsed.error) {
@@ -635,6 +644,14 @@ const updateProject = asyncHandler(async (req, res) => {
         (item) => item.isInitial !== false && !addedItemIds.has(String(item._id))
       )
 
+      // Legacy non-empty adjustments may already be reflected in the project
+      // snapshot. Rebuilding SALE on top of them could double-count. Do not
+      // silently erase them or guess: require reconciliation first.
+      if (financialValuesChanged && activeEvents.some(ev => ev.eventType === 'ADJUSTMENT' && ev.lines?.length)) {
+        const error = new Error('Dự án có bút toán điều chỉnh tài chính cần đối soát trước khi sửa giá trị')
+        error.status = StatusCodes.CONFLICT
+        throw error
+      }
       const overridesById = new Map()
       if (financialValuesChanged) {
         if (initialSaleEvent) {
@@ -654,14 +671,11 @@ const updateProject = asyncHandler(async (req, res) => {
             overridesById.set(String(ev._id), { lines: [] })
           }
         }
-        for (const ev of activeEvents) {
-          if (ev.eventType === 'ADJUSTMENT') {
-            overridesById.set(String(ev._id), { lines: [] })
-          }
-        }
+        // Keep existing adjustment lines (including empty reversal markers).
       }
 
       await current.save({ session })
+      if (leadChange) await syncLinkedWorkspaceLead(current._id, leadChange, req.user._id, session)
 
       // Sao chép toàn bộ sự kiện đang có hiệu lực sang bản ghi mới với supersedes trỏ về bản gốc
       if (activeEvents.length > 0) {
@@ -700,7 +714,13 @@ const updateProject = asyncHandler(async (req, res) => {
         if (item) addedInvoiceItemsMap.get(invKey).push(item)
       }
 
-      const invoices = await Invoice.find({ projectId: current._id }).session(session)
+      const invoiceIds = await Invoice.find({ projectId: current._id }).sort({ _id: 1 }).select('_id').session(session).lean()
+      const invoices = []
+      for (const { _id } of invoiceIds) {
+        const invoice = await lockInvoice(_id, session, { projectId: current._id })
+        if (!invoice) throw new Error('Hóa đơn dự án đã thay đổi, vui lòng tải lại')
+        invoices.push(invoice)
+      }
       const adjustmentDocs = []
 
       // Mốc so sánh của hóa đơn đã thanh toán = phiếu điều chỉnh gần nhất (nếu có), không phải hóa đơn gốc,
@@ -789,18 +809,10 @@ const updateProject = asyncHandler(async (req, res) => {
         await InvoiceAdjustment.insertMany(adjustmentDocs, { session })
         adjustmentsCreated = adjustmentDocs.map((doc) => doc.adjustmentNumber)
       }
-    })
-  } else {
-    await current.save()
-  }
 
-  if (leadChange) {
-    await syncLinkedWorkspaceLead(current._id, leadChange, req.user._id)
-  }
-
-  if (changes.length > 0 || reason) {
     await recordAuditLog({
       req,
+      session,
       action: 'PROJECT_UPDATE',
       targetType: 'Project',
       targetId: current._id,
@@ -813,7 +825,13 @@ const updateProject = asyncHandler(async (req, res) => {
         ...(adjustmentsCreated.length > 0 ? { invoiceAdjustments: adjustmentsCreated } : {}),
       },
     })
+    })
+  } else {
+    await current.save()
   }
+
+
+
 
   return respondWithProject(res, current._id)
 })
@@ -855,15 +873,16 @@ const deleteProject = asyncHandler(async (req, res) => {
     // Workspace là thực thể độc lập: giữ nguyên bảng, thẻ, thành viên và chỉ gỡ liên kết với dự án
     await Workspace.updateMany({ projectId: project._id }, { $set: { projectId: null } }, { session })
     await Project.deleteOne({ _id: project._id }, { session })
-  })
   await recordAuditLog({
     req,
+    session,
     action: 'PROJECT_DELETE',
     targetType: 'Project',
     targetId: project._id,
     targetName: project.projectName,
     summary: `Xóa dự án "${project.projectName}"`,
     details: buildDeleteProjectAuditDetails(project),
+  })
   })
   return okMessage(res, 'Đã xóa dự án')
 })
@@ -911,10 +930,10 @@ const bulkDeleteProjects = asyncHandler(async (req, res) => {
         { session }
       )
       await Project.deleteMany({ _id: { $in: deletableObjectIds } }, { session })
-    })
     for (const project of deletable) {
       await recordAuditLog({
         req,
+        session,
         action: 'PROJECT_DELETE',
         targetType: 'Project',
         targetId: project._id,
@@ -923,6 +942,7 @@ const bulkDeleteProjects = asyncHandler(async (req, res) => {
         details: buildDeleteProjectAuditDetails(project),
       })
     }
+    })
   }
 
   return respondBulkDelete(res, {

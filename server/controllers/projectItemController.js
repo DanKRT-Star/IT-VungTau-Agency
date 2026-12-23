@@ -8,6 +8,7 @@ import FinancialEvent from '#models/FinancialEvent.js'
 import { processExpirationReminders } from '#jobs/expirationReminderJob.js'
 import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { lockInvoice } from '#utils/invoiceLock.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import {
   buildAddedItemsInvoiceData,
@@ -88,11 +89,11 @@ const executeRenewals = async (req, res, { project, customer, entries }) => {
       },
       session
     )
-  })
 
   for (const result of results) {
     await recordAuditLog({
       req,
+      session,
       action: 'SERVICE_ITEM_RENEW',
       targetType: 'Project',
       targetId: project._id,
@@ -113,6 +114,7 @@ const executeRenewals = async (req, res, { project, customer, entries }) => {
       },
     })
   }
+  })
 
   return respondWithProject(res, project._id)
 }
@@ -211,26 +213,26 @@ const addServiceItems = asyncHandler(async (req, res) => {
       },
       session
     )
-  })
-
-  await recordAuditLog({
-    req,
-    action: 'SERVICE_ITEM_ADD',
-    targetType: 'Project',
-    targetId: project._id,
-    targetName: project.projectName,
-    summary: `Thêm ${addedItems.length} gói dịch vụ mới vào dự án "${project.projectName}"`,
-    reason: reason || null,
-    details: {
-      projectName: project.projectName,
-      itemCount: addedItems.length,
-      invoiceNumber: invoice.invoiceNumber,
-      changes: addedItems.map(
-        (item) =>
-          `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
-          `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`
-      ),
-    },
+    await recordAuditLog({
+      session,
+      req,
+      action: 'SERVICE_ITEM_ADD',
+      targetType: 'Project',
+      targetId: project._id,
+      targetName: project.projectName,
+      summary: `Thêm ${addedItems.length} gói dịch vụ mới vào dự án "${project.projectName}"`,
+      reason: reason || null,
+      details: {
+        projectName: project.projectName,
+        itemCount: addedItems.length,
+        invoiceNumber: invoice.invoiceNumber,
+        changes: addedItems.map(
+          (item) =>
+            `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
+            `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`
+        ),
+      },
+    })
   })
 
   return respondWithProject(res, project._id)
@@ -249,8 +251,8 @@ const removeRenewalFromInvoice = async ({
   now,
   session,
 }) => {
-  const invoice = await Invoice.findById(invoiceId).session(session)
-  if (!invoice) return null
+  const invoice = await lockInvoice(invoiceId, session, { projectId: project._id, sourceType: 'RENEWAL' })
+  if (!invoice) throw Object.assign(new Error('Không tìm thấy hóa đơn gia hạn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
 
   if (invoice.paymentStatus === 'PAID') {
     const last = await InvoiceAdjustment.findOne({ invoiceId: invoice._id })
@@ -258,8 +260,10 @@ const removeRenewalFromInvoice = async ({
       .session(session)
       .lean()
     const baseline = last ? { ...last.after, items: last.afterItems } : invoice
-    const index = baseline.items.findIndex((line) => isRenewalInvoiceLine(line, item, renewal))
-    if (index < 0) return null
+    const matches = baseline.items.map((line, i) => isRenewalInvoiceLine(line, item, renewal) ? i : -1).filter(i => i >= 0)
+    if (matches.length > 1) throw Object.assign(new Error('Dòng hóa đơn gia hạn không xác định duy nhất; cần đối soát'), { status: StatusCodes.CONFLICT })
+    const index = matches[0] ?? -1
+    if (index < 0) throw Object.assign(new Error('Không tìm thấy dòng hóa đơn gia hạn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
 
     const remaining = baseline.items.filter((_, i) => i !== index)
     const adjustment = buildInvoiceAdjustment(baseline, {
@@ -292,8 +296,10 @@ const removeRenewalFromInvoice = async ({
     return { invoiceNumber: invoice.invoiceNumber, adjustmentNumber }
   }
 
-  const index = invoice.items.findIndex((line) => isRenewalInvoiceLine(line, item, renewal))
-  if (index < 0) return null
+  const matches = invoice.items.map((line, i) => isRenewalInvoiceLine(line, item, renewal) ? i : -1).filter(i => i >= 0)
+  if (matches.length > 1) throw Object.assign(new Error('Dòng hóa đơn gia hạn không xác định duy nhất; cần đối soát'), { status: StatusCodes.CONFLICT })
+  const index = matches[0] ?? -1
+  if (index < 0) throw Object.assign(new Error('Không tìm thấy dòng hóa đơn gia hạn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
 
   const remaining = invoice.items.filter((_, i) => i !== index).map((line) => line.toObject())
   if (remaining.length === 0) {
@@ -419,6 +425,7 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
       )
     }
 
+    if (!renewalEvent) throw Object.assign(new Error('Không tìm thấy sự kiện gia hạn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
     if (renewalEvent) {
       // Sổ cái bất biến: thay sự kiện gia hạn bằng một ADJUSTMENT rỗng (không còn dòng doanh thu / chi phí)
       const [copy] = buildSupersededEventCopies(
@@ -445,10 +452,11 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
         { session }
       )
 
+      if (!renewalEvent.invoiceId) throw Object.assign(new Error('Lần gia hạn thiếu hóa đơn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
       if (renewalEvent.invoiceId) {
         invoiceResult = await removeRenewalFromInvoice({
           invoiceId: renewalEvent.invoiceId,
-          item: { packageName },
+          item: { _id: item._id, packageName },
           renewal: removedRenewal,
           project,
           reason,
@@ -458,27 +466,27 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
         })
       }
     }
-  })
-
-  await recordAuditLog({
-    req,
-    action: 'SERVICE_ITEM_RENEWAL_REMOVE',
-    targetType: 'Project',
-    targetId: project._id,
-    targetName: `${project.projectName} / ${packageName}`,
-    summary: `Xóa lần gia hạn gói "${packageName}" (${duration} ${unitLabel(unit)})`,
-    reason: reason || null,
-    details: {
-      itemId: item._id,
-      packageName,
-      durationRemoved: duration,
-      durationUnit: unit,
-      restoredEndDate: previousEnd,
-      removedEndDate: newEnd,
-      removedTotal: addedTotal,
-      sellingPrice: removedRenewal.sellingPrice,
-      ...(invoiceResult ? { invoice: invoiceResult } : {}),
-    },
+    await recordAuditLog({
+      session,
+      req,
+      action: 'SERVICE_ITEM_RENEWAL_REMOVE',
+      targetType: 'Project',
+      targetId: project._id,
+      targetName: `${project.projectName} / ${packageName}`,
+      summary: `Xóa lần gia hạn gói "${packageName}" (${duration} ${unitLabel(unit)})`,
+      reason: reason || null,
+      details: {
+        itemId: item._id,
+        packageName,
+        durationRemoved: duration,
+        durationUnit: unit,
+        restoredEndDate: previousEnd,
+        removedEndDate: newEnd,
+        removedTotal: addedTotal,
+        sellingPrice: removedRenewal.sellingPrice,
+        ...(invoiceResult ? { invoice: invoiceResult } : {}),
+      },
+    })
   })
 
   return respondWithProject(res, project._id)
@@ -591,9 +599,11 @@ const cancelServiceItem = asyncHandler(async (req, res) => {
   })
 
   applyAutoStatus(project)
-  await project.save()
+  await mongoose.connection.transaction(async (session) => {
+    await project.save({ session })
   await recordAuditLog({
     req,
+    session,
     action: 'SERVICE_ITEM_CANCEL',
     targetType: 'Project',
     targetId: project._id,
@@ -607,6 +617,7 @@ const cancelServiceItem = asyncHandler(async (req, res) => {
       cancelAtEnd: item.cancelAtEnd,
       cancelledNow: isExpired,
     },
+  })
   })
   return respondWithProject(res, project._id)
 })
@@ -637,9 +648,11 @@ const undoCancelServiceItem = asyncHandler(async (req, res) => {
     ],
   })
 
-  await project.save()
+  await mongoose.connection.transaction(async (session) => {
+    await project.save({ session })
   await recordAuditLog({
     req,
+    session,
     action: 'SERVICE_ITEM_UNDO_CANCEL',
     targetType: 'Project',
     targetId: project._id,
@@ -652,6 +665,7 @@ const undoCancelServiceItem = asyncHandler(async (req, res) => {
       endDate: item.endDate,
       cancelAtEnd: false,
     },
+  })
   })
   return respondWithProject(res, project._id)
 })
