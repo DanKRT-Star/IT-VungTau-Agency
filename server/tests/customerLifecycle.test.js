@@ -20,8 +20,8 @@ test('getDeleteCustomerBlockReason blocks when customer has projects or UNPAID i
   assert.equal(getDeleteCustomerBlockReason({ projectCount: 0, unpaidInvoiceCount: 0 }), null)
 })
 
-test('getDeleteCustomerBlockReason blocks when an invoice adjustment is still uncollected', () => {
-  assert.match(getDeleteCustomerBlockReason({ unpaidAdjustmentCount: 1 }), /1 phiếu điều chỉnh/)
+test('getDeleteCustomerBlockReason blocks when an invoice still has an open balance', () => {
+  assert.match(getDeleteCustomerBlockReason({ openBalanceCount: 1 }), /1 hóa đơn còn chênh lệch/)
 })
 
 test('hasInvoiceCustomerFieldsChanged detects changes only in invoice display fields', () => {

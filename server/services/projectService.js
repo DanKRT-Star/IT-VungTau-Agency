@@ -448,6 +448,15 @@ export const attachRenewalPricing = async (projects, { ServiceModel = Service } 
   return projects
 }
 
+// Bấm đúp / gửi lại yêu cầu: cùng gói, cùng thời lượng, vừa gia hạn cách đây vài giây
+const DUPLICATE_RENEWAL_WINDOW_MS = 10 * 1000
+
+export const isDuplicateRenewal = (item, duration, now = new Date()) => {
+  const last = item?.renewals?.[item.renewals.length - 1]
+  if (!last?.renewedAt || Number(last.duration) !== Number(duration)) return false
+  return now.getTime() - new Date(last.renewedAt).getTime() < DUPLICATE_RENEWAL_WINDOW_MS
+}
+
 export const applyRenewal = (project, item, duration, now, reason, updatedBy, pricing = item) => {
   const previousEnd = new Date(item.endDate)
   const base = previousEnd > now ? previousEnd : now

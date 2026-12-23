@@ -1,5 +1,5 @@
 import api from './axios'
-import type { Invoice, InvoiceAdjustment } from '../types/invoice'
+import type { Invoice, InvoiceLedger } from '../types/invoice'
 import type { PaginatedResponse } from '../types/pagination'
 
 export interface InvoiceListParams {
@@ -34,16 +34,17 @@ export const invoiceService = {
     return res.data.data
   },
 
-  fetchAdjustments: async (invoiceId: string): Promise<InvoiceAdjustment[]> => {
+  fetchLedger: async (invoiceId: string): Promise<InvoiceLedger> => {
     const res = await api.get(`/invoices/${invoiceId}`)
-    return res.data.data.adjustments || []
+    const { adjustments = [], settlements = [], balance = 0 } = res.data.data
+    return { adjustments, settlements, balance }
   },
 
-  updateAdjustmentPayment: async (
-    id: string,
-    paymentStatus: Invoice['paymentStatus'],
-    reason?: string
-  ): Promise<void> => {
-    await api.patch(`/invoices/adjustments/${id}/payment-status`, { paymentStatus, reason })
+  createSettlement: async (invoiceId: string, expectedAmount: number, note?: string): Promise<void> => {
+    await api.post(`/invoices/${invoiceId}/settlements`, { expectedAmount, note })
+  },
+
+  reverseSettlement: async (invoiceId: string, reason: string): Promise<void> => {
+    await api.post(`/invoices/${invoiceId}/settlements/reverse`, { reason })
   },
 }

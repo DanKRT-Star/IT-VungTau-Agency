@@ -13,7 +13,10 @@ import { useCustomerStore } from '../stores/useCustomerStore'
 import { useProjectStore } from '../stores/useProjectStore'
 import { useStaffStore } from '../stores/useStaffStore'
 import { usePermissions } from '../hooks/usePermissions'
-import { getKpiRange, type KpiPreset } from '../utils/staffKpi'
+import { toast } from 'sonner'
+import { staffKpiService } from '../services/staffKpiService'
+import { getApiErrorMessage } from '../utils/apiError'
+import { getClosableMonth, getKpiRange, type KpiPreset } from '../utils/staffKpi'
 import {
   STAFF_ACTIVITY_PAGE_SIZE,
   getDayRange,
@@ -91,6 +94,30 @@ export function StaffDetailsPage() {
   )
   const kpiFrom = kpiRange.from
   const kpiTo = kpiRange.to
+
+  const isAdmin = useAuthStore((state) => state.user?.role === 'admin')
+  const [closingKpi, setClosingKpi] = useState(false)
+  const closableMonth = kpiFrom && kpiTo ? getClosableMonth(kpiFrom, kpiTo) : null
+
+  const closeKpiMonth = async () => {
+    if (!closableMonth || !kpiFrom || !kpiTo) return
+    let reason: string | undefined
+    if (kpi?.closure) {
+      reason = window.prompt(`Lý do tính lại KPI tháng ${closableMonth}:`)?.trim()
+      if (!reason) return
+    } else if (!window.confirm(`Chốt KPI tháng ${closableMonth} cho toàn bộ nhân sự?`)) {
+      return
+    }
+    setClosingKpi(true)
+    try {
+      await staffKpiService.closeMonth(closableMonth, reason)
+      toast.success('Đã chốt KPI')
+      await fetchStaffKpi(id, kpiFrom, kpiTo)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Không chốt được KPI'))
+    }
+    setClosingKpi(false)
+  }
 
   const reset = useAuditLogStore((s) => s.reset)
   useEffect(() => reset, [reset])
@@ -189,6 +216,8 @@ export function StaffDetailsPage() {
                 : undefined
             }
             exporting={exportingKpi}
+            onCloseMonth={isAdmin && closableMonth ? () => void closeKpiMonth() : undefined}
+            closing={closingKpi}
           />
         </Reveal>
       )}

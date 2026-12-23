@@ -3,7 +3,8 @@ import {
   getInvoices,
   getInvoiceById,
   updatePaymentStatus,
-  updateAdjustmentPayment,
+  createSettlement,
+  reverseSettlement,
 } from '#controllers/invoiceController.js'
 import { requirePermission } from '#middlewares/authMiddleware.js'
 
@@ -14,10 +15,8 @@ router.get('/', requirePermission('invoice.view'), getInvoices)
 router.get('/:id', requirePermission('invoice.view'), getInvoiceById)
 router.patch('/:id/payment-status', requirePermission('invoice.update_payment'), updatePaymentStatus)
 
-router.patch(
-  '/adjustments/:id/payment-status',
-  requirePermission('invoice.update_payment'),
-  updateAdjustmentPayment
-)
+// Thu thêm / hoàn chênh lệch của hóa đơn đã thanh toán (hoàn tiền và hủy: chỉ admin, kiểm tra ở controller)
+router.post('/:id/settlements', requirePermission('invoice.update_payment'), createSettlement)
+router.post('/:id/settlements/reverse', requirePermission('invoice.update_payment'), reverseSettlement)
 
 export default router

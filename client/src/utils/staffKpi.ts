@@ -59,6 +59,16 @@ export const getKpiRange = (
   return { from: from.toISOString(), to: to.toISOString(), error: null }
 }
 
+// 'YYYY-MM' nếu [from, to) là trọn một tháng đã kết thúc (chốt được), ngược lại null
+export const getClosableMonth = (fromIso: string, toIso: string) => {
+  const from = new Date(fromIso)
+  const nextMonth = new Date(from.getFullYear(), from.getMonth() + 1, 1)
+  const isFullMonth = from.getDate() === 1 && new Date(toIso).getTime() === nextMonth.getTime()
+  return isFullMonth && nextMonth <= new Date()
+    ? `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}`
+    : null
+}
+
 const ymd = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 

@@ -8,6 +8,10 @@ import Project from '#models/Project.js'
 import Workspace from '#models/Workspace.js'
 import StaffPresence from '#models/StaffPresence.js'
 import User from '#models/User.js'
+import KpiSnapshot from '#models/KpiSnapshot.js'
+import { recordAuditLog } from '#utils/auditLogger.js'
+import { isAdminUser } from '#utils/financeRules.js'
+import { getVnMonthKey, getVnMonthRange } from '#utils/kpiMonth.js'
 import { fail, ok } from '#utils/response.js'
 import { getActiveEventsFilter } from '#utils/ledger.js'
 import { STAFF_INACTIVITY_TIMEOUT_MS, resolvePresencePeriod } from '#utils/staffPresence.js'
@@ -170,9 +174,9 @@ const loadDevKpi = async (userId, from, to, now) => {
 const loadPmKpi = async (userId, from, to, now) => {
   const inRange = { $gte: from, $lt: to }
 
-  const [projects, activeLedgerFilter] = await Promise.all([
-    Project.find({ leadId: userId, archivedAt: null })
-      .select('status deadline completedAt createdAt statusHistory')
+  const [allProjects, activeLedgerFilter] = await Promise.all([
+    Project.find({ $or: [{ leadId: userId }, { completedLeadId: userId }], archivedAt: null })
+      .select('leadId completedLeadId status deadline completedAt createdAt statusHistory')
       .lean(),
     // Lấy sự kiện của mọi PM có kỳ đáo hạn trong khoảng (không lọc theo leadId) để nhận ra churn đã được
     // gia hạn muộn dù người gia hạn là PM khác; buildPmKpi chỉ đếm sự kiện thuộc PM này
@@ -184,6 +188,10 @@ const loadPmKpi = async (userId, from, to, now) => {
       ],
     }),
   ])
+  // Bảng việc, trạng thái...: dự án đang phụ trách. Hoàn thành: tính cho PM phụ trách lúc hoàn thành.
+  const uid = String(userId)
+  const projects = allProjects.filter((p) => String(p.leadId) === uid)
+  const completedProjects = allProjects.filter((p) => String(p.completedLeadId ?? p.leadId) === uid)
   const activeProjectIds = new Set(
     projects.filter((p) => p.status === 'ACTIVE').map((p) => String(p._id))
   )
@@ -231,6 +239,7 @@ const loadPmKpi = async (userId, from, to, now) => {
     to,
     now,
     projects,
+    completedProjects,
     openCards,
     totalCards: cards.length,
     doneCardsCount: cards.length - openCards.length,
@@ -257,7 +266,7 @@ const parseRange = (query) => {
   return { from, to }
 }
 
-const computeStaffKpi = async (user, from, to, now) => {
+const computeLiveKpi = async (user, from, to, now) => {
   const result =
     user.role === 'pm'
       ? await loadPmKpi(user._id, from, to, now)
@@ -275,6 +284,23 @@ const computeStaffKpi = async (user, from, to, now) => {
     generatedAt: now,
     ...result,
   }
+}
+
+// Trọn một tháng đã được admin chốt thì trả đúng số đã chốt, còn lại tính trực tiếp
+const computeStaffKpi = async (user, from, to, now) => {
+  if (getVnMonthKey(from, to)) {
+    const snapshot = await KpiSnapshot.findOne({
+      userId: user._id,
+      from,
+      to,
+      closedBy: { $ne: null },
+    }).lean()
+    if (snapshot) {
+      const { closedAt, closedByName, reason } = snapshot
+      return { ...snapshot.data, closure: { closedAt, closedByName, reason } }
+    }
+  }
+  return computeLiveKpi(user, from, to, now)
 }
 
 const STAFF_SELECT = '_id username displayName role isActive'
@@ -354,4 +380,64 @@ const exportAllKpi = asyncHandler(async (req, res) => {
   await sendReport(res, items, range, now)
 })
 
-export { getStaffKpi, getMyKpi, exportMyKpi, exportStaffKpi, exportAllKpi }
+// POST /auth/users/kpi/close   body: { month: 'YYYY-MM', reason? }   (chỉ admin)
+// Chốt KPI của toàn bộ PM / dev cho một tháng đã kết thúc; chốt lại (tính lại) bắt buộc có lý do.
+const closeKpiMonth = asyncHandler(async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Chỉ quản trị viên được chốt KPI.')
+  }
+  const month = String(req.body?.month ?? '')
+  const range = getVnMonthRange(month)
+  const now = new Date()
+  if (!range) return fail(res, StatusCodes.BAD_REQUEST, 'Tháng không hợp lệ.')
+  if (range.to > now) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Chỉ chốt được tháng đã kết thúc.')
+  }
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
+  const closedIds = await KpiSnapshot.distinct('userId', { ...range, closedBy: { $ne: null } })
+  const isRecompute = closedIds.length > 0
+  if (isRecompute && !reason) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Tháng này đã chốt, vui lòng nhập lý do tính lại.')
+  }
+
+  const users = await User.find({
+    role: { $in: KPI_ROLES },
+    $or: [{ isActive: true }, { _id: { $in: closedIds } }],
+  })
+    .select(STAFF_SELECT)
+    .lean()
+  const items = await mapLimit(users, 4, (user) => computeLiveKpi(user, range.from, range.to, now))
+
+  await mongoose.connection.transaction(async (session) => {
+    // Ghi lần lượt: một session của transaction không dùng song song được
+    for (const item of items) {
+      await KpiSnapshot.updateOne(
+        { userId: item.user._id, ...range },
+        {
+          $set: {
+            data: item,
+            closedBy: req.user._id,
+            closedByName: req.user.displayName || '',
+            closedAt: now,
+            reason,
+          },
+        },
+        { upsert: true, session }
+      )
+    }
+    await recordAuditLog({
+      req,
+      session,
+      action: isRecompute ? 'KPI_MONTH_RECOMPUTE' : 'KPI_MONTH_CLOSE',
+      targetType: 'KpiSnapshot',
+      targetName: month,
+      summary: `${isRecompute ? 'Tính lại' : 'Chốt'} KPI tháng ${month} (${items.length} nhân sự)`,
+      reason: reason || null,
+      details: { month, scores: items.map((i) => ({ name: i.user.displayName, score: i.score })) },
+    })
+  })
+
+  return ok(res, { month, count: items.length })
+})
+
+export { closeKpiMonth, getStaffKpi, getMyKpi, exportMyKpi, exportStaffKpi, exportAllKpi }

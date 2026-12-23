@@ -33,6 +33,8 @@ export interface Invoice {
   paymentStatus: 'UNPAID' | 'PAID'
   paidAt?: string | null
   createdAt: string
+  // Chênh lệch sau phiếu điều chỉnh: > 0 còn phải thu, < 0 phải hoàn khách
+  balance?: number
 }
 
 export interface InvoiceAdjustment {
@@ -41,5 +43,19 @@ export interface InvoiceAdjustment {
   issuedAt: string
   reason?: string
   delta: { total: number }
-  paymentStatus?: 'UNPAID' | 'PAID'
+}
+
+export interface InvoiceSettlement {
+  _id: string
+  amount: number
+  note?: string
+  reversalOf?: string | null
+  createdBy?: { displayName?: string } | null
+  createdAt: string
+}
+
+export interface InvoiceLedger {
+  adjustments: InvoiceAdjustment[]
+  settlements: InvoiceSettlement[]
+  balance: number
 }

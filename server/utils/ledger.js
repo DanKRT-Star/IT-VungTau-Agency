@@ -32,6 +32,18 @@ export const filterActiveEvents = (events = []) => {
   return events.filter((event) => !supersededIds.has(String(event._id)))
 }
 
+// Các sự kiện CHURN của đúng một gói, rơi đúng vào một trong các ngày cuối kỳ `endDates`
+export const findChurnEventsOfPeriod = (events = [], serviceItemId, endDates = []) => {
+  const ends = new Set(endDates.filter(Boolean).map((date) => new Date(date).getTime()))
+  return events.filter(
+    (event) =>
+      event.eventType === 'CHURN' &&
+      String(event.serviceItemId) === String(serviceItemId) &&
+      event.previousEndDate &&
+      ends.has(new Date(event.previousEndDate).getTime())
+  )
+}
+
 export const getSupersededEventIds = async (filter = {}, session = null) => {
   const query = FinancialEvent.distinct('supersedes', {
     ...filter,

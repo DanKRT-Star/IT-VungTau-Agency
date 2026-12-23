@@ -1,0 +1,23 @@
+import mongoose from 'mongoose'
+
+// Một lần thu thêm / hoàn tiền chênh lệch của hóa đơn đã thanh toán (sau khi có phiếu điều chỉnh).
+// amount > 0: đã thu thêm của khách; amount < 0: đã hoàn cho khách. Chỉ thêm, không sửa / xóa:
+// ghi nhầm thì tạo một dòng đảo ngược (reversalOf).
+const schema = new mongoose.Schema(
+  {
+    invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', required: true, index: true },
+    invoiceNumber: { type: String, required: true },
+    customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
+    amount: { type: Number, required: true },
+    note: { type: String, default: '', trim: true, maxlength: 500 },
+    reversalOf: { type: mongoose.Schema.Types.ObjectId, ref: 'InvoiceSettlement', default: null },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
+)
+
+schema.pre('save', function () {
+  if (!this.isNew) throw new Error('Lần thu / hoàn tiền là bất biến, không được sửa.')
+})
+
+export default mongoose.model('InvoiceSettlement', schema)

@@ -215,6 +215,8 @@ export const buildPmKpi = ({
   to,
   now,
   projects,
+  // Dự án được tính hoàn thành cho PM này (PM phụ trách lúc hoàn thành)
+  completedProjects = projects,
   openCards,
   totalCards,
   doneCardsCount,
@@ -235,16 +237,18 @@ export const buildPmKpi = ({
   let renewals = 0
   let churn = 0
 
+  for (const project of completedProjects) {
+    if (!inRange(project.completedAt)) continue
+    completed += 1
+    if (project.deadline) {
+      completedWithDeadline += 1
+      if (new Date(project.completedAt) <= dueAt(project.deadline)) onTimeProjects += 1
+    }
+  }
+
   for (const project of projects) {
     byStatus[project.status] = (byStatus[project.status] || 0) + 1
     if (inRange(project.createdAt)) created += 1
-    if (inRange(project.completedAt)) {
-      completed += 1
-      if (project.deadline) {
-        completedWithDeadline += 1
-        if (new Date(project.completedAt) <= dueAt(project.deadline)) onTimeProjects += 1
-      }
-    }
     // Chỉ tính các lần đổi trạng thái do người dùng thực hiện: hệ thống tự hủy / tự tạm dừng
     // (gói hết hạn, mọi gói đã hủy) không phải việc của PM nên không được trừ điểm
     const history = (project.statusHistory || []).filter(

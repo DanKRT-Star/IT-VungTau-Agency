@@ -11,6 +11,11 @@ import {
   Tr,
 } from '../ui/DataTable'
 
+const balanceLabel = (balance = 0) =>
+  balance === 0
+    ? null
+    : `${balance > 0 ? 'Còn thu' : 'Cần hoàn'} ${Math.abs(balance).toLocaleString('vi-VN')} ₫`
+
 interface Props {
   invoices: Invoice[]
   hasAnyInvoices: boolean
@@ -56,9 +61,14 @@ export function InvoiceTable({
                     <p className="truncate font-medium text-fg">{invoice.customerName}</p>
                     <p className="mt-0.5 truncate text-xs text-fg-muted">{invoice.projectName}</p>
                   </div>
+                  <div className="flex flex-col items-end gap-1">
                   <Badge tone={invoice.paymentStatus === 'PAID' ? 'success' : 'warning'}>
                     {invoice.paymentStatus === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán'}
                   </Badge>
+                  {balanceLabel(invoice.balance) && (
+                    <Badge tone="warning">{balanceLabel(invoice.balance)}</Badge>
+                  )}
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-line pt-2.5 text-xs text-fg-muted">
@@ -110,6 +120,9 @@ export function InvoiceTable({
                     <Badge tone={invoice.paymentStatus === 'PAID' ? 'success' : 'warning'}>
                       {invoice.paymentStatus === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán'}
                     </Badge>
+                    {balanceLabel(invoice.balance) && (
+                      <Badge tone="warning">{balanceLabel(invoice.balance)}</Badge>
+                    )}
                   </Td>
                   <Td align="right">
                     <RowActions>

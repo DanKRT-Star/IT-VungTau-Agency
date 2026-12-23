@@ -20,7 +20,7 @@ import {
   updateProjectStatus,
   updateProjectDeadline,
 } from '#controllers/projectStatusController.js'
-import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleware.js'
 import {
   requireProjectAccess,
   requireProjectNotCancelled,

@@ -73,7 +73,7 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     _id: req.projectAccess.projectId,
     archivedAt: null,
   })
-    .select('projectName status completedAt')
+    .select('projectName status completedAt leadId completedLeadId')
     .lean()
   if (!current) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
 
@@ -106,13 +106,19 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
       : current.status === 'COMPLETED'
         ? null
         : (current.completedAt ?? null)
+  const completedLeadId =
+    nextStatus === 'COMPLETED'
+      ? (current.leadId ?? null)
+      : current.status === 'COMPLETED'
+        ? null
+        : (current.completedLeadId ?? null)
   const fromLabel = PROJECT_STATUS_LABELS[current.status]
   const toLabel = PROJECT_STATUS_LABELS[nextStatus]
 
   const updated = await Project.findOneAndUpdate(
     { _id: current._id, status: current.status },
     {
-      $set: { status: nextStatus, completedAt, autoPaused: false },
+      $set: { status: nextStatus, completedAt, completedLeadId, autoPaused: false },
       $inc: { __v: 1 },
       $push: {
         statusHistory: {

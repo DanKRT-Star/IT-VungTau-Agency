@@ -142,6 +142,9 @@ const projectSchema = new mongoose.Schema(
     deadline: { type: Date, default: null },
     // Thời điểm chuyển sang COMPLETED (xóa khi mở lại)
     completedAt: { type: Date, default: null },
+    // PM phụ trách lúc dự án hoàn thành (KPI hoàn thành không chuyển sang PM mới khi đổi Lead).
+    // null với dữ liệu cũ: dùng leadId.
+    completedLeadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     statusHistory: { type: [statusChangeSchema], default: [] },
     // Dự án đang PAUSED do hệ thống (gói hết hạn), để biết có được tự bật lại không
     autoPaused: { type: Boolean, default: false },

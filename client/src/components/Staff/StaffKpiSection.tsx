@@ -21,6 +21,9 @@ interface Props {
   // Có thì hiện nút "Xuất Excel"
   onExport?: () => void
   exporting?: boolean
+  // Có thì hiện nút "Chốt tháng" / "Tính lại" (admin, kỳ là trọn một tháng đã kết thúc)
+  onCloseMonth?: () => void
+  closing?: boolean
 }
 
 const pct = (value: number | null) => (value === null ? '—' : `${Math.round(value * 100)}%`)
@@ -162,6 +165,8 @@ export function StaffKpiSection({
   error,
   onExport,
   exporting = false,
+  onCloseMonth,
+  closing = false,
 }: Props) {
   return (
     <section className="surface space-y-4 p-5">
@@ -187,6 +192,11 @@ export function StaffKpiSection({
             onCustomFromChange={onCustomFromChange}
             onCustomToChange={onCustomToChange}
           />
+          {onCloseMonth && kpi && (
+            <button type="button" onClick={onCloseMonth} disabled={closing || loading} className="btn btn-soft h-10 px-4 text-sm">
+              {closing ? 'Đang chốt...' : kpi.closure ? 'Tính lại tháng' : 'Chốt tháng'}
+            </button>
+          )}
           {onExport && (
             <button
               type="button"
@@ -199,6 +209,13 @@ export function StaffKpiSection({
           )}
         </div>
       </div>
+
+      {kpi?.closure && (
+        <p className="text-xs text-fg-muted">
+          Số đã chốt lúc {new Date(kpi.closure.closedAt).toLocaleString('vi-VN')} bởi {kpi.closure.closedByName}
+          {kpi.closure.reason ? ` (tính lại: ${kpi.closure.reason})` : ''}
+        </p>
+      )}
 
       {error && <p className="text-sm text-danger">{error}</p>}
 

@@ -21,6 +21,7 @@ import {
 import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#utils/financials.js'
 import {
   buildSupersededEventCopies,
+  findChurnEventsOfPeriod,
   getActiveProjectEvents,
   recordLedgerEvents,
 } from '#utils/ledger.js'
@@ -32,6 +33,7 @@ import {
   RENEW_DURATION_ERROR,
   SERVICE_ITEM_FIELDS,
   applyRenewal,
+  isDuplicateRenewal,
   isValidRenewDuration,
   loadProjectAndItem,
   pick,
@@ -48,6 +50,14 @@ const executeRenewals = async (req, res, { project, customer, entries }) => {
   const now = new Date()
   const reason = readReason(req.body)
   const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
+  const duplicated = entries.find(({ item, duration }) => isDuplicateRenewal(item, duration, now))
+  if (duplicated) {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      `Gói "${duplicated.item.packageName}" vừa được gia hạn, vui lòng tải lại trang để kiểm tra`
+    )
+  }
   // Gia hạn tính theo giá hiện hành của gói trong danh mục, không dùng giá lúc mua
   const pricings = await Promise.all(entries.map(({ item }) => resolveRenewalPricing(item)))
   const results = entries.map(({ item, duration }, index) =>
@@ -382,6 +392,32 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
   let invoiceResult = null
   await mongoose.connection.transaction(async (session) => {
     await project.save({ session })
+
+    // Gói đã hết hạn tiếp sau lần gia hạn này: CHURN của kỳ bị hủy cũng phải bỏ, nếu không sẽ tính churn hai lần
+    const staleChurns = findChurnEventsOfPeriod(activeEvents, itemId, [newEnd])
+    if (staleChurns.length > 0) {
+      const copies = buildSupersededEventCopies(
+        staleChurns,
+        {
+          projectId: project._id,
+          projectName: project.projectName,
+          customerId: project.customerId,
+          customerName: customer.fullName,
+        },
+        new Map(staleChurns.map((event) => [String(event._id), { lines: [] }]))
+      )
+      await FinancialEvent.insertMany(
+        copies.map((copy) => ({
+          ...copy,
+          eventType: 'ADJUSTMENT',
+          isInitial: false,
+          invoiceId: null,
+          serviceItemId: null,
+          previousEndDate: null,
+        })),
+        { session }
+      )
+    }
 
     if (renewalEvent) {
       // Sổ cái bất biến: thay sự kiện gia hạn bằng một ADJUSTMENT rỗng (không còn dòng doanh thu / chi phí)

@@ -556,6 +556,10 @@ const updateProject = asyncHandler(async (req, res) => {
         detail: `Người phụ trách: ${nameOf(current.leadId)} → ${nameOf(nextLeadId)}`,
       }
       payload.leadId = nextLeadId
+      // Dự án hoàn thành từ trước khi có completedLeadId: giữ công cho PM cũ
+      if (current.completedAt && !current.completedLeadId) {
+        current.completedLeadId = current.leadId
+      }
     }
   }
 

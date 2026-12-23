@@ -26,6 +26,7 @@ import {
   recordPresenceHeartbeat,
 } from '#controllers/staffPresenceController.js'
 import {
+  closeKpiMonth,
   exportAllKpi,
   exportMyKpi,
   exportStaffKpi,
@@ -58,6 +59,7 @@ router.post('/users', protectedRoute, requirePermission('staff.manage'), createS
 router.get('/users', protectedRoute, requirePermission('staff.view'), getStaffAccounts)
 // Đặt trước các route có :id để 'kpi' không bị hiểu là một id
 router.get('/users/kpi/export', protectedRoute, heavyLimiter, requirePermission('kpi.view_all'), exportAllKpi)
+router.post('/users/kpi/close', protectedRoute, heavyLimiter, requirePermission('kpi.view_all'), closeKpiMonth)
 router.get('/users/:id/presence', protectedRoute, requirePermission('presence.view_all'), getStaffPresence)
 router.get('/users/:id/kpi', protectedRoute, requirePermission('kpi.view_all'), getStaffKpi)
 router.get('/users/:id/kpi/export', protectedRoute, heavyLimiter, requirePermission('kpi.view_all'), exportStaffKpi)
