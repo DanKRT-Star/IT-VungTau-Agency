@@ -14,8 +14,13 @@ const project = { _id: id(), customerId: id(), leadId: null, projectName: 'Demo'
 const customer = { fullName: 'Khách A', phone: '', email: '', address: '' }
 
 const entry = (packageName, sellingPrice, duration = 1) => ({
-  item: { packageName, durationUnit: 'YEAR' },
+  item: {
+    _id: id(),
+    packageName,
+    durationUnit: 'YEAR',
+  },
   renewal: {
+    _id: id(),
     duration,
     durationUnit: 'YEAR',
     costPrice: Math.round(sellingPrice / 2),
