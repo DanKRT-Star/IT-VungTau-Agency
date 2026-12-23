@@ -5,7 +5,6 @@ import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
 import Project from '#models/Project.js'
-import KpiSnapshot from '#models/KpiSnapshot.js'
 import Workspace from '#models/Workspace.js'
 import StaffPresence from '#models/StaffPresence.js'
 import User from '#models/User.js'
@@ -51,8 +50,8 @@ const loadWorkspaceStates = async (workspaceIds) => {
   const states = new Map()
   if (workspaceIds.length === 0) return states
 
-  const workspaces = await Workspace.find({ _id: { $in: workspaceIds } })
-    .select('projectId archivedAt')
+  const workspaces = await Workspace.find({ _id: { $in: workspaceIds }, archivedAt: null })
+    .select('projectId')
     .lean()
   const projectIds = workspaces.map((w) => w.projectId).filter(Boolean)
   const projects =
@@ -63,7 +62,6 @@ const loadWorkspaceStates = async (workspaceIds) => {
 
   for (const workspace of workspaces) {
     states.set(String(workspace._id), {
-      archived: Boolean(workspace.archivedAt),
       projectStatus: workspace.projectId
         ? (statusByProject.get(String(workspace.projectId)) ?? null)
         : null,
@@ -74,7 +72,7 @@ const loadWorkspaceStates = async (workspaceIds) => {
 
 // Thẻ đang mở chỉ tính khi workspace độc lập hoặc dự án liên kết đang ACTIVE
 const isWorkspaceActive = (state) =>
-  !!state && !state.archived && (state.projectStatus === null || state.projectStatus === 'ACTIVE')
+  !!state && (state.projectStatus === null || state.projectStatus === 'ACTIVE')
 
 const loadPresenceIntervals = async (userId, from, to, now) => {
   const threshold = new Date(from.getTime() - STAFF_INACTIVITY_TIMEOUT_MS)
@@ -94,7 +92,6 @@ const loadPresenceIntervals = async (userId, from, to, now) => {
 }
 
 const loadDevKpi = async (userId, from, to, now) => {
-  const asOf = to < now ? to : now
   const uid = String(userId)
   const inRange = { $gte: from, $lt: to }
   const taskCredited = (task) =>
@@ -103,14 +100,9 @@ const loadDevKpi = async (userId, from, to, now) => {
 
   const [doneRaw, openRaw, taskCardsRaw, comments, intervals] = await Promise.all([
     Card.find({ completedAssignees: userId, completedAt: inRange })
-      .setOptions({ withArchived: true })
       .select('workspaceId estimate deadline completedAt createdAt completedAssignees')
       .lean(),
-    Card.find({
-      assignees: userId,
-      createdAt: { $lt: asOf },
-      $or: [{ completedAt: null }, { completedAt: { $gte: asOf } }],
-    })
+    Card.find({ assignees: userId, completedAt: null })
       .select('workspaceId boardId columnId deadline assignees tasks')
       .lean(),
     Card.find({
@@ -122,7 +114,6 @@ const loadDevKpi = async (userId, from, to, now) => {
         },
       },
     })
-      .setOptions({ withArchived: true })
       .select('workspaceId tasks')
       .lean(),
     CardComment.countDocuments({ authorId: userId, createdAt: inRange }),
@@ -166,18 +157,17 @@ const loadDevKpi = async (userId, from, to, now) => {
   return buildDevKpi({
     from,
     to,
-    now: asOf,
+    now,
     doneCards,
     openCards,
     tasksDone,
     openTasks,
     comments,
-    presence: summarizeIntervals(intervals, from, to, asOf),
+    presence: summarizeIntervals(intervals, from, to, now),
   })
 }
 
 const loadPmKpi = async (userId, from, to, now) => {
-  const asOf = to < now ? to : now
   const inRange = { $gte: from, $lt: to }
 
   const [projects, activeLedgerFilter] = await Promise.all([
@@ -199,12 +189,9 @@ const loadPmKpi = async (userId, from, to, now) => {
   )
 
   // Thẻ nằm ở workspace; KPI của PM tính trên các workspace đang liên kết với dự án họ phụ trách
-  const projectIds = projects.map((p) => p._id)
   const linkedWorkspaces = await Workspace.find({
-    $or: [
-      { projectId: { $in: projectIds }, archivedAt: null },
-      { formerProjectId: { $in: projectIds } },
-    ],
+    projectId: { $in: projects.map((p) => p._id) },
+    archivedAt: null,
   })
     .select('projectId')
     .lean()
@@ -214,14 +201,11 @@ const loadPmKpi = async (userId, from, to, now) => {
     .map((w) => w._id)
 
   const [cards, teamCardsDone, teamTaskCards, ledgerEvents] = await Promise.all([
-    Card.find({ workspaceId: { $in: activeIds }, createdAt: { $lt: asOf } })
+    Card.find({ workspaceId: { $in: activeIds } })
       .select('boardId columnId estimate deadline assignees completedAt updatedAt')
       .lean(),
-    Card.countDocuments({ workspaceId: { $in: allIds }, completedAt: inRange }).setOptions({
-      withArchived: true,
-    }),
+    Card.countDocuments({ workspaceId: { $in: allIds }, completedAt: inRange }),
     Card.find({ workspaceId: { $in: allIds }, 'tasks.completedAt': inRange })
-      .setOptions({ withArchived: true })
       .select('tasks.isDone tasks.completedAt')
       .lean(),
     FinancialEvent.find(activeLedgerFilter)
@@ -230,8 +214,7 @@ const loadPmKpi = async (userId, from, to, now) => {
   ])
 
   const doneColumnIds = await loadDoneColumnIds(uniqueIds(cards.map((c) => c.boardId)))
-  const isDone = (card) =>
-    card.completedAt ? card.completedAt <= asOf : doneColumnIds.has(String(card.columnId))
+  const isDone = (card) => !!card.completedAt || doneColumnIds.has(String(card.columnId))
   const openCards = cards.filter((card) => !isDone(card))
 
   let teamTasksDone = 0
@@ -246,7 +229,7 @@ const loadPmKpi = async (userId, from, to, now) => {
   return buildPmKpi({
     from,
     to,
-    now: asOf,
+    now,
     projects,
     openCards,
     totalCards: cards.length,
@@ -275,28 +258,10 @@ const parseRange = (query) => {
 }
 
 const computeStaffKpi = async (user, from, to, now) => {
-  const load = () =>
+  const result =
     user.role === 'pm'
-      ? loadPmKpi(user._id, from, to, now)
-      : loadDevKpi(user._id, from, to, now)
-
-  let result
-  let generatedAt = now
-  if (to <= now) {
-    const key = { userId: user._id, from, to }
-    let snapshot = await KpiSnapshot.findOne(key).lean()
-    if (!snapshot) {
-      snapshot = await KpiSnapshot.findOneAndUpdate(
-        key,
-        { $setOnInsert: { data: await load() } },
-        { upsert: true, returnDocument: 'after' }
-      ).lean()
-    }
-    result = snapshot.data
-    generatedAt = snapshot.createdAt
-  } else {
-    result = await load()
-  }
+      ? await loadPmKpi(user._id, from, to, now)
+      : await loadDevKpi(user._id, from, to, now)
   return {
     user: {
       _id: user._id,
@@ -307,7 +272,7 @@ const computeStaffKpi = async (user, from, to, now) => {
     },
     role: user.role,
     period: { from, to },
-    generatedAt,
+    generatedAt: now,
     ...result,
   }
 }

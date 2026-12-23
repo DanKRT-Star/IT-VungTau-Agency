@@ -13,8 +13,6 @@ import { pickRenewalPricing } from '#utils/renewalPricing.js'
 import { recordLedgerEvents } from '#utils/ledger.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
 import { APP_TIMEZONE, VN_OFFSET_MS } from '#utils/time.js'
-import logger from '#utils/logger.js'
-import { runWithJobLock } from '#utils/jobLock.js'
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24
 
@@ -45,21 +43,22 @@ const calculateEndDate = (startDate, duration, durationUnit) => {
 // Mốc đang "đến hạn" = mốc nhỏ nhất mà số ngày còn lại đã chạm tới.
 // VD còn 12 ngày -> mốc 15; còn 5 ngày -> mốc 7; còn 40 ngày -> null (chưa tới mốc nào).
 // Chỉ gửi đúng mốc hiện tại, không gửi bù các mốc đã qua (tránh dồn nhiều mail một lúc).
-const getDueMilestone = (daysRemaining) => MILESTONES_ASC.find((m) => daysRemaining <= m) ?? null
+const getDueMilestone = (daysRemaining) =>
+  MILESTONES_ASC.find((m) => daysRemaining <= m) ?? null
 
 const hasSentMilestone = (item, milestone) =>
   (item.reminders || []).some((r) => r.milestone === milestone) ||
   // dữ liệu cũ: đã nhắc 30 ngày trước khi có mảng reminders
   (milestone === 30 && !!item.reminder30SentAt)
 
-const hasAnyReminderSent = (item) => (item.reminders || []).length > 0 || !!item.reminder30SentAt
+const hasAnyReminderSent = (item) =>
+  (item.reminders || []).length > 0 || !!item.reminder30SentAt
 
 const processExpirationReminders = async () => {
   const now = new Date()
   const stats = {
     sent: 0, // số mail nhắc hạn gửi thành công (mỗi khách hàng 1 mail tổng hợp)
     sentItems: 0, // số gói được nhắc mốc mới trong các mail đó
-    projectFailed: 0, // dự án xử lý lỗi, sẽ thử lại lần sau
     failed: 0, // số mail nhắc hạn gửi lỗi (sẽ thử lại ở lần quét sau)
     alreadySent: 0, // gói đã nhắc mốc hiện tại rồi
     notYet: 0, // gói còn hơn 30 ngày, chưa tới mốc nào
@@ -89,9 +88,7 @@ const processExpirationReminders = async () => {
   const recordMailResult = (ok) => {
     consecutiveMailFailures = ok ? 0 : consecutiveMailFailures + 1
     if (consecutiveMailFailures === MAIL_FAILURE_LIMIT) {
-      logger.error(
-        `[Nhắc hạn] Gửi mail lỗi ${MAIL_FAILURE_LIMIT} lần liên tiếp, bỏ qua mail còn lại trong lượt quét này`
-      )
+      console.error(`[Nhắc hạn] Gửi mail lỗi ${MAIL_FAILURE_LIMIT} lần liên tiếp, bỏ qua mail còn lại trong lượt quét này`)
     }
   }
 
@@ -122,15 +119,22 @@ const processExpirationReminders = async () => {
 
   const projects = await Project.find({
     archivedAt: null,
-    // Mọi trạng thái dự án, kể cả DRAFT và PAUSED thủ công: gói của khách vẫn hết hạn thật.
-    // CANCELLED được xử lý như đã báo hủy. EXPIRED có mặt để bắt dữ liệu cũ.
-    'serviceItems.status': { $in: ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED'] },
+    $or: [
+      {
+        // COMPLETED: web đã bàn giao nhưng tên miền / hosting vẫn còn hạn nên phải tiếp tục nhắc gia hạn.
+        // CANCELLED: các gói được xử lý như đã báo hủy (không nhắc, đến hạn thì chuyển CANCELLED).
+        status: { $in: ['ACTIVE', 'COMPLETED', 'CANCELLED'] },
+        // EXPIRED có mặt để bắt dữ liệu cũ: dự án ACTIVE nhưng đã có gói hết hạn
+        'serviceItems.status': { $in: ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED'] },
+      },
+      // Dự án bị hệ thống tạm dừng: quét tiếp để nhắc các gói còn lại và tự bật lại khi đủ điều kiện
+      { status: 'PAUSED', autoPaused: true },
+    ],
   })
     .populate('customerId')
     .populate('serviceItems.serviceId')
 
-  const processProject = async (project) => {
-    const pending = []
+  for (const project of projects) {
     const customerEmail = project.customerId?.email
     let changed = false
     const ledgerEvents = []
@@ -147,7 +151,7 @@ const processExpirationReminders = async () => {
       // Gói đã EXPIRED từ trước: vẫn gom vào bảng tổng hợp nếu chưa hủy
       if (item.status === 'EXPIRED') {
         if (!cancelling) {
-          pending.push({
+          collectEntry({
             project,
             item,
             daysRemaining,
@@ -177,7 +181,7 @@ const processExpirationReminders = async () => {
           item.status = 'EXPIRED'
           ledgerEvents.push(createChurnEvent(item, project.customerId, endDate))
           stats.expired++
-          pending.push({
+          collectEntry({
             project,
             item,
             daysRemaining,
@@ -213,7 +217,7 @@ const processExpirationReminders = async () => {
       if (dueMilestone !== null && alreadyNotified) stats.alreadySent++
 
       // Việc gửi mail và ghi mốc nhắc được dời xuống bước gửi theo khách hàng bên dưới
-      pending.push({ project, item, daysRemaining, dueMilestone, alreadyNotified })
+      collectEntry({ project, item, daysRemaining, dueMilestone, alreadyNotified })
     }
 
     const transition = applyAutoStatus(project, now)
@@ -240,8 +244,6 @@ const processExpirationReminders = async () => {
       }
     }
 
-    pending.forEach(collectEntry)
-
     if (transition?.to === 'PAUSED') {
       stats.paused++
       const expiredItems = project.serviceItems.filter((i) => i.status === 'EXPIRED')
@@ -257,22 +259,13 @@ const processExpirationReminders = async () => {
         } catch (error) {
           recordMailResult(false)
           stats.pausedMailFailed++
-          logger.error(`[Tạm dừng] Lỗi gửi mail (${project.projectName}):`, error.message)
+          console.error(`[Tạm dừng] Lỗi gửi mail (${project.projectName}):`, error.message)
         }
       }
     } else if (transition?.to === 'ACTIVE') {
       stats.resumed++
     } else if (transition?.to === 'CANCELLED') {
       stats.autoCancelled++
-    }
-  }
-
-  for (const project of projects) {
-    try {
-      await processProject(project)
-    } catch (error) {
-      stats.projectFailed++
-      logger.error(`[Nhắc hạn] Lỗi xử lý dự án ${project.projectName}:`, error.message)
     }
   }
 
@@ -299,7 +292,7 @@ const processExpirationReminders = async () => {
     } catch (error) {
       recordMailResult(false)
       stats.failed++
-      logger.error(
+      console.error(
         `[Nhắc hạn] Lỗi gửi mail tổng hợp (${customer.fullName}, ${entries.length} gói):`,
         error.message
       )
@@ -325,7 +318,7 @@ const processExpirationReminders = async () => {
       try {
         await project.save()
       } catch (error) {
-        logger.error(
+        console.error(
           `[Nhắc hạn] Mail đã gửi nhưng lưu mốc nhắc lỗi (${project.projectName}):`,
           error.message
         )
@@ -347,7 +340,7 @@ const processExpirationReminders = async () => {
       } catch (error) {
         recordMailResult(false)
         stats.companySummaryFailed = 1
-        logger.error('[Tổng hợp công ty] Lỗi gửi mail:', error.message)
+        console.error('[Tổng hợp công ty] Lỗi gửi mail:', error.message)
       }
     }
   } else if (expiringForCompany.length > 0 && !companyEmail) {
@@ -357,19 +350,15 @@ const processExpirationReminders = async () => {
   return stats
 }
 
-// Khóa để cron và nút chạy tay không gửi mail trùng
-const runExpirationReminders = () =>
-  runWithJobLock('expiration-reminders', 30 * 60 * 1000, processExpirationReminders)
-
 const startExpirationReminderJob = () => {
   cron.schedule(
     '0 8 * * *',
     async () => {
       try {
-        const run = await runExpirationReminders()
-        logger.info('[Cron] Quét nhắc hạn xong:', run.locked ? 'bỏ qua, đang chạy' : run.result)
+        const stats = await processExpirationReminders()
+        console.log('[Cron] Quét nhắc hạn xong:', stats)
       } catch (error) {
-        logger.error('[Cron] Lỗi quét nhắc hạn:', error.message)
+        console.error('[Cron] Lỗi quét nhắc hạn:', error.message)
       }
     },
     { timezone: APP_TIMEZONE }
@@ -379,7 +368,6 @@ const startExpirationReminderJob = () => {
 export {
   startExpirationReminderJob,
   processExpirationReminders,
-  runExpirationReminders,
   calculateEndDate,
   REMINDER_MILESTONES,
 }

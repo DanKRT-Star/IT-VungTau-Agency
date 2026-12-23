@@ -20,7 +20,7 @@ import {
   updateProjectStatus,
   updateProjectDeadline,
 } from '#controllers/projectStatusController.js'
-import { requirePermission } from '#middlewares/authMiddleware.js'
+import { requirePermission } from '#middlewares/authMiddleWare.js'
 import {
   requireProjectAccess,
   requireProjectNotCancelled,
@@ -42,7 +42,7 @@ router.put('/:id', requirePermission('project.manage'), leadOrAdmin, requireProj
 router.delete('/:id', requirePermission('project.delete'), leadOrAdmin, deleteProject)
 
 router.patch('/:id/status', requirePermission('project.manage'), leadOrAdmin, updateProjectStatus)
-router.patch('/:id/deadline', requirePermission('project.manage'), leadOrAdmin, requireProjectOpen, updateProjectDeadline)
+router.patch('/:id/deadline', requirePermission('project.manage'), leadOrAdmin, updateProjectDeadline)
 
 router.post(
   '/:id/items',
@@ -80,6 +80,6 @@ router.post(
   undoCancelServiceItem
 )
 
-// Thành viên và bảng công việc đã chuyển sang workspace: xem routes/workspaceRoutes.js
+// Thành viên và bảng công việc đã chuyển sang workspace: xem routes/workspaceRoute.js
 
 export default router

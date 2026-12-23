@@ -20,15 +20,15 @@ export function getRemainingDaysCeil(
   const warnDays = options?.warnDays ?? 30
   const expiredClassName = options?.expiredClassName ?? 'font-semibold text-danger'
   const warnClassName = options?.warnClassName ?? 'font-semibold text-warning'
-  const okClassName = options?.okClassName ?? 'font-medium text-profit'
+  const okClassName = options?.okClassName ?? 'font-medium text-success'
   const emptyLabel = options?.emptyLabel ?? 'Không có hạn'
 
   if (!endDateValue) {
-    return { daysRemaining: null, label: emptyLabel, className: 'text-mist-400' }
+    return { daysRemaining: null, label: emptyLabel, className: 'text-fg-muted' }
   }
   const endMs = endDateValue instanceof Date ? endDateValue.getTime() : new Date(endDateValue).getTime()
   if (Number.isNaN(endMs)) {
-    return { daysRemaining: null, label: emptyLabel, className: 'text-mist-400' }
+    return { daysRemaining: null, label: emptyLabel, className: 'text-fg-muted' }
   }
 
   const diffDays = Math.ceil((endMs - nowMs) / MS_PER_DAY)
@@ -91,6 +91,6 @@ export function getCalendarRemainingDaysMeta(
   return {
     daysRemaining: diffDays,
     label: `Còn ${diffDays} ngày`,
-    className: 'text-mist-400',
+    className: 'text-fg-muted',
   }
 }

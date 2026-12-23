@@ -84,19 +84,3 @@ export const buildSupersededEventCopies = (activeEvents, ctx, overridesById = ne
       lines: override?.lines !== undefined ? override.lines : event.lines || [],
     }
   })
-
-// CHURN của đúng một gói tại các mốc cuối kỳ cho trước (so theo thời điểm, bỏ qua mốc null).
-// Dùng khi hủy gia hạn: CHURN của kỳ vừa bị gỡ không còn đúng nên phải được thay thế.
-export const findChurnEventsOfPeriod = (events = [], serviceItemId, endDates = []) => {
-  const times = new Set(
-    endDates.filter(Boolean).map((date) => new Date(date).getTime())
-  )
-  if (times.size === 0) return []
-  return events.filter(
-    (event) =>
-      event.eventType === 'CHURN' &&
-      String(event.serviceItemId) === String(serviceItemId) &&
-      event.previousEndDate &&
-      times.has(new Date(event.previousEndDate).getTime())
-  )
-}
