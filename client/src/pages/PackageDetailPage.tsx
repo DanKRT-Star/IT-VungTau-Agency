@@ -83,14 +83,14 @@ export function PackageDetailPage() {
 
   if (!service || !pkg) {
     return (
-      <div className="rounded-2xl border border-ink-700 bg-ink-800/80 p-6 text-center">
-        <p className="text-sm text-mist-400">
+      <div className="rounded-2xl border border-line bg-surface/80 p-6 text-center">
+        <p className="text-sm text-fg-muted">
           {serviceLoading ? 'Đang tải thông tin gói...' : 'Không tìm thấy gói dịch vụ.'}
         </p>
         <button
           type="button"
           onClick={() => navigate('/services')}
-          className="mt-3 text-xs font-semibold text-rev transition-colors hover:underline"
+          className="mt-3 text-xs font-semibold text-success transition-colors hover:underline"
         >
           ← Quay lại Dịch vụ & Gói
         </button>
@@ -106,7 +106,7 @@ export function PackageDetailPage() {
         <button
           type="button"
           onClick={() => navigate('/services')}
-          className="inline-flex items-center text-xs font-semibold text-mist-300 transition-colors hover:text-mist-100"
+          className="inline-flex items-center text-xs font-semibold text-fg-soft transition-colors hover:text-fg"
         >
           ← Quay lại Dịch vụ & Gói
         </button>

@@ -31,32 +31,32 @@ export function AuditLogDetailModal({
       <div className="space-y-5">
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-mist-400">Thời gian</dt>
-            <dd className="mt-1 font-medium text-mist-100">
+            <dt className="text-fg-muted">Thời gian</dt>
+            <dd className="mt-1 font-medium text-fg">
               {new Date(log.occurredAt).toLocaleString('vi-VN')}
             </dd>
           </div>
           <div>
-            <dt className="text-mist-400">Người thực hiện</dt>
-            <dd className="mt-1 font-medium text-mist-100">{actorName}</dd>
+            <dt className="text-fg-muted">Người thực hiện</dt>
+            <dd className="mt-1 font-medium text-fg">{actorName}</dd>
           </div>
           <div>
-            <dt className="text-mist-400">Đối tượng</dt>
-            <dd className="mt-1 font-medium text-mist-100">
+            <dt className="text-fg-muted">Đối tượng</dt>
+            <dd className="mt-1 font-medium text-fg">
               {targetLabel}: {targetName}
             </dd>
             {log.targetId && (
-              <dd className="mt-1 break-all font-mono text-xs text-mist-400">
+              <dd className="mt-1 break-all font-mono text-xs text-fg-muted">
                 ID: {log.targetId}
               </dd>
             )}
           </div>
           <div>
-            <dt className="text-mist-400">Kết quả</dt>
+            <dt className="text-fg-muted">Kết quả</dt>
             <dd
               className={
                 log.outcome === 'success'
-                  ? 'mt-1 font-medium text-profit'
+                  ? 'mt-1 font-medium text-success'
                   : 'mt-1 font-medium text-danger'
               }
             >
@@ -67,28 +67,28 @@ export function AuditLogDetailModal({
 
         {log.summary && (
           <div>
-            <h3 className="text-sm font-medium text-mist-300">Mô tả</h3>
-            <p className="mt-1 rounded-lg bg-ink-900/60 p-3 text-sm text-mist-300">
+            <h3 className="text-sm font-medium text-fg-soft">Mô tả</h3>
+            <p className="mt-1 rounded-lg bg-subtle/60 p-3 text-sm text-fg-soft">
               {log.summary}
             </p>
           </div>
         )}
 
         <div>
-          <h3 className="text-sm font-medium text-mist-300">Thay đổi / Chi tiết</h3>
+          <h3 className="text-sm font-medium text-fg-soft">Thay đổi / Chi tiết</h3>
           {changes.length > 0 ? (
             <ul className="mt-2 space-y-2">
               {changes.map((change, index) => (
                 <li
                   key={`${log._id}-detail-${index}`}
-                  className="rounded-lg border border-ink-700 bg-ink-900/60 p-3 text-sm text-mist-300"
+                  className="rounded-lg border border-line bg-subtle/60 p-3 text-sm text-fg-soft"
                 >
                   {change}
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="mt-2 rounded-lg bg-ink-900/60 p-3 text-sm text-mist-400">
+            <p className="mt-2 rounded-lg bg-subtle/60 p-3 text-sm text-fg-muted">
               Nhật ký này không có thông tin thay đổi chi tiết.
             </p>
           )}
@@ -96,8 +96,8 @@ export function AuditLogDetailModal({
 
         {log.reason && (
           <div>
-            <h3 className="text-sm font-medium text-mist-300">Lý do</h3>
-            <p className="mt-1 rounded-lg bg-ink-900/60 p-3 text-sm text-mist-300">
+            <h3 className="text-sm font-medium text-fg-soft">Lý do</h3>
+            <p className="mt-1 rounded-lg bg-subtle/60 p-3 text-sm text-fg-soft">
               {log.reason}
             </p>
           </div>
@@ -105,18 +105,18 @@ export function AuditLogDetailModal({
 
         {(log.request?.ip || log.request?.userAgent) && (
           <div>
-            <h3 className="text-sm font-medium text-mist-300">Thông tin yêu cầu</h3>
-            <dl className="mt-2 grid gap-3 rounded-lg bg-ink-900/60 p-3 text-sm sm:grid-cols-2">
+            <h3 className="text-sm font-medium text-fg-soft">Thông tin yêu cầu</h3>
+            <dl className="mt-2 grid gap-3 rounded-lg bg-subtle/60 p-3 text-sm sm:grid-cols-2">
               {log.request.ip && (
                 <div>
-                  <dt className="text-mist-400">Địa chỉ IP</dt>
-                  <dd className="break-all text-mist-100">{log.request.ip}</dd>
+                  <dt className="text-fg-muted">Địa chỉ IP</dt>
+                  <dd className="break-all text-fg">{log.request.ip}</dd>
                 </div>
               )}
               {log.request.userAgent && (
                 <div>
-                  <dt className="text-mist-400">Trình duyệt</dt>
-                  <dd className="break-all text-mist-100">{log.request.userAgent}</dd>
+                  <dt className="text-fg-muted">Trình duyệt</dt>
+                  <dd className="break-all text-fg">{log.request.userAgent}</dd>
                 </div>
               )}
             </dl>

@@ -10,6 +10,7 @@ import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import { hasPermission } from '#utils/permissions.js'
 import { normalizeHttpUrl } from '#utils/url.js'
+import { isPeriodInTarget, previousPeriodKey, targetCountFor } from '#utils/targetPeriod.js'
 
 const canManageTargets = (user) => hasPermission(user, 'target.manage')
 
@@ -63,7 +64,8 @@ const listTargetsWithProgress = asyncHandler(async (req, res) => {
     .sort({ createdAt: -1 })
     .lean()
 
-  const targetIds = targets.map((t) => t._id)
+  const inPeriod = targets.filter((t) => isPeriodInTarget(t, periodKey))
+  const targetIds = inPeriod.map((t) => t._id)
   const logs = await TargetLog.find({
     targetId: { $in: targetIds },
     periodKey,
@@ -83,15 +85,17 @@ const listTargetsWithProgress = asyncHandler(async (req, res) => {
     logsByTarget.set(key, arr)
   }
 
-  const data = targets.map((t) => {
+  const data = inPeriod.map((t) => {
     const completed = completedMap.get(String(t._id)) || 0
-    const percentage = Math.min(100, Math.round((completed / t.targetCount) * 100))
+    const targetCount = targetCountFor(t, periodKey, logsByTarget.get(String(t._id)) || [])
+    const percentage = Math.min(100, Math.round((completed / targetCount) * 100))
     return {
       ...t,
+      targetCount,
       periodKey,
       completedCount: completed,
       percentage,
-      isCompleted: completed >= t.targetCount,
+      isCompleted: completed >= targetCount,
       logs: logsByTarget.get(String(t._id)) || [],
     }
   })
@@ -199,6 +203,13 @@ const addTargetLog = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Không thể nộp cho kỳ chưa tới')
   }
 
+  if (!isPeriodInTarget(target, periodKey)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Kỳ này nằm ngoài thời gian áp dụng của chỉ tiêu')
+  }
+  if (!canManageTargets(req.user) && periodKey < previousPeriodKey(target.frequency)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Chỉ được nộp cho kỳ này hoặc kỳ liền trước')
+  }
+
   // Chỉ nhận liên kết http(s): client render proofUrl thành thẻ <a>, javascript: sẽ chạy mã khi bấm
   const proof = normalizeHttpUrl(req.body?.proofUrl)
   if (proof.error) return fail(res, StatusCodes.BAD_REQUEST, proof.error)
@@ -207,6 +218,7 @@ const addTargetLog = asyncHandler(async (req, res) => {
     targetId: target._id,
     periodKey,
     quantity,
+    targetCount: target.targetCount,
     proofUrl: proof.value,
     note: typeof req.body?.note === 'string' ? req.body.note.trim() : '',
     submittedBy: req.user._id,
@@ -236,13 +248,13 @@ const deleteTarget = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy chỉ tiêu')
   }
 
-  const target = await RecurringTarget.findById(req.params.id)
+  const target = await RecurringTarget.findOne({ _id: req.params.id, isActive: true })
   if (!target) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy chỉ tiêu')
   }
 
-  await TargetLog.deleteMany({ targetId: target._id })
-  await RecurringTarget.deleteOne({ _id: target._id })
+  // Ngừng áp dụng, giữ lịch sử nộp
+  await RecurringTarget.updateOne({ _id: target._id }, { $set: { isActive: false } })
 
   await logTargetAction(req, 'TARGET_DELETE', target, `Xóa chỉ tiêu "${target.title}"`, {
     frequency: target.frequency,
@@ -267,7 +279,7 @@ const bulkDeleteTargets = asyncHandler(async (req, res) => {
   const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
 
   const targets =
-    objectIds.length > 0 ? await RecurringTarget.find({ _id: { $in: objectIds } }) : []
+    objectIds.length > 0 ? await RecurringTarget.find({ _id: { $in: objectIds }, isActive: true }) : []
   const targetMap = new Map(targets.map((t) => [String(t._id), t]))
 
   const deletable = []
@@ -285,8 +297,7 @@ const bulkDeleteTargets = asyncHandler(async (req, res) => {
   const deletedIds = deletable.map((t) => String(t._id))
   if (deletable.length > 0) {
     const deletableIds = deletable.map((t) => t._id)
-    await TargetLog.deleteMany({ targetId: { $in: deletableIds } })
-    await RecurringTarget.deleteMany({ _id: { $in: deletableIds } })
+    await RecurringTarget.updateMany({ _id: { $in: deletableIds } }, { $set: { isActive: false } })
 
     for (const target of deletable) {
       await logTargetAction(req, 'TARGET_DELETE', target, `Xóa chỉ tiêu "${target.title}"`, {

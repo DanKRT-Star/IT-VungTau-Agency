@@ -1,3 +1,4 @@
+import { Pencil as IconPencil, Trash2 as IconTrash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Reveal } from '../components/Animation/Reveal'
@@ -62,11 +63,11 @@ export function ProjectDetailPage() {
   if (!project) {
     return (
       <div className="surface p-8 text-center">
-        <p className="text-sm text-mist-300">{error || 'Không tìm thấy thông tin dự án.'}</p>
+        <p className="text-sm text-fg-soft">{error || 'Không tìm thấy thông tin dự án.'}</p>
         <button
           type="button"
           onClick={() => navigate('/projects')}
-          className="mt-3 text-xs font-semibold text-rev hover:underline"
+          className="mt-3 text-xs font-semibold text-success hover:underline"
         >
           ← Quay lại danh sách Dự án
         </button>
@@ -154,14 +155,15 @@ export function ProjectDetailPage() {
         <button
           type="button"
           onClick={() => navigate('/projects')}
-          className="inline-flex items-center text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+          className="inline-flex items-center text-xs font-medium text-fg-muted transition-colors hover:text-fg"
         >
           ← Quay lại danh sách Dự án
         </button>
         <div className="flex items-center gap-2">
           {canEdit && (
-            <button type="button" onClick={() => setIsEditing(true)} className="btn btn-warning">
-              Chỉnh sửa dự án
+            <button type="button" onClick={() => setIsEditing(true)} className="gap-1.5 btn btn-warning" title={'Chỉnh sửa dự án'}>
+              <IconPencil className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">Chỉnh sửa dự án</span>
             </button>
           )}
           {canDelete && (
@@ -170,16 +172,17 @@ export function ProjectDetailPage() {
               disabled={Boolean(deleteBlockReason)}
               title={deleteBlockReason || undefined}
               onClick={handleDelete}
-              className="btn btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+              className="gap-1.5 btn btn-danger disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Xóa dự án
+              <IconTrash2 className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">Xóa dự án</span>
             </button>
           )}
         </div>
       </div>
 
       {canDelete && deleteBlockReason && (
-        <p className="text-right text-xs text-mist-400">{deleteBlockReason}.</p>
+        <p className="text-right text-xs text-fg-muted">{deleteBlockReason}.</p>
       )}
 
       {error && (

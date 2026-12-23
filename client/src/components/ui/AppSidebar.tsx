@@ -23,13 +23,13 @@ import { hasAnyPermission, hasPermission, PERM } from '../../utils/permissions'
 // Mục đang chọn: nền nhạt + vạch sáng bên trái + icon đổi màu
 const navBtn =
   'relative transition-colors duration-200 ' +
-  'data-active:bg-sidebar-accent data-active:bg-linear-to-r data-active:from-rev/20 data-active:to-rev/5 ' +
+  'data-active:bg-sidebar-accent data-active:bg-linear-to-r data-active:from-success/20 data-active:to-success/5 ' +
   'data-active:font-medium data-active:text-sidebar-accent-foreground ' +
-  'data-active:text-rev ' +
+  'data-active:text-success ' +
   'data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 ' +
-  'data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-rev'
+  'data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-success'
 
-const subBtn = 'transition-colors duration-200 data-[active=true]:text-rev'
+const subBtn = 'transition-colors duration-200 data-[active=true]:text-success'
 
 const PRICE_LIST_PATH = '/services/price-list'
 
@@ -71,7 +71,7 @@ export function AppSidebar() {
                 alt="IT Vũng Tàu Agency"
                 className="size-8 shrink-0 rounded-full object-cover"
               />
-              <span className="truncate text-xs font-bold tracking-wide text-mist-100 group-data-[collapsible=icon]:hidden">
+              <span className="truncate text-xs font-bold tracking-wide text-fg group-data-[collapsible=icon]:hidden">
                 IT VŨNG TÀU AGENCY
               </span>
             </SidebarMenuButton>
@@ -135,7 +135,7 @@ export function AppSidebar() {
                           </SidebarMenuSubItem>
                           {services.length === 0 ? (
                             <SidebarMenuSubItem>
-                              <span className="px-2 py-1 text-xs text-mist-400">
+                              <span className="px-2 py-1 text-xs text-fg-muted">
                                 Chưa có loại dịch vụ
                               </span>
                             </SidebarMenuSubItem>

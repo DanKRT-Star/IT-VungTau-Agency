@@ -1,3 +1,4 @@
+import { Save as IconSave, X as IconX } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useVendorStore } from '../../stores/useVendorStore'
@@ -56,7 +57,7 @@ function SupporterEditForm({ supporter, onClose }: EditFormProps) {
                 value={supporter.role === 'pm' ? 'PM' : 'Kinh doanh'}
                 className="field"
               />
-              <p className="mt-1 text-xs text-mist-400">
+              <p className="mt-1 text-xs text-fg-muted">
                 Đang phụ trách {vendorCount} nhà cung cấp nên không đổi được vai trò.
               </p>
             </>
@@ -67,7 +68,7 @@ function SupporterEditForm({ supporter, onClose }: EditFormProps) {
               <option value="sales">Kinh doanh</option>
             </select>
           )}
-          {errors.role && <p className="mt-1 text-xs text-red-400">{errors.role.message}</p>}
+          {errors.role && <p className="mt-1 text-xs text-danger">{errors.role.message}</p>}
         </div>
 
         <div>
@@ -106,11 +107,13 @@ function SupporterEditForm({ supporter, onClose }: EditFormProps) {
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
-          <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-            {loading ? 'Đang lưu...' : 'Lưu thay đổi'}
+          <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang lưu...' : 'Lưu thay đổi'}>
+            <IconSave className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{loading ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
           </button>
         </div>
       </form>

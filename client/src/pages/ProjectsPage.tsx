@@ -1,3 +1,4 @@
+import { Plus as IconPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { usePermissions } from '../hooks/usePermissions'
 import { usePagedListState } from '../hooks/usePagedListState'
@@ -60,9 +61,9 @@ export function ProjectsPage() {
             <button
               type="button"
               onClick={() => setIsCreateOpen(true)}
-              className="btn btn-soft px-4 text-sm"
-            >
-              + Tạo dự án mới
+              className="gap-1.5 btn btn-soft px-4 text-sm" title={'+ Tạo dự án mới'}>
+              <IconPlus className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">+ Tạo dự án mới</span>
             </button>
           )}
 
@@ -101,7 +102,7 @@ export function ProjectsPage() {
           onSubmit={submitSearch}
           placeholder="Tên dự án, khách hàng, dịch vụ..."
         >
-          <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+          <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
             Trạng thái
             <select
               value={statusFilter}

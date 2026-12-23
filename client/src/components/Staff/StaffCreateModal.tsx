@@ -1,3 +1,4 @@
+import { Plus as IconPlus, X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Copy, Eye, EyeOff, Shuffle } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -176,7 +177,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
             <button
               type="button"
               onClick={fillGeneratedPassword}
-              className="inline-flex items-center gap-1 text-xs text-rev hover:underline"
+              className="inline-flex items-center gap-1 text-xs text-success hover:underline"
             >
               <Shuffle className="size-3.5" />
               Tạo ngẫu nhiên
@@ -197,7 +198,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-mist-400 hover:text-mist-200"
+                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-fg-muted hover:text-fg-soft"
                 aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
               >
                 {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -214,7 +215,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
               </button>
             )}
           </div>
-          <p className="mt-1 text-xs text-mist-400">
+          <p className="mt-1 text-xs text-fg-muted">
             Sao chép mật khẩu trước khi bấm tạo để gửi cho nhân sự; sau khi tạo sẽ không xem lại được.
           </p>
         </div>
@@ -223,7 +224,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <label className="label mb-0!">Quyền của tài khoản</label>
-              <p className="text-xs text-mist-400">
+              <p className="text-xs text-fg-muted">
                 Vai trò chỉ là mẫu để tick sẵn. Bạn có thể thêm / bớt quyền trước khi tạo.
               </p>
             </div>
@@ -231,7 +232,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
               <button
                 type="button"
                 onClick={resetToPreset}
-                className="text-xs text-rev hover:underline"
+                className="text-xs text-success hover:underline"
               >
                 Đặt lại theo mẫu vai trò
               </button>
@@ -257,11 +258,13 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
         </section>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
-          <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-            {loading ? 'Đang tạo...' : 'Tạo tài khoản'}
+          <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang tạo...' : 'Tạo tài khoản'}>
+            <IconPlus className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{loading ? 'Đang tạo...' : 'Tạo tài khoản'}</span>
           </button>
         </div>
       </form>

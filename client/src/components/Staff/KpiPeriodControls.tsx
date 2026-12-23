@@ -20,7 +20,7 @@ export function KpiPeriodControls({
 }: Props) {
   return (
     <>
-      <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+      <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
         Kỳ xem
         <select
           value={preset}
@@ -36,7 +36,7 @@ export function KpiPeriodControls({
       </label>
       {preset === 'custom' && (
         <>
-          <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+          <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
             Từ ngày
             <input
               type="date"
@@ -45,7 +45,7 @@ export function KpiPeriodControls({
               className="field h-10"
             />
           </label>
-          <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+          <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
             Đến ngày
             <input
               type="date"

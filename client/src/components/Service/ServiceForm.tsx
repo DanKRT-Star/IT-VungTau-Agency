@@ -1,3 +1,4 @@
+import { Plus as IconPlus } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useServiceStore } from '../../stores/useServiceStore'
@@ -27,7 +28,7 @@ export function ServiceForm() {
 
   return (
     <form onSubmit={handleSubmit(submitService)} className="surface grid grid-cols-1 gap-3 p-4">
-      <h2 className="text-sm font-semibold text-mist-100">Thêm loại dịch vụ</h2>
+      <h2 className="text-sm font-semibold text-fg">Thêm loại dịch vụ</h2>
       <input
         required
         aria-label="Tên loại dịch vụ"
@@ -48,8 +49,9 @@ export function ServiceForm() {
         {...register('description')}
         className="field"
       />
-      <button type="submit" disabled={loading} className="btn btn-soft w-full py-2 text-sm">
-        {loading ? 'Đang lưu...' : 'Tạo loại dịch vụ'}
+      <button type="submit" disabled={loading} className="gap-1.5 btn btn-soft w-full py-2 text-sm">
+        <IconPlus className="size-4 shrink-0" aria-hidden />
+        <span>{loading ? 'Đang lưu...' : 'Tạo loại dịch vụ'}</span>
       </button>
     </form>
   )

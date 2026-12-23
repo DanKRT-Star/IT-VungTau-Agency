@@ -1,3 +1,4 @@
+import { Plus as IconPlus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Reveal } from '../components/Animation/Reveal'
@@ -140,7 +141,7 @@ export function WorkspacePage() {
                 onSubmit={submitSearch}
                 placeholder="Tên workspace, dự án, khách hàng, Lead..."
               >
-                <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+                <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
                   Phân loại / Trạng thái
                   <select
                     value={statusFilter}
@@ -164,9 +165,9 @@ export function WorkspacePage() {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(true)}
-                  className="btn btn-soft h-10 text-nowrap text-sm"
-                >
-                  + Tạo workspace mới
+                  className="gap-1.5 btn btn-soft h-10 text-nowrap text-sm" title={'+ Tạo workspace mới'}>
+                  <IconPlus className="size-4 shrink-0" aria-hidden />
+                  <span className="max-sm:sr-only">+ Tạo workspace mới</span>
                 </button>
               )}
             </div>
@@ -199,7 +200,7 @@ export function WorkspacePage() {
               ))}
             </div>
           ) : myBoards.length === 0 ? (
-            <div className="surface p-8 text-center text-sm text-mist-400">
+            <div className="surface p-8 text-center text-sm text-fg-muted">
               {!hasFilter
                 ? canAccessAllWorkspaces
                   ? 'Chưa có workspace nào.'

@@ -42,11 +42,11 @@ export function ServicePackageCard({
     <div
       style={{ '--i': Math.min(index, 10) } as CSSProperties}
       className={`row-in surface flex flex-col justify-between gap-4 p-4 transition-colors duration-200 hover:border-warning ${
-        selected ? 'border-rev bg-rev/5' : ''
+        selected ? 'border-success bg-success/5' : ''
       }`}
     >
       <div>
-        <div className="mb-3 flex items-center justify-between gap-2 border-b border-ink-700 pb-3">
+        <div className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3">
           <div className="flex min-w-0 items-center gap-2">
             {selectionEnabled && pkg._id && (
               <SelectionCheckbox
@@ -59,7 +59,7 @@ export function ServicePackageCard({
             )}
             <Badge tone="brand">{vendorName}</Badge>
           </div>
-          <span className="shrink-0 text-xs text-mist-400">
+          <span className="shrink-0 text-xs text-fg-muted">
             {pkg.unitPeriod === 'YEAR' ? 'Theo năm' : 'Theo tháng'}
           </span>
         </div>
@@ -75,28 +75,28 @@ export function ServicePackageCard({
           <h4 className="text-base font-bold">{pkg.packageName}</h4>
         )}
 
-        <div className="mt-3 space-y-1.5 rounded-xl border border-ink-700 bg-ink-900/60 p-3 text-sm">
-          <div className="flex justify-between text-mist-300">
+        <div className="mt-3 space-y-1.5 rounded-xl border border-line bg-subtle/60 p-3 text-sm">
+          <div className="flex justify-between text-fg-soft">
             <span>Giá vốn nhập</span>
-            <span className="font-medium text-mist-100 tabular-nums">
+            <span className="font-medium text-fg tabular-nums">
               {formatVND(pkg.costPrice)}
             </span>
           </div>
-          <div className="flex justify-between text-mist-300">
+          <div className="flex justify-between text-fg-soft">
             <span>Giá bán ra</span>
-            <span className="font-medium text-mist-100 tabular-nums">
+            <span className="font-medium text-fg tabular-nums">
               {formatVND(pkg.sellingPrice)}
             </span>
           </div>
-          <div className="flex items-center justify-between border-t border-ink-700/80 pt-1.5 font-semibold text-mist-100">
+          <div className="flex items-center justify-between border-t border-line/80 pt-1.5 font-semibold text-fg">
             <span>Giá sau VAT ({pkg.vatRate}%)</span>
-            <span className="text-rev tabular-nums">{formatVND(finalPrice)}</span>
+            <span className="text-success tabular-nums">{formatVND(finalPrice)}</span>
           </div>
         </div>
       </div>
 
       {pkg._id && (canEdit || canDelete) && (
-        <div className="border-t border-ink-700 pt-3">
+        <div className="border-t border-line pt-3">
           <RowActions>
             {canEdit && (
               <RowButton kind="edit" onClick={onEdit}>

@@ -1,3 +1,4 @@
+import { Pencil as IconPencil, Save as IconSave, X as IconX } from 'lucide-react'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -60,32 +61,32 @@ export function VendorInfoCard({
         <>
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="flex items-center gap-4">
-              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-rev/10 text-xl font-semibold text-rev ring-1 ring-rev/25">
+              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-success/10 text-xl font-semibold text-success ring-1 ring-success/25">
                 {vendor.name.charAt(0).toUpperCase()}
               </div>
               <div>
-                <h1 className="text-2xl font-semibold tracking-tight text-mist-100">
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">
                   {vendor.name}
                 </h1>
-                <p className="mt-0.5 text-sm text-mist-400">
+                <p className="mt-0.5 text-sm text-fg-muted">
                   Mã số thuế:{' '}
-                  <span className="font-medium text-mist-300 tabular-nums">
+                  <span className="font-medium text-fg-soft tabular-nums">
                     {vendor.taxCode || '-'}
                   </span>
                 </p>
               </div>
             </div>
 
-              <div className="flex flex-col gap-1 rounded-xl border border-ink-700 bg-ink-900/60 px-4 py-2.5 text-sm text-mist-300">
+              <div className="flex flex-col gap-1 rounded-xl border border-line bg-subtle/60 px-4 py-2.5 text-sm text-fg-soft">
                 <span>
                   Kĩ thuật:{' '}
-                  <b className="text-mist-100">
+                  <b className="text-fg">
                     {pm ? `${pm.fullName} (${pm.phone})` : 'Chưa phân công'}
                   </b>
                 </span>
                 <span>
                   Kinh doanh:{' '}
-                  <b className="text-mist-100">
+                  <b className="text-fg">
                     {sales ? `${sales.fullName} (${sales.phone})` : 'Chưa phân công'}
                   </b>
                 </span>
@@ -93,30 +94,31 @@ export function VendorInfoCard({
 
             <div className="flex items-center gap-2">
               {onStartEdit && (
-                <button type="button" onClick={onStartEdit} className="btn btn-warning">
-                  Chỉnh sửa thông tin
+                <button type="button" onClick={onStartEdit} className="gap-1.5 btn btn-warning" title={'Chỉnh sửa thông tin'}>
+                  <IconPencil className="size-4 shrink-0" aria-hidden />
+                  <span className="max-sm:sr-only">Chỉnh sửa thông tin</span>
                 </button>
               )}
             </div>
           </div>
 
           {vendor.address && (
-            <div className="mt-5 border-t border-ink-700 pt-4 text-sm">
-              <span className="text-mist-400">Địa chỉ: </span>
-              <span className="text-mist-100">{vendor.address}</span>
+            <div className="mt-5 border-t border-line pt-4 text-sm">
+              <span className="text-fg-muted">Địa chỉ: </span>
+              <span className="text-fg">{vendor.address}</span>
             </div>
           )}
         </>
       ) : (
         <form onSubmit={handleSubmit(onSave)} className="space-y-4">
-          <div className="flex items-center justify-between border-b border-ink-700 pb-3">
-            <h2 className="text-base font-semibold text-mist-100">
+          <div className="flex items-center justify-between border-b border-line pb-3">
+            <h2 className="text-base font-semibold text-fg">
               Chỉnh Sửa Thông Tin Nhà Cung Cấp
             </h2>
             <button
               type="button"
               onClick={onCancelEdit}
-              className="text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+              className="text-xs font-medium text-fg-muted transition-colors hover:text-fg"
             >
               Hủy
             </button>
@@ -144,11 +146,13 @@ export function VendorInfoCard({
           </div>
 
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onCancelEdit} className="btn btn-ghost">
-              Hủy
+            <button type="button" onClick={onCancelEdit} className="gap-1.5 btn btn-ghost">
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Hủy</span>
             </button>
-            <button type="submit" disabled={loading} className="btn btn-primary">
-              {loading ? 'Đang lưu...' : 'Lưu thông tin'}
+            <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary" title={loading ? 'Đang lưu...' : 'Lưu thông tin'}>
+              <IconSave className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">{loading ? 'Đang lưu...' : 'Lưu thông tin'}</span>
             </button>
           </div>
         </form>

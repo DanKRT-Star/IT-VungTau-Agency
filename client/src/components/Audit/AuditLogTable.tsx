@@ -40,11 +40,11 @@ export function AuditLogTable({
       {/* Mobile Activity Feed View */}
       <div className="space-y-2.5 md:hidden">
         {loading ? (
-          <div className="rounded-xl text-sm text-mist-400">
+          <div className="rounded-xl text-sm text-fg-muted">
             Đang tải nhật ký...
           </div>
         ) : logs.length === 0 ? (
-          <div className="rounded-xl p-4 text-sm text-mist-400">
+          <div className="rounded-xl p-4 text-sm text-fg-muted">
             Chưa có nhật ký phù hợp.
           </div>
         ) : (
@@ -73,7 +73,7 @@ export function AuditLogTable({
                       aria-hidden="true"
                       className={`h-2 w-2 shrink-0 rounded-full ${getAuditActionTone(log.action)}`}
                     />
-                    <span className="truncate font-medium text-mist-100">
+                    <span className="truncate font-medium text-fg">
                       {AUDIT_ACTION_LABELS[log.action] || log.action}
                     </span>
                   </div>
@@ -82,13 +82,13 @@ export function AuditLogTable({
                   </Badge>
                 </div>
 
-                <p className="truncate pl-4 text-xs text-mist-300">
-                  <span className="text-mist-400">{targetType}: </span>
+                <p className="truncate pl-4 text-xs text-fg-soft">
+                  <span className="text-fg-muted">{targetType}: </span>
                   {targetLabel}
                 </p>
 
-                <div className="flex items-center justify-between gap-2 border-t border-mist-800/60 pt-2 pl-4 text-xs text-mist-400">
-                  <span className="truncate text-mist-300">{formatAuditActor(log.actorId)}</span>
+                <div className="flex items-center justify-between gap-2 border-t border-line pt-2 pl-4 text-xs text-fg-muted">
+                  <span className="truncate text-fg-soft">{formatAuditActor(log.actorId)}</span>
                   <span className="shrink-0 tabular-nums">
                     {timestamp.time} · {timestamp.date}
                   </span>
@@ -123,17 +123,17 @@ export function AuditLogTable({
               return (
                 <Tr key={log._id} index={i} className="align-top">
                   <Td className="whitespace-nowrap tabular-nums">
-                    <span className="block text-mist-300">{timestamp.date}</span>
-                    <span className="mt-1 block text-xs text-mist-400">{timestamp.time}</span>
+                    <span className="block text-fg-soft">{timestamp.date}</span>
+                    <span className="mt-1 block text-xs text-fg-muted">{timestamp.time}</span>
                   </Td>
                   <Td>
-                    <div className="font-medium text-mist-100">{formatAuditActor(log.actorId)}</div>
+                    <div className="font-medium text-fg">{formatAuditActor(log.actorId)}</div>
                     {typeof log.actorId === 'object' && log.actorId && (
-                      <div className="text-xs text-mist-400">{log.actorId.role}</div>
+                      <div className="text-xs text-fg-muted">{log.actorId.role}</div>
                     )}
                   </Td>
                   <Td>
-                    <div className="flex items-center gap-2 font-medium text-mist-100">
+                    <div className="flex items-center gap-2 font-medium text-fg">
                       <span
                         aria-hidden="true"
                         className={`h-2 w-2 shrink-0 rounded-full ${getAuditActionTone(log.action)}`}
@@ -141,16 +141,16 @@ export function AuditLogTable({
                       {AUDIT_ACTION_LABELS[log.action] || log.action}
                     </div>
                     {log.summary && (
-                      <div className="mt-1 pl-4 text-xs text-mist-400">{log.summary}</div>
+                      <div className="mt-1 pl-4 text-xs text-fg-muted">{log.summary}</div>
                     )}
                   </Td>
-                  <Td className="text-mist-300">
+                  <Td className="text-fg-soft">
                     <div className="font-medium">
                       {TARGET_LABELS[log.targetType] || log.targetType}
                     </div>
-                    <div className="mt-1 text-mist-100">{targetLabel}</div>
+                    <div className="mt-1 text-fg">{targetLabel}</div>
                     {log.targetId && (
-                      <div className="mt-1 font-mono text-xs text-mist-400">ID: {log.targetId}</div>
+                      <div className="mt-1 font-mono text-xs text-fg-muted">ID: {log.targetId}</div>
                     )}
                   </Td>
                   <Td>

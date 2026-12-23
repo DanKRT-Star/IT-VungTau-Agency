@@ -48,7 +48,7 @@ export function VendorSupporterFields({ control, errors, supporters }: Props) {
           )}
         />
         {errors.pmSupporterId && (
-          <p className="mt-1 text-xs text-red-400">{errors.pmSupporterId.message}</p>
+          <p className="mt-1 text-xs text-danger">{errors.pmSupporterId.message}</p>
         )}
       </div>
       <div>
@@ -68,7 +68,7 @@ export function VendorSupporterFields({ control, errors, supporters }: Props) {
           )}
         />
         {errors.salesSupporterId && (
-          <p className="mt-1 text-xs text-red-400">{errors.salesSupporterId.message}</p>
+          <p className="mt-1 text-xs text-danger">{errors.salesSupporterId.message}</p>
         )}
       </div>
     </div>

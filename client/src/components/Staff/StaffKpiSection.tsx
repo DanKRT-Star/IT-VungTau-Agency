@@ -1,3 +1,4 @@
+import { Download as IconDownload } from 'lucide-react'
 import { BarChart3 } from 'lucide-react'
 import type { DevKpiMetrics, KpiComponent, PmKpiMetrics, StaffKpi } from '../../types/kpi'
 import type { KpiPreset } from '../../utils/staffKpi'
@@ -25,18 +26,18 @@ interface Props {
 const pct = (value: number | null) => (value === null ? '—' : `${Math.round(value * 100)}%`)
 
 const scoreClass = (score: number | null) => {
-  if (score === null) return 'text-mist-400'
-  if (score >= 80) return 'text-emerald-300'
-  if (score >= 50) return 'text-amber-300'
-  return 'text-red-300'
+  if (score === null) return 'text-fg-muted'
+  if (score >= 80) return 'text-success'
+  if (score >= 50) return 'text-warning'
+  return 'text-danger'
 }
 
 function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-xl bg-ink-800/60 p-4">
-      <p className="text-xs text-mist-400">{label}</p>
-      <p className="mt-2 text-lg font-semibold text-mist-100">{value}</p>
-      {hint && <p className="mt-1 text-xs text-mist-400">{hint}</p>}
+    <div className="rounded-xl bg-surface/60 p-4">
+      <p className="text-xs text-fg-muted">{label}</p>
+      <p className="mt-2 text-lg font-semibold text-fg">{value}</p>
+      {hint && <p className="mt-1 text-xs text-fg-muted">{hint}</p>}
     </div>
   )
 }
@@ -45,18 +46,18 @@ function ComponentRow({ item }: { item: KpiComponent }) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="font-medium text-mist-100">
-          {item.label} <span className="text-xs font-normal text-mist-400">({item.weight}%)</span>
+        <span className="font-medium text-fg">
+          {item.label} <span className="text-xs font-normal text-fg-muted">({item.weight}%)</span>
         </span>
-        <span className="tabular-nums text-mist-200">{pct(item.value)}</span>
+        <span className="tabular-nums text-fg-soft">{pct(item.value)}</span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink-700">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-hover">
         <div
-          className="h-full rounded-full bg-rev transition-all duration-200"
+          className="h-full rounded-full bg-success transition-all duration-200"
           style={{ width: `${Math.round((item.value ?? 0) * 100)}%` }}
         />
       </div>
-      <p className="text-xs text-mist-400">
+      <p className="text-xs text-fg-muted">
         {item.value === null ? 'Chưa có dữ liệu trong kỳ nên không tính vào điểm. ' : ''}
         {item.detail}
       </p>
@@ -167,12 +168,12 @@ export function StaffKpiSection({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <BarChart3 className="size-4 text-rev" />
-            <h2 className="text-base font-semibold text-mist-100">
+            <BarChart3 className="size-4 text-success" />
+            <h2 className="text-base font-semibold text-fg">
               {title ?? `KPI ${kpi ? (kpi.role === 'pm' ? 'Project Manager' : 'Developer') : ''}`}
             </h2>
           </div>
-          <p className="mt-1 text-xs text-mist-400">
+          <p className="mt-1 text-xs text-fg-muted">
             Điểm là trung bình có trọng số của các thành phần có dữ liệu, chỉ mang tính tham khảo.
           </p>
         </div>
@@ -191,29 +192,29 @@ export function StaffKpiSection({
               type="button"
               onClick={onExport}
               disabled={exporting}
-              className="btn btn-soft h-10 px-4 text-sm"
-            >
-              {exporting ? 'Đang xuất...' : 'Xuất Excel'}
+              className="gap-1.5 btn btn-soft h-10 px-4 text-sm" title={exporting ? 'Đang xuất...' : 'Xuất Excel'}>
+              <IconDownload className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">{exporting ? 'Đang xuất...' : 'Xuất Excel'}</span>
             </button>
           )}
         </div>
       </div>
 
-      {error && <p className="text-sm text-red-300">{error}</p>}
+      {error && <p className="text-sm text-danger">{error}</p>}
 
       {rangeError ? (
-        <p className="text-sm text-amber-300">{rangeError}</p>
+        <p className="text-sm text-warning">{rangeError}</p>
       ) : !kpi && loading ? (
         <div className="shimmer h-40 rounded-xl" role="status" aria-label="Đang tải KPI" />
       ) : !kpi ? null : (
         <div className={loading ? 'space-y-4 opacity-60 transition-opacity' : 'space-y-4'}>
           <div className="grid gap-4 lg:grid-cols-[14rem_1fr]">
-            <div className="flex flex-col items-center justify-center rounded-xl bg-ink-800/60 p-5 text-center">
-              <p className="text-xs text-mist-400">Điểm KPI</p>
+            <div className="flex flex-col items-center justify-center rounded-xl bg-surface/60 p-5 text-center">
+              <p className="text-xs text-fg-muted">Điểm KPI</p>
               <p className={`mt-1 text-5xl font-bold tabular-nums ${scoreClass(kpi.score)}`}>
                 {kpi.score === null ? '—' : kpi.score}
               </p>
-              <p className="mt-1 text-xs text-mist-400">
+              <p className="mt-1 text-xs text-fg-muted">
                 {kpi.score === null ? 'Chưa đủ dữ liệu trong kỳ' : 'trên thang 100'}
               </p>
             </div>

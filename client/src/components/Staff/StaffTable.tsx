@@ -57,15 +57,15 @@ export function StaffTable({
         {/* Mobile Card View */}
         <div className="space-y-3 md:hidden">
           {!token ? (
-            <div className="rounded-xl border border-mist-800/80 bg-mist-900/40 p-4 text-sm text-mist-400">
+            <div className="rounded-xl border border-line bg-subtle p-4 text-sm text-fg-muted">
               Phiên đăng nhập không hợp lệ.
             </div>
           ) : loading ? (
-            <div className="rounded-xl p-4 text-sm text-mist-400">
+            <div className="rounded-xl p-4 text-sm text-fg-muted">
               Đang tải danh sách nhân sự...
             </div>
           ) : staff.length === 0 ? (
-            <div className="rounded-xl  p-4 text-sm text-mist-400">
+            <div className="rounded-xl  p-4 text-sm text-fg-muted">
               Không tìm thấy nhân sự phù hợp với tìm kiếm.
             </div>
           ) : (
@@ -78,12 +78,12 @@ export function StaffTable({
                   <div className="min-w-0">
                     <p
                       className={`truncate font-medium ${
-                        user.isActive ? 'text-mist-100' : 'text-mist-400'
+                        user.isActive ? 'text-fg' : 'text-fg-muted'
                       }`}
                     >
                       {user.displayName}
                     </p>
-                    <p className="mt-0.5 text-xs text-mist-400">
+                    <p className="mt-0.5 text-xs text-fg-muted">
                       {getRoleLabel(user.role, catalog)}
                       {user.phone ? ` · ${user.phone}` : ''}
                     </p>
@@ -93,7 +93,7 @@ export function StaffTable({
                   </Badge>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line pt-2.5">
                   <RowButton kind="detail" to={`/staff/${user._id}`}>
                     Chi tiết
                   </RowButton>
@@ -155,7 +155,7 @@ export function StaffTable({
                 <Td>
                   <ContactCell phone={user.phone} email={user.email} />
                 </Td>
-                <Td className="text-mist-300">{getRoleLabel(user.role, catalog)}</Td>
+                <Td className="text-fg-soft">{getRoleLabel(user.role, catalog)}</Td>
                 <Td>
                   <Badge tone={user.isActive ? 'success' : 'neutral'}>
                     {user.isActive ? 'Đang hoạt động' : 'Đã khoá'}

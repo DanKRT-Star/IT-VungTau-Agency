@@ -1,3 +1,4 @@
+import { Plus as IconPlus, X as IconX } from 'lucide-react'
 import { FormProvider, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useCustomerStore } from '../../stores/useCustomerStore'
@@ -98,11 +99,13 @@ export function CreateCustomerModal({ onClose }: Props) {
           />
 
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-              Hủy
+            <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Hủy</span>
             </button>
-            <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-              {loading ? 'Đang lưu...' : 'Thêm khách hàng'}
+            <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang lưu...' : 'Thêm khách hàng'}>
+              <IconPlus className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">{loading ? 'Đang lưu...' : 'Thêm khách hàng'}</span>
             </button>
           </div>
         </form>

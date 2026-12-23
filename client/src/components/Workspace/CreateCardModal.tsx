@@ -1,3 +1,4 @@
+import { Plus as IconPlus, X as IconX } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { RichTextEditor } from '../ui/RichTextEditor'
 import { FormModal } from '../ui/FormModal' // Chỉnh lại đường dẫn import nếu FormModal nằm ở thư mục khác
@@ -70,7 +71,7 @@ export function CreateCardModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className="grid gap-1 text-xs font-medium text-mist-300 sm:col-span-2">
+          <label className="grid gap-1 text-xs font-medium text-fg-soft sm:col-span-2">
             Tên thẻ / User story *
             <input
               autoFocus
@@ -83,7 +84,7 @@ export function CreateCardModal({
             />
           </label>
 
-          <label className="grid gap-1 text-xs font-medium text-mist-300">
+          <label className="grid gap-1 text-xs font-medium text-fg-soft">
             Cột khởi tạo
             <select
               value={columnId}
@@ -99,7 +100,7 @@ export function CreateCardModal({
           </label>
         </div>
 
-        <div className="grid gap-1 text-xs font-medium text-mist-300">
+        <div className="grid gap-1 text-xs font-medium text-fg-soft">
           <span>Mô tả chi tiết (User Story, Acceptance Criteria, ghi chú kỹ thuật...)</span>
           <RichTextEditor
             value={description}
@@ -111,7 +112,7 @@ export function CreateCardModal({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="grid gap-3">
-            <label className="grid gap-1 text-xs font-medium text-mist-300">
+            <label className="grid gap-1 text-xs font-medium text-fg-soft">
             Deadline (tùy chọn)
             <input
               type="date"
@@ -122,7 +123,7 @@ export function CreateCardModal({
           </label>
 
             {canAssign && (
-              <label className="grid gap-1 text-xs font-medium text-mist-300">
+              <label className="grid gap-1 text-xs font-medium text-fg-soft">
               Ước lượng (giờ, tùy chọn)
               <input
                 type="number"
@@ -140,12 +141,12 @@ export function CreateCardModal({
 
           {canAssign ? (
             <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-mist-300">
+            <span className="block text-xs font-medium text-fg-soft">
               Gán thành viên ({selectedAssigneeIds.length})
             </span>
-            <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
+            <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-line bg-subtle/60 p-2">
             {projectMembers.length === 0 ? (
-                <span className="text-xs text-mist-400">Chưa có thành viên workspace</span>
+                <span className="text-xs text-fg-muted">Chưa có thành viên workspace</span>
             ) : (
                 projectMembers.map((member) => {
                 const checked = selectedAssigneeIds.includes(member.userId)
@@ -156,8 +157,8 @@ export function CreateCardModal({
                     onClick={() => toggleMember(member.userId)}
                     className={`rounded-lg px-2 py-1 text-xs transition ${
                         checked
-                        ? 'bg-rev/20 font-medium text-rev ring-1 ring-rev/50'
-                        : 'bg-ink-800 text-mist-300 hover:bg-ink-700'
+                        ? 'bg-success/20 font-medium text-success ring-1 ring-success/50'
+                        : 'bg-surface text-fg-soft hover:bg-hover'
                     }`}
                     >
                     {member.displayName || member.username}
@@ -168,22 +169,23 @@ export function CreateCardModal({
             </div>
           </div>
           ) : (
-            <p className="self-end rounded-xl bg-ink-800/60 p-3 text-xs text-mist-400">
+            <p className="self-end rounded-xl bg-surface/60 p-3 text-xs text-fg-muted">
               Thẻ sẽ tự gán cho bạn. PM có thể thêm người khác sau.
             </p>
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-4">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-xs">
-            Hủy
+        <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-xs">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
           <button
             type="submit"
             disabled={submitting || !title.trim()}
-            className="btn btn-primary px-5 text-xs"
-          >
-            {submitting ? 'Đang tạo...' : 'Tạo thẻ'}
+            className="gap-1.5 btn btn-primary px-5 text-xs" title={submitting ? 'Đang tạo...' : 'Tạo thẻ'}>
+            <IconPlus className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{submitting ? 'Đang tạo...' : 'Tạo thẻ'}</span>
           </button>
         </div>
       </form>

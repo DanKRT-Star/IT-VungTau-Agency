@@ -16,7 +16,7 @@ export function ProtectedRoute({ anyPermission }: { anyPermission?: PermissionKe
 
   // accessToken không được persist nên phải chờ refresh xong mới render trang
   if (!initialized && !accessToken) {
-    return <div className="p-6 text-center text-sm text-mist-300">Đang tải...</div>
+    return <div className="p-6 text-center text-sm text-fg-soft">Đang tải...</div>
   }
   if (!user || !accessToken) return <Navigate to="/login" replace />
   if (anyPermission && !hasAnyPermission(user, anyPermission)) {

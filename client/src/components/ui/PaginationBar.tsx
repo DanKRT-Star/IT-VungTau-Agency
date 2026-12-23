@@ -18,7 +18,7 @@ export function PaginationBar({
   const end = Math.min(pagination.page * pagination.pageSize, pagination.total)
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-mist-400">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-fg-muted">
       <span className="tabular-nums">
         {pagination.total === 0
           ? 'Không có kết quả'
@@ -33,7 +33,7 @@ export function PaginationBar({
         >
           Trước
         </button>
-        <span className="px-2 tabular-nums text-mist-300">
+        <span className="px-2 tabular-nums text-fg-soft">
           Trang {pagination.page} / {totalPages}
         </span>
         <button

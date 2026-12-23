@@ -132,15 +132,15 @@ export function ProjectTable({
       {/* Mobile Card View */}
       <div className="space-y-3 md:hidden">
         {busy && projects.length === 0 ? (
-          <div className="rounded-xl p-4 text-sm text-mist-400">Đang tải dự án...</div>
+          <div className="rounded-xl p-4 text-sm text-fg-muted">Đang tải dự án...</div>
         ) : projects.length === 0 ? (
-          <div className="rounded-xl p-4 text-sm text-mist-400">{emptyMessage}</div>
+          <div className="rounded-xl p-4 text-sm text-fg-muted">{emptyMessage}</div>
         ) : (
           projects.map((p) => {
             const { canEdit, canDelete, deleteBlockReason } = getProjectPermissions(p, user, nowMs)
             const statusBadge = PROJECT_STATUS[p.status] || {
               label: p.status,
-              className: 'border-ink-600 bg-ink-700 text-mist-300',
+              className: 'border-line-strong bg-hover text-fg-soft',
             }
             const selected = isSelected(p._id)
 
@@ -148,7 +148,7 @@ export function ProjectTable({
               <div
                 key={p._id}
                 className={`space-y-2.5 rounded-xl surface p-3.5 ${
-                  selected ? 'border-rev bg-rev/5' : ''
+                  selected ? 'border-success bg-success/5' : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -166,11 +166,11 @@ export function ProjectTable({
                     <div className="min-w-0">
                       <Link
                         to={`/projects/${p._id}`}
-                        className="block truncate font-medium text-mist-100 transition-colors hover:text-rev"
+                        className="block truncate font-medium text-fg transition-colors hover:text-success"
                       >
                         {p.projectName}
                       </Link>
-                      <p className="mt-0.5 truncate text-xs text-mist-400">
+                      <p className="mt-0.5 truncate text-xs text-fg-muted">
                         KH: {getCustomerName(p.customerId)}
                       </p>
                     </div>
@@ -186,7 +186,7 @@ export function ProjectTable({
                       })
                       return (
                         <li key={item._id || itemIdx} className="flex items-center justify-between gap-2">
-                          <span className="truncate font-medium text-mist-200">
+                          <span className="truncate font-medium text-fg-soft">
                             {item.packageName}
                           </span>
                           <span className={`shrink-0 ${remaining.className}`}>
@@ -198,7 +198,7 @@ export function ProjectTable({
                   </ul>
                 )}
 
-                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line pt-2.5">
                   <RowButton kind="detail" to={`/projects/${p._id}`}>
                     Chi tiết
                   </RowButton>
@@ -237,7 +237,7 @@ export function ProjectTable({
               const { canEdit, canDelete, deleteBlockReason } = getProjectPermissions(p, user, nowMs)
               const statusBadge = PROJECT_STATUS[p.status] || {
                 label: p.status,
-                className: 'border-ink-600 bg-ink-700 text-mist-300',
+                className: 'border-line-strong bg-hover text-fg-soft',
               }
               const selected = isSelected(p._id)
 
@@ -245,7 +245,7 @@ export function ProjectTable({
                 <Tr
                   key={p._id}
                   index={i}
-                  className={`align-top ${selected ? 'bg-rev/5' : ''}`}
+                  className={`align-top ${selected ? 'bg-success/5' : ''}`}
                 >
                   {canDeleteProjects && (
                     <Td className="w-10">
@@ -261,25 +261,25 @@ export function ProjectTable({
                   <Td>
                     <Link
                       to={`/projects/${p._id}`}
-                      className="font-medium text-mist-100 transition-colors hover:text-rev"
+                      className="font-medium text-fg transition-colors hover:text-success"
                     >
                       {p.projectName}
                     </Link>
-                    <div className="mt-0.5 text-xs text-mist-400">
+                    <div className="mt-0.5 text-xs text-fg-muted">
                       KH: {getCustomerName(p.customerId)}
                     </div>
-                    <div className="mt-0.5 text-xs text-mist-400">
+                    <div className="mt-0.5 text-xs text-fg-muted">
                       Quản lý dự án: {getLeadName(p.leadId)}
                     </div>
                   </Td>
 
                   <Td>
                     {!p.serviceItems || p.serviceItems.length === 0 ? (
-                      <span className="text-xs text-mist-400">Chưa có dịch vụ</span>
+                      <span className="text-xs text-fg-muted">Chưa có dịch vụ</span>
                     ) : (
                       <ul className="space-y-1.5 text-xs">
                         {p.serviceItems.map((item, itemIdx) => (
-                          <li key={item._id || itemIdx} className="font-medium text-mist-100">
+                          <li key={item._id || itemIdx} className="font-medium text-fg">
                             {item.packageName}
                           </li>
                         ))}
@@ -289,7 +289,7 @@ export function ProjectTable({
 
                   <Td>
                     {!p.serviceItems || p.serviceItems.length === 0 ? (
-                      <span className="text-xs text-mist-400">—</span>
+                      <span className="text-xs text-fg-muted">—</span>
                     ) : (
                       <ul className="space-y-1.5 text-xs tabular-nums">
                         {p.serviceItems.map((item, itemIdx) => {

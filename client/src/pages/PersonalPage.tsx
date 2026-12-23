@@ -1,3 +1,4 @@
+import { KeyRound as IconKeyRound } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -13,8 +14,8 @@ import { getRoleLabel } from '../utils/roleLabel'
 function InfoItem({ label, value }: { label: string; value?: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-mist-400">{label}</dt>
-      <dd className="mt-0.5 wrap-break-word text-sm font-medium text-mist-100">{value || '-'}</dd>
+      <dt className="text-xs text-fg-muted">{label}</dt>
+      <dd className="mt-0.5 wrap-break-word text-sm font-medium text-fg">{value || '-'}</dd>
     </div>
   )
 }
@@ -78,13 +79,13 @@ export function PersonalPage() {
     <div className="min-w-0 space-y-5">
       <Reveal>
         <div className="surface p-5">
-          <h1 className="text-lg font-semibold tracking-tight text-mist-100">Thông tin cá nhân</h1>
+          <h1 className="text-lg font-semibold tracking-tight text-fg">Thông tin cá nhân</h1>
 
           {!user ? (
-            <p className="mt-4 text-sm text-mist-400">Đang tải...</p>
+            <p className="mt-4 text-sm text-fg-muted">Đang tải...</p>
           ) : (
             <div className="mt-4 flex flex-wrap items-start gap-5">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-rev-hover text-2xl font-semibold text-white">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-success-hover text-2xl font-semibold text-on-solid">
                 {name.charAt(0).toUpperCase() || '?'}
               </div>
 
@@ -131,14 +132,14 @@ export function PersonalPage() {
       <Reveal delay={80}>
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="surface space-y-4 p-5">
           <div>
-            <h2 className="text-base font-semibold text-mist-100">Đổi mật khẩu</h2>
-            <p className="mt-1 text-sm text-mist-400">
+            <h2 className="text-base font-semibold text-fg">Đổi mật khẩu</h2>
+            <p className="mt-1 text-sm text-fg-muted">
               Sau khi đổi, các thiết bị khác đang đăng nhập tài khoản này sẽ bị đăng xuất.
             </p>
           </div>
 
           <div className="grid gap-4 sm:max-w-md">
-            <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+            <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
               Mật khẩu hiện tại
               <input
                 type={passwordType}
@@ -147,11 +148,11 @@ export function PersonalPage() {
                 {...register('currentPassword')}
               />
               {errors.currentPassword && (
-                <span className="text-xs text-red-400">{errors.currentPassword.message}</span>
+                <span className="text-xs text-danger">{errors.currentPassword.message}</span>
               )}
             </label>
 
-            <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+            <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
               Mật khẩu mới
               <input
                 type={passwordType}
@@ -160,11 +161,11 @@ export function PersonalPage() {
                 {...register('newPassword')}
               />
               {errors.newPassword && (
-                <span className="text-xs text-red-400">{errors.newPassword.message}</span>
+                <span className="text-xs text-danger">{errors.newPassword.message}</span>
               )}
             </label>
 
-            <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+            <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
               Nhập lại mật khẩu mới
               <input
                 type={passwordType}
@@ -173,11 +174,11 @@ export function PersonalPage() {
                 {...register('confirmPassword')}
               />
               {errors.confirmPassword && (
-                <span className="text-xs text-red-400">{errors.confirmPassword.message}</span>
+                <span className="text-xs text-danger">{errors.confirmPassword.message}</span>
               )}
             </label>
 
-            <label className="flex items-center gap-2 text-xs text-mist-300">
+            <label className="flex items-center gap-2 text-xs text-fg-soft">
               <input
                 type="checkbox"
                 checked={showPasswords}
@@ -188,8 +189,9 @@ export function PersonalPage() {
           </div>
 
           <div>
-            <button type="submit" disabled={isSubmitting} className="btn btn-primary">
-              {isSubmitting ? 'Đang đổi...' : 'Đổi mật khẩu'}
+            <button type="submit" disabled={isSubmitting} className="gap-1.5 btn btn-primary" title={isSubmitting ? 'Đang đổi...' : 'Đổi mật khẩu'}>
+              <IconKeyRound className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">{isSubmitting ? 'Đang đổi...' : 'Đổi mật khẩu'}</span>
             </button>
           </div>
         </form>

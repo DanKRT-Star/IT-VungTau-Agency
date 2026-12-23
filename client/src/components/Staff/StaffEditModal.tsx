@@ -1,3 +1,4 @@
+import { Save as IconSave, X as IconX } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -97,7 +98,7 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
               // Input bị disabled sẽ không có giá trị trong react-hook-form nên giữ role bằng input ẩn
               <>
                 <input type="hidden" {...register('role')} />
-                <div className="field cursor-not-allowed text-mist-400">
+                <div className="field cursor-not-allowed text-fg-muted">
                   {presets[user.role]?.label ?? user.role}
                 </div>
               </>
@@ -114,8 +115,8 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
           </div>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-mist-300">
-          <input type="checkbox" {...register('isActive')} className="size-4 accent-rev" />
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
+          <input type="checkbox" {...register('isActive')} className="size-4 accent-success" />
           Tài khoản đang hoạt động
         </label>
 
@@ -123,7 +124,7 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <label className="label !mb-0">Quyền của tài khoản</label>
-              <p className="text-xs text-mist-400">
+              <p className="text-xs text-fg-muted">
                 {isSelf
                   ? 'Bạn không thể tự đổi vai trò hoặc quyền của chính mình.'
                   : 'Đổi vai trò không tự đổi quyền. Bấm "Áp dụng mẫu vai trò" nếu muốn tick lại theo mẫu.'}
@@ -141,7 +142,7 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
                   const allowed = grantable === null ? preset : preset.filter((k) => grantable.has(k))
                   setPermissions([...new Set([...locked, ...allowed])])
                 }}
-                className="text-xs text-rev hover:underline"
+                className="text-xs text-success hover:underline"
               >
                 Áp dụng mẫu vai trò
               </button>
@@ -168,11 +169,13 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
         </section>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
-          <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-            {loading ? 'Đang lưu...' : 'Lưu thay đổi'}
+          <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang lưu...' : 'Lưu thay đổi'}>
+            <IconSave className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{loading ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
           </button>
         </div>
       </form>

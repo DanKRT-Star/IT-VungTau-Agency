@@ -1,3 +1,4 @@
+import { Plus as IconPlus, Trash2 as IconTrash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../stores/useAuthStore'
@@ -23,8 +24,8 @@ function ContactAvatar({ name, muted = false }: { name: string; muted?: boolean 
       aria-hidden="true"
       className={`mx-auto flex h-14 w-14 shrink-0 items-center justify-center rounded-full border text-lg font-semibold ${
         muted
-          ? 'border-mist-700 bg-mist-800/60 text-mist-400'
-          : 'border-rev/35 bg-rev/15 text-rev'
+          ? 'border-line-strong bg-hover text-fg-muted'
+          : 'border-success/35 bg-success/15 text-success'
       }`}
     >
       {initial}
@@ -75,21 +76,21 @@ export function ProjectMembersSection({
       <div className="min-w-0 space-y-3 surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-mist-100">
+            <h2 className="text-base font-semibold text-fg">
               Thành viên & Workspace liên kết
             </h2>
             {workspace ? (
-              <p className="mt-0.5 text-xs text-mist-400">
+              <p className="mt-0.5 text-xs text-fg-muted">
                 Đang liên kết workspace:{' '}
                 <Link
                   to={`/workspace/${workspace._id}`}
-                  className="font-medium text-rev hover:underline"
+                  className="font-medium text-success hover:underline"
                 >
                   {workspace.name} →
                 </Link>
               </p>
             ) : (
-              <p className="mt-0.5 text-xs text-mist-400">
+              <p className="mt-0.5 text-xs text-fg-muted">
                 Dự án chưa liên kết với workspace nào. Thành viên làm việc được quản lý theo
                 workspace.
               </p>
@@ -106,25 +107,25 @@ export function ProjectMembersSection({
               <button
                 type="button"
                 onClick={() => setShowAddModal(true)}
-                className="btn btn-soft shrink-0 px-3 py-1.5 text-xs"
-              >
-                + Thêm thành viên
+                className="gap-1.5 btn btn-soft shrink-0 px-3 py-1.5 text-xs" title={'+ Thêm thành viên'}>
+                <IconPlus className="size-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">+ Thêm thành viên</span>
               </button>
             )}
             {canManageMembers && !workspace && (
               <button
                 type="button"
                 onClick={() => setShowCreateWorkspaceModal(true)}
-                className="btn btn-soft shrink-0 px-3 py-1.5 text-xs"
-              >
-                + Tạo workspace cho dự án
+                className="gap-1.5 btn btn-soft shrink-0 px-3 py-1.5 text-xs" title={'+ Tạo workspace cho dự án'}>
+                <IconPlus className="size-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">+ Tạo workspace cho dự án</span>
               </button>
             )}
           </div>
         </div>
 
         {!hasAnyRow ? (
-          <div className="rounded-xl p-4 text-center text-sm text-mist-400">
+          <div className="rounded-xl p-4 text-center text-sm text-fg-muted">
             {workspace
               ? 'Workspace liên kết chưa có thành viên nào.'
               : 'Chưa có workspace liên kết hay thành viên nào.'}
@@ -142,15 +143,15 @@ export function ProjectMembersSection({
                     style={{ '--stagger-index': idx } as React.CSSProperties}
                     className="relative flex aspect-3/4 w-40 shrink-0 flex-col justify-between rounded-xl surface p-3 text-center"
                   >
-                    <span className="absolute top-2.5 right-2.5 inline-flex items-center rounded-full border border-rev/40 bg-rev/15 px-2 py-0.5 text-[11px] font-medium text-rev">
+                    <span className="absolute top-2.5 right-2.5 inline-flex items-center rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
                       PM dự án
                     </span>
 
                     <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2 pt-3">
                       <ContactAvatar name={leadName} />
                       <div className="w-full min-w-0">
-                        <p className="truncate text-sm font-medium text-mist-100">{leadName}</p>
-                        <p className="mt-0.5 truncate text-xs text-mist-400">
+                        <p className="truncate text-sm font-medium text-fg">{leadName}</p>
+                        <p className="mt-0.5 truncate text-xs text-fg-muted">
                           {lead.email || `@${lead.username}`}
                         </p>
                       </div>
@@ -186,8 +187,8 @@ export function ProjectMembersSection({
                   <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2 pt-3">
                     <ContactAvatar name={name} muted={!memberUser} />
                     <div className="w-full min-w-0">
-                      <p className="truncate text-sm font-medium text-mist-100">{name}</p>
-                      <p className="mt-0.5 truncate text-xs text-mist-400">{contactSub}</p>
+                      <p className="truncate text-sm font-medium text-fg">{name}</p>
+                      <p className="mt-0.5 truncate text-xs text-fg-muted">{contactSub}</p>
                     </div>
                   </div>
 
@@ -196,9 +197,10 @@ export function ProjectMembersSection({
                       type="button"
                       disabled={isBusy || !onRemoveMember}
                       onClick={() => onRemoveMember?.(m)}
-                      className="btn btn-danger h-6 w-full shrink-0 py-0 text-xs disabled:opacity-50"
+                      className="gap-1.5 btn btn-danger h-6 w-full shrink-0 py-0 text-xs disabled:opacity-50"
                     >
-                      {isBusy ? 'Đang xóa...' : 'Xóa'}
+                      <IconTrash2 className="size-4 shrink-0" aria-hidden />
+                      <span>{isBusy ? 'Đang xóa...' : 'Xóa'}</span>
                     </button>
                   ) : (
                     <div className="h-6 shrink-0" />

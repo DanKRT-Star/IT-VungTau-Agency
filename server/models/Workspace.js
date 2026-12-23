@@ -22,6 +22,11 @@ workspaceSchema.index(
 )
 workspaceSchema.index({ archivedAt: 1, createdAt: -1, _id: -1 })
 
+// Dự án từng liên kết trước khi workspace bị lưu trữ (giữ KPI quá khứ của PM)
+workspaceSchema.add({
+  formerProjectId: { type: mongoose.Schema.Types.ObjectId, default: null },
+})
+
 const Workspace = mongoose.model('Workspace', workspaceSchema)
 
 export default Workspace

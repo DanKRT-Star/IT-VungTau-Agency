@@ -1,3 +1,4 @@
+import { Plus as IconPlus } from 'lucide-react'
 import type { ProjectServiceItem } from '../../types/project'
 import { canCancelItem, isRunning } from '../../utils/serviceItem'
 import { ServiceItemsTable } from './ServiceItemTable'
@@ -41,18 +42,19 @@ export function ProjectServiceItemsCard({
   return (
     <div className="surface p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-mist-100">
+        <h2 className="text-base font-semibold text-fg">
           Danh Sách Gói Dịch Vụ Đang Đăng Ký ({items.length})
         </h2>
         {canAddItems && onAddItems && (
-          <button type="button" onClick={onAddItems} className="btn btn-soft text-xs">
-            + Thêm gói mới
+          <button type="button" onClick={onAddItems} className="gap-1.5 btn btn-soft text-xs" title={'+ Thêm gói mới'}>
+            <IconPlus className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">+ Thêm gói mới</span>
           </button>
         )}
       </div>
 
       {items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-mist-400">
+        <p className="py-6 text-center text-sm text-fg-muted">
           Dự án này chưa đăng ký gói dịch vụ nào.
         </p>
       ) : (
@@ -69,8 +71,8 @@ export function ProjectServiceItemsCard({
       )}
 
       {selectedItems.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-ink-700 pt-4">
-          <span className="mr-1 text-sm text-mist-300">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+          <span className="mr-1 text-sm text-fg-soft">
             Đã chọn {selectedItems.length} gói
           </span>
           <button

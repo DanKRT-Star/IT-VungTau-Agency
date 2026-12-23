@@ -213,7 +213,8 @@ export interface InvoiceState {
   fetchInvoices: (params?: InvoiceListParams) => Promise<void>
   updatePaymentStatus: (
     id: string,
-    paymentStatus: Invoice['paymentStatus']
+    paymentStatus: Invoice['paymentStatus'],
+    reason?: string
   ) => Promise<Invoice | null>
 }
 

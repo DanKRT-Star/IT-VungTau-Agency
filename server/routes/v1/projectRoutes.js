@@ -42,7 +42,7 @@ router.put('/:id', requirePermission('project.manage'), leadOrAdmin, requireProj
 router.delete('/:id', requirePermission('project.delete'), leadOrAdmin, deleteProject)
 
 router.patch('/:id/status', requirePermission('project.manage'), leadOrAdmin, updateProjectStatus)
-router.patch('/:id/deadline', requirePermission('project.manage'), leadOrAdmin, updateProjectDeadline)
+router.patch('/:id/deadline', requirePermission('project.manage'), leadOrAdmin, requireProjectOpen, updateProjectDeadline)
 
 router.post(
   '/:id/items',

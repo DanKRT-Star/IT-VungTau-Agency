@@ -1,3 +1,4 @@
+import { Trash2 as IconTrash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import type { z } from 'zod'
@@ -126,13 +127,13 @@ export function CustomerDetailPage() {
   if (!customer) {
     return (
       <div className="surface p-8 text-center">
-        <p className="text-sm text-mist-300">
+        <p className="text-sm text-fg-soft">
           {customerError || 'Không tìm thấy thông tin khách hàng.'}
         </p>
         <button
           type="button"
           onClick={() => navigate('/customers')}
-          className="mt-3 text-xs font-semibold text-rev hover:underline"
+          className="mt-3 text-xs font-semibold text-success hover:underline"
         >
           ← Quay lại danh sách Khách hàng
         </button>
@@ -146,15 +147,16 @@ export function CustomerDetailPage() {
         <button
           type="button"
           onClick={() => navigate('/customers')}
-          className="inline-flex items-center text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+          className="inline-flex items-center text-xs font-medium text-fg-muted transition-colors hover:text-fg"
         >
           ← Quay lại danh sách Khách hàng
         </button>
 
         <div className="flex items-center gap-2">
           {canDelete && (
-            <button type="button" onClick={handleDeleteCustomer} className="btn btn-danger">
-              Xóa khách hàng
+            <button type="button" onClick={handleDeleteCustomer} className="gap-1.5 btn btn-danger" title={'Xóa khách hàng'}>
+              <IconTrash2 className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">Xóa khách hàng</span>
             </button>
           )}
         </div>

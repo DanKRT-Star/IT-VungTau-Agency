@@ -31,11 +31,11 @@ export function InvoiceTable({
       {/* Mobile Card View */}
       <div className="space-y-3 md:hidden">
         {loading ? (
-          <div className="rounded-xl border p-4 text-sm text-mist-400">
+          <div className="rounded-xl border p-4 text-sm text-fg-muted">
             Đang tải hóa đơn...
           </div>
         ) : invoices.length === 0 ? (
-          <div className="rounded-xl border p-4 text-sm text-mist-400">
+          <div className="rounded-xl border p-4 text-sm text-fg-muted">
             {hasAnyInvoices ? 'Không có hóa đơn phù hợp.' : 'Chưa có hóa đơn nào.'}
           </div>
         ) : (
@@ -47,21 +47,21 @@ export function InvoiceTable({
                 key={invoice._id}
                 className={`space-y-2.5 rounded-xl border p-3.5 ${
                   isSelected
-                    ? 'border-rev/40 bg-rev/5'
+                    ? 'border-success/40 bg-success/5'
                     : 'surface'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-mist-100">{invoice.customerName}</p>
-                    <p className="mt-0.5 truncate text-xs text-mist-400">{invoice.projectName}</p>
+                    <p className="truncate font-medium text-fg">{invoice.customerName}</p>
+                    <p className="mt-0.5 truncate text-xs text-fg-muted">{invoice.projectName}</p>
                   </div>
                   <Badge tone={invoice.paymentStatus === 'PAID' ? 'success' : 'warning'}>
                     {invoice.paymentStatus === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán'}
                   </Badge>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-mist-800/60 pt-2.5 text-xs text-mist-400">
+                <div className="flex items-center justify-between border-t border-line pt-2.5 text-xs text-fg-muted">
                   <span className="tabular-nums">{timestamp.date}</span>
                   <RowButton kind="detail" onClick={() => onSelectInvoice(invoice)}>
                     Chi tiết
@@ -96,15 +96,15 @@ export function InvoiceTable({
                 <Tr
                   key={invoice._id}
                   index={idx}
-                  className={selectedInvoiceId === invoice._id ? 'bg-rev/5' : ''}
+                  className={selectedInvoiceId === invoice._id ? 'bg-success/5' : ''}
                 >
                   <Td>
-                    <span className="block text-mist-300">{timestamp.date}</span>
-                    <span className="mt-1 block text-xs text-mist-400">{timestamp.time}</span>
+                    <span className="block text-fg-soft">{timestamp.date}</span>
+                    <span className="mt-1 block text-xs text-fg-muted">{timestamp.time}</span>
                   </Td>
                   <Td>
-                    <span className="block font-medium text-mist-100">{invoice.customerName}</span>
-                    <span className="mt-0.5 block text-xs text-mist-400">{invoice.projectName}</span>
+                    <span className="block font-medium text-fg">{invoice.customerName}</span>
+                    <span className="mt-0.5 block text-xs text-fg-muted">{invoice.projectName}</span>
                   </Td>
                   <Td>
                     <Badge tone={invoice.paymentStatus === 'PAID' ? 'success' : 'warning'}>

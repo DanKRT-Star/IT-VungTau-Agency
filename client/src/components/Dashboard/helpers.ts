@@ -20,5 +20,5 @@ export const compact = (v: number) => {
 // Biến CSS --i dùng để so le animation (giới hạn để danh sách dài không chờ quá lâu)
 export const idx = (i: number) => ({ '--i': Math.min(i, 10) }) as CSSProperties
 
-export const th = 'pb-2 text-[11px] font-medium text-mist-400'
+export const th = 'pb-2 text-[11px] font-medium text-fg-muted'
 export const rowCls = 'row-in data-table-row'

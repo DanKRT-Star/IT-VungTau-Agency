@@ -31,12 +31,12 @@ export function StaffPresenceSection({
     <section className="surface space-y-4 p-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-mist-100">Thời gian online</h2>
-          <p className="mt-1 text-xs text-mist-400">
+          <h2 className="text-base font-semibold text-fg">Thời gian online</h2>
+          <p className="mt-1 text-xs text-fg-muted">
             Tự chuyển offline sau 5 phút không có hoạt động.
           </p>
         </div>
-        <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+        <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
           Ngày
           <input
             type="date"
@@ -48,21 +48,21 @@ export function StaffPresenceSection({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl bg-ink-800/60 p-4">
-          <p className="text-xs text-mist-400">Tổng thời gian online</p>
-          <p className="mt-2 text-lg font-semibold text-mist-100">
+        <div className="rounded-xl bg-surface/60 p-4">
+          <p className="text-xs text-fg-muted">Tổng thời gian online</p>
+          <p className="mt-2 text-lg font-semibold text-fg">
             {formatPresenceDuration(totalOnlineMs)}
           </p>
         </div>
-        <div className="rounded-xl bg-ink-800/60 p-4">
-          <p className="text-xs text-mist-400">Bắt đầu online</p>
-          <p className="mt-2 text-lg font-semibold text-mist-100">
+        <div className="rounded-xl bg-surface/60 p-4">
+          <p className="text-xs text-fg-muted">Bắt đầu online</p>
+          <p className="mt-2 text-lg font-semibold text-fg">
             {firstOnline ? formatPresenceTime(firstOnline) : '—'}
           </p>
         </div>
-        <div className="rounded-xl bg-ink-800/60 p-4">
-          <p className="text-xs text-mist-400">Offline gần nhất</p>
-          <p className="mt-2 text-lg font-semibold text-mist-100">
+        <div className="rounded-xl bg-surface/60 p-4">
+          <p className="text-xs text-fg-muted">Offline gần nhất</p>
+          <p className="mt-2 text-lg font-semibold text-fg">
             {currentlyOnline ? 'Đang online' : lastOffline ? formatPresenceTime(lastOffline) : '—'}
           </p>
         </div>

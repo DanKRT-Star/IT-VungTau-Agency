@@ -45,7 +45,7 @@ export function ServiceProjectsTab({ rows, tlds, domainMode }: Props) {
           }
         >
           {domainMode && (
-            <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+            <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
               Đuôi tên miền
               <select
                 value={selectedTld}
@@ -68,7 +68,7 @@ export function ServiceProjectsTab({ rows, tlds, domainMode }: Props) {
         {/* Mobile Card View */}
         <div className="space-y-3 md:hidden">
           {filteredRows.length === 0 ? (
-            <div className="rounded-xl p-4 text-sm text-mist-400">
+            <div className="rounded-xl p-4 text-sm text-fg-muted">
               Không có dự án sử dụng dịch vụ này phù hợp với bộ lọc hiện tại.
             </div>
           ) : (
@@ -82,18 +82,18 @@ export function ServiceProjectsTab({ rows, tlds, domainMode }: Props) {
                 <Link
                   key={row.key}
                   to={`/projects/${row.project._id}`}
-                  className="block space-y-2.5 rounded-xl surface p-3.5 transition-colors hover:border-mist-700"
+                  className="block space-y-2.5 rounded-xl surface p-3.5 transition-colors hover:border-line-strong"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-mist-100">{row.projectName}</p>
-                      <p className="mt-0.5 truncate text-xs text-mist-400">{row.customerName}</p>
+                      <p className="truncate font-medium text-fg">{row.projectName}</p>
+                      <p className="mt-0.5 truncate text-xs text-fg-muted">{row.customerName}</p>
                     </div>
                     <Badge tone={status.tone}>{status.label}</Badge>
                   </div>
 
-                  <div className="flex items-center justify-between border-t border-mist-800/60 pt-2 text-xs tabular-nums">
-                    <span className="text-mist-400">Hết hạn: {formatDate(row.endDate)}</span>
+                  <div className="flex items-center justify-between border-t border-line pt-2 text-xs tabular-nums">
+                    <span className="text-fg-muted">Hết hạn: {formatDate(row.endDate)}</span>
                     {remaining && (
                       <span className={remaining.className}>{remaining.label}</span>
                     )}
@@ -131,19 +131,19 @@ export function ServiceProjectsTab({ rows, tlds, domainMode }: Props) {
                     <Td>
                       <Link
                         to={`/projects/${row.project._id}`}
-                        className="block font-medium text-mist-100 transition-colors hover:text-rev"
+                        className="block font-medium text-fg transition-colors hover:text-success"
                       >
                         {row.projectName}
                       </Link>
-                      <span className="mt-0.5 block text-xs text-mist-400">{row.customerName}</span>
+                      <span className="mt-0.5 block text-xs text-fg-muted">{row.customerName}</span>
                     </Td>
-                    <Td className="text-mist-300">{row.packageName}</Td>
-                    <Td className="text-mist-300">{row.vendorName}</Td>
+                    <Td className="text-fg-soft">{row.packageName}</Td>
+                    <Td className="text-fg-soft">{row.vendorName}</Td>
                     <Td>
                       <Badge tone={status.tone}>{status.label}</Badge>
                     </Td>
                     <Td className="tabular-nums">
-                      <div className="text-mist-300">{formatDate(row.endDate)}</div>
+                      <div className="text-fg-soft">{formatDate(row.endDate)}</div>
                       {remaining && (
                         <div className={`mt-0.5 text-xs ${remaining.className}`}>
                           {remaining.label}

@@ -20,23 +20,23 @@ import type { StatsGroupBy } from '../../types/stats'
 import { GROUP_BY_LABEL, formatBucketAxis, formatBucketTooltip } from './bucketLabels'
 
 const CHART_COLORS = [
-  'var(--theme-rev)',
-  'var(--theme-warning)',
-  'var(--theme-danger)',
-  'var(--theme-mist-300)',
-  'var(--theme-ink-600)',
-  'var(--theme-profit-strong)',
+  'var(--color-success)',
+  'var(--color-warning)',
+  'var(--color-danger)',
+  'var(--color-fg-soft)',
+  'var(--color-line-strong)',
+  'var(--color-success-hover)',
 ]
 
 const tooltipStyle = {
-  backgroundColor: 'var(--theme-ink-800)',
-  border: '1px solid var(--theme-ink-600)',
+  backgroundColor: 'var(--color-surface)',
+  border: '1px solid var(--color-line-strong)',
   borderRadius: '0.75rem',
-  color: 'var(--theme-mist-100)',
+  color: 'var(--color-fg)',
   fontSize: '12px',
 }
 
-const axisTick = { fill: 'var(--theme-mist-400)', fontSize: 11 }
+const axisTick = { fill: 'var(--color-fg-muted)', fontSize: 11 }
 
 // Tắt animation khi người dùng bật "giảm chuyển động"
 const animate =
@@ -53,7 +53,7 @@ const compactNumber = (value: number) => {
 
 function NoChartData() {
   return (
-    <div className="flex h-56 items-center justify-center text-sm text-mist-400">
+    <div className="flex h-56 items-center justify-center text-sm text-fg-muted">
       Chưa có dữ liệu để hiển thị.
     </div>
   )
@@ -90,7 +90,7 @@ export function MetricBarChart({
             >
               <CartesianGrid
                 horizontal={false}
-                stroke="var(--theme-ink-700)"
+                stroke="var(--color-line)"
                 strokeDasharray="3 3"
               />
               <XAxis
@@ -111,7 +111,7 @@ export function MetricBarChart({
               <Tooltip
                 formatter={(value) => valueFormatter(Number(value))}
                 contentStyle={tooltipStyle}
-                cursor={{ fill: 'var(--theme-ink-700)', fillOpacity: 0.28 }}
+                cursor={{ fill: 'var(--color-line)', fillOpacity: 0.28 }}
               />
               <Bar
                 dataKey="value"
@@ -178,7 +178,7 @@ export function MetricDonutChart({
               <Legend
                 verticalAlign="bottom"
                 height={30}
-                wrapperStyle={{ color: 'var(--theme-mist-300)', fontSize: 11 }}
+                wrapperStyle={{ color: 'var(--color-fg-soft)', fontSize: 11 }}
               />
             </PieChart>
           </ResponsiveContainer>
@@ -203,8 +203,8 @@ export function RevenueSparkline({
         <AreaChart data={data} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
           <defs>
             <linearGradient id="dashboardRevenueFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--theme-rev)" stopOpacity={0.3} />
-              <stop offset="100%" stopColor="var(--theme-rev)" stopOpacity={0} />
+              <stop offset="0%" stopColor="var(--color-success)" stopOpacity={0.3} />
+              <stop offset="100%" stopColor="var(--color-success)" stopOpacity={0} />
             </linearGradient>
           </defs>
           <Tooltip
@@ -231,7 +231,7 @@ export function RevenueSparkline({
             type="monotone"
             dataKey="revenue"
             name="Doanh thu"
-            stroke="var(--theme-rev)"
+            stroke="var(--color-success)"
             strokeWidth={2.5}
             fill="url(#dashboardRevenueFill)"
             isAnimationActive={animate}
@@ -262,7 +262,7 @@ export function RevenueProfitChart({
     <div className="h-72 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
-          <CartesianGrid stroke="var(--theme-ink-700)" strokeDasharray="3 3" vertical={false} />
+          <CartesianGrid stroke="var(--color-line)" strokeDasharray="3 3" vertical={false} />
           <XAxis
             dataKey="key"
             tick={axisTick}
@@ -279,7 +279,7 @@ export function RevenueProfitChart({
             tickLine={false}
             width={48}
           />
-          <ReferenceLine y={0} stroke="var(--theme-ink-600)" strokeDasharray="3 3" />
+          <ReferenceLine y={0} stroke="var(--color-line-strong)" strokeDasharray="3 3" />
           <Tooltip
             formatter={(value, name) => [
               formatVND(Number(value)),
@@ -290,7 +290,7 @@ export function RevenueProfitChart({
           />
           <Legend
             formatter={(value) => (value === 'revenue' ? 'Doanh thu' : 'Lợi nhuận')}
-            wrapperStyle={{ color: 'var(--theme-mist-300)', fontSize: 11 }}
+            wrapperStyle={{ color: 'var(--color-fg-soft)', fontSize: 11 }}
           />
           <Bar
             dataKey="revenue"

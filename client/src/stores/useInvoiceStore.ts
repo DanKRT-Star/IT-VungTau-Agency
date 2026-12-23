@@ -34,10 +34,10 @@ export const useInvoiceStore = create<InvoiceState>()((set, get) => ({
     }
   },
 
-  updatePaymentStatus: async (id, paymentStatus) => {
+  updatePaymentStatus: async (id, paymentStatus, reason) => {
     try {
       set({ updatingPayment: true, error: null })
-      const updated = await invoiceService.updatePaymentStatus(id, paymentStatus)
+      const updated = await invoiceService.updatePaymentStatus(id, paymentStatus, reason)
       set((state) => ({
         invoices: state.invoices.map((invoice) =>
           invoice._id === updated._id ? updated : invoice

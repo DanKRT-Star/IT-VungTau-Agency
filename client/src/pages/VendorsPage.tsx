@@ -130,7 +130,7 @@ export function VendorsPage() {
                   onSubmit={vendorSearch.submitSearch}
                   placeholder="Tên, mã số thuế, người hỗ trợ..."
                 >
-                  <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+                  <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
                     Người hỗ trợ
                     <select
                       value={vendorAssignment}
@@ -181,7 +181,7 @@ export function VendorsPage() {
                   onSubmit={supporterSearch.submitSearch}
                   placeholder="Tên, số điện thoại, email, nhà cung cấp..."
                 >
-                  <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+                  <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
                     Phân công
                     <select
                       value={supporterAssignment}

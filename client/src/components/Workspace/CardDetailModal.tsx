@@ -1,3 +1,4 @@
+import { Plus as IconPlus, Save as IconSave, Send as IconSend, Trash2 as IconTrash2, X as IconX } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { RichTextEditor } from '../ui/RichTextEditor'
 import { FormModal } from '../ui/FormModal' // Chỉnh lại đường dẫn import cho khớp project
@@ -31,9 +32,9 @@ const toDateInputValue = (iso: string | null) => {
 }
 
 const ROLE_BADGE: Record<ProjectBoardRole, string> = {
-  ADMIN: 'bg-violet-500/15 text-violet-300',
-  LEAD: 'bg-sky-500/15 text-sky-300',
-  MEMBER: 'bg-emerald-500/15 text-emerald-300',
+  ADMIN: 'bg-special/15 text-special',
+  LEAD: 'bg-primary/15 text-primary',
+  MEMBER: 'bg-success/15 text-success',
 }
 
 export function CardDetailModal({
@@ -143,13 +144,14 @@ export function CardDetailModal({
               type="button"
               onClick={handleDeleteCard}
               disabled={submitting}
-              className="btn btn-danger px-3 text-xs"
-            >
-              Xóa thẻ
+              className="gap-1.5 btn btn-danger px-3 text-xs" title={'Xóa thẻ'}>
+              <IconTrash2 className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">Xóa thẻ</span>
             </button>
           )}
-          <button type="button" onClick={onClose} className="btn btn-ghost px-3 text-xs">
-            Đóng
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost px-3 text-xs">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Đóng</span>
           </button>
         </div>
 
@@ -158,7 +160,7 @@ export function CardDetailModal({
           {/* CỘT TRÁI: Thông tin thẻ + Task + Thanh % */}
           <div className="space-y-5 lg:col-span-7">
             <form onSubmit={handleSaveCardInfo} className="space-y-3.5">
-              <label className="grid gap-1 text-xs font-medium text-mist-300">
+              <label className="grid gap-1 text-xs font-medium text-fg-soft">
                 Tên thẻ
                 <input
                   value={title}
@@ -169,7 +171,7 @@ export function CardDetailModal({
                 />
               </label>
 
-              <div className="grid gap-1 text-xs font-medium text-mist-300">
+              <div className="grid gap-1 text-xs font-medium text-fg-soft">
                 <span>Mô tả (User Story)</span>
                 <RichTextEditor
                   value={description}
@@ -182,7 +184,7 @@ export function CardDetailModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-3">
-                <label className="grid gap-1 text-xs font-medium text-mist-300">
+                <label className="grid gap-1 text-xs font-medium text-fg-soft">
                   Deadline
                   <input
                     type="date"
@@ -193,7 +195,7 @@ export function CardDetailModal({
                   />
                 </label>
 
-                <label className="grid gap-1 text-xs font-medium text-mist-300">
+                <label className="grid gap-1 text-xs font-medium text-fg-soft">
                   Ước lượng (giờ)
                   <input
                     type="number"
@@ -210,12 +212,12 @@ export function CardDetailModal({
               </div>
 
                 <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-mist-300">
+                  <span className="block text-xs font-medium text-fg-soft">
                     Thành viên trong thẻ ({selectedAssigneeIds.length})
                   </span>
-                  <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
+                  <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-line bg-subtle/60 p-2">
                     {projectMembers.length === 0 ? (
-                      <span className="text-xs text-mist-400">Chưa có thành viên workspace</span>
+                      <span className="text-xs text-fg-muted">Chưa có thành viên workspace</span>
                     ) : (
                       projectMembers.map((member) => {
                         const checked = selectedAssigneeIds.includes(member.userId)
@@ -227,8 +229,8 @@ export function CardDetailModal({
                             onClick={() => toggleMemberSelection(member.userId)}
                             className={`rounded-lg px-2 py-1 text-xs transition ${
                               checked
-                                ? 'bg-rev/20 font-medium text-rev ring-1 ring-rev/50'
-                                : 'bg-ink-800 text-mist-300 hover:bg-ink-700'
+                                ? 'bg-success/20 font-medium text-success ring-1 ring-success/50'
+                                : 'bg-surface text-fg-soft hover:bg-hover'
                             } disabled:cursor-default`}
                           >
                             {member.displayName || member.username}
@@ -245,32 +247,32 @@ export function CardDetailModal({
                   <button
                     type="submit"
                     disabled={submitting || !title.trim()}
-                    className="btn btn-primary text-xs"
-                  >
-                    Lưu thông tin thẻ
+                    className="gap-1.5 btn btn-primary text-xs" title={'Lưu thông tin thẻ'}>
+                    <IconSave className="size-4 shrink-0" aria-hidden />
+                    <span className="max-sm:sr-only">Lưu thông tin thẻ</span>
                   </button>
                 </div>
               )}
             </form>
 
             {/* Thanh tiến độ % & Danh sách Task */}
-            <div className="space-y-3 border-t border-ink-700 pt-4">
+            <div className="space-y-3 border-t border-line pt-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-mist-100">
+                <h3 className="text-sm font-semibold text-fg">
                   Danh sách task ({completed}/{total})
                 </h3>
-                <span className="text-xs font-semibold text-emerald-400">{percentage}%</span>
+                <span className="text-xs font-semibold text-success">{percentage}%</span>
               </div>
 
-              <div className="h-2 w-full overflow-hidden rounded-full bg-ink-700">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-hover">
                 <div
-                  className="h-full rounded-full bg-rev transition-all duration-200"
+                  className="h-full rounded-full bg-success transition-all duration-200"
                   style={{ width: `${percentage}%` }}
                 />
               </div>
 
               {card.tasks.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-ink-700 p-3 text-xs text-mist-400">
+                <p className="rounded-xl border border-dashed border-line p-3 text-xs text-fg-muted">
                   Thẻ chưa có task nào.
                 </p>
               ) : (
@@ -285,7 +287,7 @@ export function CardDetailModal({
                     return (
                       <li
                         key={task._id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-ink-700/80 bg-ink-900/60 px-3 py-2"
+                        className="flex items-center justify-between gap-3 rounded-xl border border-line/80 bg-subtle/60 px-3 py-2"
                       >
                         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                           <input
@@ -295,20 +297,20 @@ export function CardDetailModal({
                             onChange={(e) =>
                               void toggleTaskDone(workspaceId, card._id, task._id, e.target.checked)
                             }
-                            className="h-4 w-4 accent-emerald-500"
+                            className="h-4 w-4 accent-success"
                           />
                           <span
                             className={`truncate text-xs ${
-                              task.isDone ? 'text-mist-400 line-through' : 'text-mist-100'
+                              task.isDone ? 'text-fg-muted line-through' : 'text-fg'
                             }`}
                           >
                             {task.title}
                           </span>
                         </label>
 
-                        <div className="flex shrink-0 items-center gap-2 text-[11px] text-mist-400">
+                        <div className="flex shrink-0 items-center gap-2 text-[11px] text-fg-muted">
                           {task.assignee && (
-                            <span className="rounded bg-ink-800 px-2 py-0.5 text-mist-300">
+                            <span className="rounded bg-surface px-2 py-0.5 text-fg-soft">
                               {task.assignee.displayName || task.assignee.username}
                             </span>
                           )}
@@ -319,7 +321,7 @@ export function CardDetailModal({
                               type="button"
                               disabled={submitting}
                               onClick={() => void removeTask(workspaceId, card._id, task._id)}
-                              className="text-rose-400 hover:underline"
+                              className="text-danger hover:underline"
                             >
                               Xóa
                             </button>
@@ -368,9 +370,9 @@ export function CardDetailModal({
                   <button
                     type="submit"
                     disabled={submitting || !newTaskTitle.trim()}
-                    className="btn btn-soft h-9 px-3 text-xs"
-                  >
-                    + Thêm task
+                    className="gap-1.5 btn btn-soft h-9 px-3 text-xs" title={'+ Thêm task'}>
+                    <IconPlus className="size-4 shrink-0" aria-hidden />
+                    <span className="max-sm:sr-only">+ Thêm task</span>
                   </button>
                 </form>
               )}
@@ -378,30 +380,30 @@ export function CardDetailModal({
           </div>
 
           {/* CỘT PHẢI: Trao đổi / Comment trong thẻ */}
-          <div className="flex max-h-[68vh] flex-col rounded-xl border border-ink-700 bg-ink-900/50 p-4 lg:col-span-5">
-            <h3 className="text-sm font-semibold text-mist-100">
+          <div className="flex max-h-[68vh] flex-col rounded-xl border border-line bg-subtle/50 p-4 lg:col-span-5">
+            <h3 className="text-sm font-semibold text-fg">
               Trao đổi trong thẻ ({comments.length})
             </h3>
-            <p className="mt-0.5 text-[11px] text-mist-400">
+            <p className="mt-0.5 text-[11px] text-fg-muted">
               Dành cho thành viên trong thẻ, PM và Admin trao đổi.
             </p>
 
             <div className="scroll-dark mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
               {loadingDetail ? (
-                <p className="text-xs text-mist-400">Đang tải trao đổi...</p>
+                <p className="text-xs text-fg-muted">Đang tải trao đổi...</p>
               ) : comments.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-ink-700 p-3 text-xs text-mist-400">
+                <p className="rounded-xl border border-dashed border-line p-3 text-xs text-fg-muted">
                   Chưa có tin nhắn trao đổi nào.
                 </p>
               ) : (
                 comments.map((item) => (
                   <div
                     key={item._id}
-                    className="rounded-xl border border-ink-700/80 bg-ink-800/80 p-3"
+                    className="rounded-xl border border-line/80 bg-surface/80 p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-mist-100">
+                        <span className="text-xs font-semibold text-fg">
                           {item.author?.displayName || item.author?.username || 'Người dùng'}
                         </span>
                         <span
@@ -412,7 +414,7 @@ export function CardDetailModal({
                           {item.authorProjectRole}
                         </span>
                       </div>
-                      <span className="text-[10px] text-mist-400">
+                      <span className="text-[10px] text-fg-muted">
                         {new Date(item.createdAt).toLocaleString('vi-VN', {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -421,7 +423,7 @@ export function CardDetailModal({
                         })}
                       </span>
                     </div>
-                    <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-mist-200">
+                    <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-fg-soft">
                       {item.content}
                     </p>
                   </div>
@@ -432,7 +434,7 @@ export function CardDetailModal({
             {canComment ? (
               <form
                 onSubmit={handleSubmitComment}
-                className="mt-3 flex gap-2 border-t border-ink-700 pt-3"
+                className="mt-3 flex gap-2 border-t border-line pt-3"
               >
                 <textarea
                   rows={2}
@@ -445,13 +447,14 @@ export function CardDetailModal({
                 <button
                   type="submit"
                   disabled={submitting || !commentText.trim()}
-                  className="btn btn-primary self-end px-3.5 text-xs"
+                  className="gap-1.5 btn btn-primary self-end px-3.5 text-xs"
                 >
-                  Gửi
+                  <IconSend className="size-4 shrink-0" aria-hidden />
+                  <span>Gửi</span>
                 </button>
               </form>
             ) : (
-              <p className="mt-3 rounded-xl bg-ink-800/70 p-2.5 text-[11px] text-mist-400">
+              <p className="mt-3 rounded-xl bg-surface/70 p-2.5 text-[11px] text-fg-muted">
                 Bạn cần được gán vào thẻ (hoặc là PM/Admin) để tham gia trao đổi.
               </p>
             )}

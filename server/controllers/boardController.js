@@ -41,17 +41,33 @@ const syncColumnCompletion = (boardId, columnId, isDone, userId) =>
         [
           {
             $set: {
-              completedAt: '$$NOW',
-              completedBy: userId,
-              completedAssignees: '$assignees',
+              // Khôi phục mốc cũ; thẻ chưa từng có mốc thì lấy lần cập nhật cuối, không dồn vào hôm nay
+              completedAt: { $ifNull: ['$previousCompletion.completedAt', '$updatedAt'] },
+              completedBy: { $ifNull: ['$previousCompletion.completedBy', userId] },
+              completedAssignees: {
+                $ifNull: ['$previousCompletion.completedAssignees', '$assignees'],
+              },
+              previousCompletion: null,
             },
           },
         ],
-        { updatePipeline: true }
+        { updatePipeline: true, timestamps: false }
       )
     : Card.updateMany(
-        { boardId, columnId },
-        { $set: { completedAt: null, completedBy: null, completedAssignees: [] } }
+        { boardId, columnId, completedAt: { $ne: null } },
+        [
+          {
+            $set: {
+              previousCompletion: {
+                completedAt: '$completedAt',
+                completedBy: '$completedBy',
+                completedAssignees: '$completedAssignees',
+              },
+            },
+          },
+          { $set: { completedAt: null, completedBy: null, completedAssignees: [] } },
+        ],
+        { updatePipeline: true, timestamps: false }
       )
 
 // Gói handler: bắt lỗi chung và lỗi ghi đồng thời (VersionError) khi hai người sửa bảng cùng lúc

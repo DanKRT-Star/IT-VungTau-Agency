@@ -7,7 +7,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-warning text-white hover:bg-warning-emphasis",
+        default: "bg-warning text-on-solid hover:bg-warning-hover",
         outline:
           "border-border bg-transparent hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-input/30",
         secondary:
@@ -15,7 +15,7 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:
-          "bg-danger-strong text-white hover:bg-danger-strong/85 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
+          "bg-danger text-on-solid hover:bg-danger/85 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
         link: "text-primary underline underline-offset-4 hover:underline",
       },
       size: {

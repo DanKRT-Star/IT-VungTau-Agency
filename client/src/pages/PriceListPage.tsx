@@ -183,7 +183,7 @@ export function PriceListPage() {
     `rounded-full border px-3 py-1 text-xs font-medium transition-colors tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning ${
       active
         ? 'border-warning bg-warning/15 text-warning'
-        : 'border-ink-600 bg-ink-800 text-mist-300 hover:border-warning/50 hover:text-mist-100'
+        : 'border-line-strong bg-surface text-fg-soft hover:border-warning/50 hover:text-fg'
     }`
 
   return (
@@ -203,10 +203,10 @@ export function PriceListPage() {
           className="surface space-y-3 p-4"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h1 className="text-lg font-semibold tracking-tight text-mist-100">
+            <h1 className="text-lg font-semibold tracking-tight text-fg">
               Bảng giá tổng hợp
             </h1>
-            <span className="text-xs text-mist-400 tabular-nums">
+            <span className="text-xs text-fg-muted tabular-nums">
               {packagePagination.total}/{totalPackages} gói
             </span>
           </div>
@@ -267,7 +267,7 @@ export function PriceListPage() {
 
       {/* Không bọc Reveal: hàng tự trượt vào khi bảng xuất hiện (bảng dài khó chạm ngưỡng hiển thị của Reveal) */}
       {!packageListLoading && groups.length === 0 ? (
-        <div className="surface p-8 text-center text-sm text-mist-400">
+        <div className="surface p-8 text-center text-sm text-fg-muted">
           {totalPackages === 0 ? 'Chưa có gói dịch vụ nào.' : 'Không tìm thấy gói dịch vụ phù hợp.'}
         </div>
       ) : (
@@ -277,14 +277,14 @@ export function PriceListPage() {
           ) : (
             groups.map(({ service, rows: groupRows, offset }) => (
               <Fragment key={service._id}>
-                <tr className="bg-ink-900/40">
+                <tr className="bg-subtle/40">
                   <th
                     colSpan={columns.length}
                     scope="colgroup"
-                    className="px-4 py-2 text-left text-xs font-semibold text-mist-100"
+                    className="px-4 py-2 text-left text-xs font-semibold text-fg"
                   >
                     {service.name}
-                    <span className="ml-2 font-normal text-mist-400">
+                    <span className="ml-2 font-normal text-fg-muted">
                       {service.code} · {groupRows.length} gói
                     </span>
                   </th>

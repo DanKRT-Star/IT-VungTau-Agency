@@ -1,3 +1,4 @@
+import { X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStaffStore } from '../../stores/useStaffStore'
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore'
@@ -164,7 +165,7 @@ export function AddWorkspaceMemberModal({
                 return (
                   <Tr
                     key={u._id}
-                    className={`cursor-pointer ${checked ? 'bg-rev/5' : ''}`}
+                    className={`cursor-pointer ${checked ? 'bg-success/5' : ''}`}
                     onClick={() => !submitting && toggleUser(u._id)}
                   >
                     <Td>
@@ -180,8 +181,8 @@ export function AddWorkspaceMemberModal({
                     <Td>
                       <AvatarCell name={u.displayName || u.username} />
                     </Td>
-                    <Td className="text-xs text-mist-300">@{u.username}</Td>
-                    <Td className="text-xs text-mist-300">{u.role.toUpperCase()}</Td>
+                    <Td className="text-xs text-fg-soft">@{u.username}</Td>
+                    <Td className="text-xs text-fg-soft">{u.role.toUpperCase()}</Td>
                   </Tr>
                 )
               })
@@ -189,7 +190,7 @@ export function AddWorkspaceMemberModal({
           </DataTable>
         </div>
 
-        <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+        <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
           Vai trò trong workspace (áp dụng cho tất cả người đã chọn)
           <select
             value={effectiveRole}
@@ -206,10 +207,11 @@ export function AddWorkspaceMemberModal({
         </label>
 
         <div className="flex items-center justify-between gap-2 pt-2">
-          <span className="text-xs text-mist-400">Đã chọn {selectedUsers.length} người</span>
+          <span className="text-xs text-fg-muted">Đã chọn {selectedUsers.length} người</span>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} disabled={submitting} className="btn btn-ghost">
-              Hủy
+            <button type="button" onClick={onClose} disabled={submitting} className="gap-1.5 btn btn-ghost">
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Hủy</span>
             </button>
             <button
               type="button"

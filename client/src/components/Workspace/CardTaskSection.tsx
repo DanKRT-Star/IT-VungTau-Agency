@@ -1,3 +1,4 @@
+import { Plus as IconPlus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useCardStore } from '../../stores/useCardStore'
 import type { BoardCardItem, ProjectMemberOption } from '../../types/card'
@@ -44,23 +45,23 @@ export function CardTaskSection({
   }
 
   return (
-    <div className="space-y-3 border-t border-ink-700 pt-4">
+    <div className="space-y-3 border-t border-line pt-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-mist-100">
+        <h3 className="text-sm font-semibold text-fg">
           Danh sách task ({completed}/{total})
         </h3>
-        <span className="text-xs font-semibold text-emerald-400">{percentage}%</span>
+        <span className="text-xs font-semibold text-success">{percentage}%</span>
       </div>
 
-      <div className="h-2 w-full overflow-hidden rounded-full bg-ink-700">
+      <div className="h-2 w-full overflow-hidden rounded-full bg-hover">
         <div
-          className="h-full rounded-full bg-rev transition-all duration-200"
+          className="h-full rounded-full bg-success transition-all duration-200"
           style={{ width: `${percentage}%` }}
         />
       </div>
 
       {card.tasks.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-ink-700 p-3 text-xs text-mist-400">
+        <p className="rounded-xl border border-dashed border-line p-3 text-xs text-fg-muted">
           Thẻ chưa có task nào.
         </p>
       ) : (
@@ -74,7 +75,7 @@ export function CardTaskSection({
             return (
               <li
                 key={task._id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-ink-700/80 bg-ink-900/60 px-3 py-2"
+                className="flex items-center justify-between gap-3 rounded-xl border border-line/80 bg-subtle/60 px-3 py-2"
               >
                 <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                   <input
@@ -84,20 +85,20 @@ export function CardTaskSection({
                     onChange={(e) =>
                       void toggleTaskDone(projectId, card._id, task._id, e.target.checked)
                     }
-                    className="h-4 w-4 accent-emerald-500"
+                    className="h-4 w-4 accent-success"
                   />
                   <span
                     className={`truncate text-xs ${
-                      task.isDone ? 'text-mist-400 line-through' : 'text-mist-100'
+                      task.isDone ? 'text-fg-muted line-through' : 'text-fg'
                     }`}
                   >
                     {task.title}
                   </span>
                 </label>
 
-                <div className="flex shrink-0 items-center gap-2 text-[11px] text-mist-400">
+                <div className="flex shrink-0 items-center gap-2 text-[11px] text-fg-muted">
                   {task.assignee && (
-                    <span className="rounded bg-ink-800 px-2 py-0.5 text-mist-300">
+                    <span className="rounded bg-surface px-2 py-0.5 text-fg-soft">
                       {task.assignee.displayName || task.assignee.username}
                     </span>
                   )}
@@ -107,7 +108,7 @@ export function CardTaskSection({
                       type="button"
                       disabled={submitting}
                       onClick={() => void removeTask(projectId, card._id, task._id)}
-                      className="text-rose-400 hover:underline"
+                      className="text-danger hover:underline"
                     >
                       Xóa
                     </button>
@@ -150,9 +151,9 @@ export function CardTaskSection({
           <button
             type="submit"
             disabled={submitting || !newTaskTitle.trim()}
-            className="btn btn-soft h-9 px-3 text-xs"
-          >
-            + Thêm task
+            className="gap-1.5 btn btn-soft h-9 px-3 text-xs" title={'+ Thêm task'}>
+            <IconPlus className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">+ Thêm task</span>
           </button>
         </form>
       )}

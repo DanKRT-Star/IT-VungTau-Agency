@@ -1,3 +1,4 @@
+import { Save as IconSave, X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useProjectStore } from '../../stores/useProjectStore'
@@ -136,7 +137,7 @@ export function WorkspaceSettingsModal({
           </div>
         )}
 
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Tên workspace *
           <input
             required
@@ -147,7 +148,7 @@ export function WorkspaceSettingsModal({
           />
         </label>
 
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Mô tả
           <textarea
             rows={3}
@@ -169,19 +170,19 @@ export function WorkspaceSettingsModal({
             value={selectedProjectId}
             onChange={setSelectedProjectId}
           />
-          <p className="mt-1 text-xs text-mist-400">
+          <p className="mt-1 text-xs text-fg-muted">
             Khi gỡ liên kết, bảng công việc và thẻ vẫn giữ nguyên dưới dạng workspace độc lập.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-700 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
           <button
             type="button"
             disabled={saving}
             onClick={() => void handleArchive()}
-            className="btn btn-danger text-xs"
-          >
-            Lưu trữ workspace
+            className="gap-1.5 btn btn-danger text-xs" title={'Lưu trữ workspace'}>
+            <IconSave className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">Lưu trữ workspace</span>
           </button>
 
           <div className="flex gap-2">
@@ -189,16 +190,17 @@ export function WorkspaceSettingsModal({
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="btn btn-ghost text-xs"
+              className="gap-1.5 btn btn-ghost text-xs"
             >
-              Hủy
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Hủy</span>
             </button>
             <button
               type="submit"
               disabled={saving || !name.trim()}
-              className="btn btn-primary px-4 text-xs"
-            >
-              {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+              className="gap-1.5 btn btn-primary px-4 text-xs" title={saving ? 'Đang lưu...' : 'Lưu thay đổi'}>
+              <IconSave className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">{saving ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
             </button>
           </div>
         </div>

@@ -38,7 +38,12 @@ export function InvoicesPage() {
   const updatePaymentStatus = async (paymentStatus: Invoice['paymentStatus']) => {
     if (!selectedInvoice) return
     clearError()
-    const updated = await updateInvoicePaymentStatus(selectedInvoice._id, paymentStatus)
+    let reason: string | undefined
+    if (paymentStatus === 'UNPAID') {
+      reason = window.prompt('Lý do bỏ xác nhận thanh toán:')?.trim()
+      if (!reason) return
+    }
+    const updated = await updateInvoicePaymentStatus(selectedInvoice._id, paymentStatus, reason)
     if (updated) setSelectedInvoice(updated)
   }
 
@@ -53,7 +58,7 @@ export function InvoicesPage() {
           onSubmit={submitSearch}
           placeholder="Tìm mã hóa đơn, khách hàng, dự án..."
         >
-          <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+          <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
             Trạng thái thanh toán
             <select
               value={statusFilter}

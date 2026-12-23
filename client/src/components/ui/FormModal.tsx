@@ -1,3 +1,4 @@
+import { X as IconX } from 'lucide-react'
 import { useEffect, useId, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -39,7 +40,7 @@ export function FormModal({
 
 return createPortal(
     <div
-      className="modal-backdrop modal-backdrop-animate fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink-950/70 p-4 backdrop-blur-sm"
+      className="modal-backdrop modal-backdrop-animate fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-canvas/70 p-4 backdrop-blur-sm"
       onMouseDown={(e) => {
         if (closeOnBackdrop && !busy && e.target === e.currentTarget) onClose()
       }}
@@ -48,14 +49,14 @@ return createPortal(
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`modal-panel modal-panel-animate flex max-h-[90vh] w-full ${maxWidth} flex-col rounded-2xl border border-ink-700 bg-ink-800 p-6 shadow-2xl shadow-black/40`}
+        className={`modal-panel modal-panel-animate flex max-h-[90vh] w-full ${maxWidth} flex-col rounded-2xl border border-line bg-surface p-6 shadow-2xl shadow-overlay/40`}
       >
-        <div className="mb-4 flex shrink-0 items-start justify-between gap-4 border-b border-ink-700 pb-3">
+        <div className="mb-4 flex shrink-0 items-start justify-between gap-4 border-b border-line pb-3">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-base font-semibold text-mist-100">
+            <h2 id={titleId} className="text-base font-semibold text-fg">
               {title}
             </h2>
-            {description && <p className="mt-1 text-sm text-mist-400">{description}</p>}
+            {description && <p className="mt-1 text-sm text-fg-muted">{description}</p>}
           </div>
 
           {showCloseButton && (
@@ -64,9 +65,10 @@ return createPortal(
               onClick={onClose}
               disabled={busy}
               aria-label="Đóng modal"
-              className="btn btn-ghost"
+              className="gap-1.5 btn btn-ghost"
             >
-              Đóng
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Đóng</span>
             </button>
           )}
         </div>

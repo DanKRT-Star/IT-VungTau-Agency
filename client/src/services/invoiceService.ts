@@ -1,5 +1,5 @@
 import api from './axios'
-import type { Invoice } from '../types/invoice'
+import type { Invoice, InvoiceAdjustment } from '../types/invoice'
 import type { PaginatedResponse } from '../types/pagination'
 
 export interface InvoiceListParams {
@@ -27,9 +27,23 @@ export const invoiceService = {
 
   updatePaymentStatus: async (
     id: string,
-    paymentStatus: Invoice['paymentStatus']
+    paymentStatus: Invoice['paymentStatus'],
+    reason?: string
   ): Promise<Invoice> => {
-    const res = await api.patch(`/invoices/${id}/payment-status`, { paymentStatus })
+    const res = await api.patch(`/invoices/${id}/payment-status`, { paymentStatus, reason })
     return res.data.data
+  },
+
+  fetchAdjustments: async (invoiceId: string): Promise<InvoiceAdjustment[]> => {
+    const res = await api.get(`/invoices/${invoiceId}`)
+    return res.data.data.adjustments || []
+  },
+
+  updateAdjustmentPayment: async (
+    id: string,
+    paymentStatus: Invoice['paymentStatus'],
+    reason?: string
+  ): Promise<void> => {
+    await api.patch(`/invoices/adjustments/${id}/payment-status`, { paymentStatus, reason })
   },
 }

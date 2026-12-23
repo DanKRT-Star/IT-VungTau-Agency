@@ -130,7 +130,7 @@ export function ServicePackagesTab({
           }}
           placeholder="Tên gói hoặc nhà cung cấp..."
         >
-          <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+          <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
             Nhà cung cấp
             <select
               value={vendorFilter}
@@ -148,7 +148,7 @@ export function ServicePackagesTab({
               ))}
             </select>
           </label>
-          <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+          <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
             Chu kỳ
             <select
               value={periodFilter}

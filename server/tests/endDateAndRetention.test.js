@@ -33,7 +33,6 @@ test('resolveServiceItemEndDate: không đổi kỳ gốc thì giữ endDate đ�
     start: existing.startDate,
     duration: 1,
     durationUnit: 'YEAR',
-    requestedEndDate: undefined,
   })
   assert.equal(end.getTime(), existing.endDate.getTime())
 })
@@ -46,7 +45,6 @@ test('resolveServiceItemEndDate: dịch endDate theo mức đổi của ngày b�
     start: newStart,
     duration: 1,
     durationUnit: 'YEAR',
-    requestedEndDate: existing.endDate.toISOString(),
   })
   const expected = calculateEndDate(calculateEndDate(newStart, 1, 'YEAR'), 1, 'YEAR')
   assert.equal(end.toISOString().slice(0, 10), expected.toISOString().slice(0, 10))

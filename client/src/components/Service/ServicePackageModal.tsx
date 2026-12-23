@@ -1,3 +1,4 @@
+import { X as IconX } from 'lucide-react'
 import { useState, useMemo } from 'react'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -211,8 +212,9 @@ function ServicePackageModalContent({ service, initialPackageId, onClose }: Moda
         </div>
 
         <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
           <button type="submit" disabled={loading} className="btn btn-primary text-sm">
             {loading ? 'Đang lưu...' : isEditing ? 'Lưu cập nhật gói' : 'Thêm gói vào dịch vụ'}

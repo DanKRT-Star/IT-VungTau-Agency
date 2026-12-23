@@ -1,3 +1,4 @@
+import { Save as IconSave, X as IconX } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { FormModal } from '../ui/FormModal'
 import type { CreateTargetLogPayload } from '../../types/target'
@@ -44,7 +45,7 @@ export function LogTargetModal({
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Số lượng hoàn thành ({unitLabel}) *
           <input
             type="number"
@@ -57,7 +58,7 @@ export function LogTargetModal({
           />
         </label>
 
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Link bài đăng / Video / Sản phẩm
           <input
             type="url"
@@ -68,7 +69,7 @@ export function LogTargetModal({
           />
         </label>
 
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Ghi chú
           <textarea
             rows={3}
@@ -79,12 +80,14 @@ export function LogTargetModal({
           />
         </label>
 
-        <div className="flex justify-end gap-2 border-t border-ink-700 pt-3">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-xs">
-            Hủy
+        <div className="flex justify-end gap-2 border-t border-line pt-3">
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-xs">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
-          <button type="submit" disabled={submitting} className="btn btn-primary px-4 text-xs">
-            {submitting ? 'Đang lưu...' : 'Xác nhận nộp'}
+          <button type="submit" disabled={submitting} className="gap-1.5 btn btn-primary px-4 text-xs" title={submitting ? 'Đang lưu...' : 'Xác nhận nộp'}>
+            <IconSave className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{submitting ? 'Đang lưu...' : 'Xác nhận nộp'}</span>
           </button>
         </div>
       </form>

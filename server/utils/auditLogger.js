@@ -89,9 +89,10 @@ export const recordAuditLog = async ({
   summary,
   reason,
   details,
+  session = null,
 }) => {
   try {
-    await AuditLog.create({
+    const doc = {
       actorId: actorId || req?.user?._id || null,
       action,
       targetType,
@@ -112,8 +113,12 @@ export const recordAuditLog = async ({
             userAgent: req.get?.('user-agent')?.slice(0, 500),
           }
         : undefined,
-    })
+    }
+    // Có session: nhật ký cùng transaction với dữ liệu, lỗi thì hủy cả hai
+    if (session) await AuditLog.create([doc], { session })
+    else await AuditLog.create(doc)
   } catch (error) {
+    if (session) throw error
     logger.error('[AuditLog] Không thể ghi nhật ký kiểm toán:', error.message)
   }
 }

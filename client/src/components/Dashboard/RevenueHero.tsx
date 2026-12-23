@@ -16,8 +16,8 @@ export function RevenueHero({
     <Reveal className="col-span-2 h-full">
       <div className="surface flex h-full flex-col justify-between overflow-hidden p-4 sm:p-5">
         <div>
-          <div className="text-xs font-medium text-mist-100">Doanh thu thuần</div>
-          <div className="mt-1.5 text-3xl font-semibold tracking-tight wrap-break-word text-rev tabular-nums sm:text-4xl">
+          <div className="text-xs font-medium text-fg">Doanh thu thuần</div>
+          <div className="mt-1.5 text-3xl font-semibold tracking-tight wrap-break-word text-success tabular-nums sm:text-4xl">
             <CountUp value={revenue} format={vndFmt} />
           </div>
         </div>

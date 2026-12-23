@@ -1,3 +1,5 @@
+import { Wallet, TrendingUp, TrendingDown } from 'lucide-react'
+import { StatCard } from '../ui/StatCard'
 import { formatVND } from '../../utils/format'
 
 interface Props {
@@ -7,31 +9,17 @@ interface Props {
 }
 
 export function CustomerStatsCards({ totalRevenue, totalProfit, projectCount }: Props) {
+  const hint = `Từ ${projectCount} dự án của khách hàng`
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <div className="surface p-5">
-        <p className="text-xs font-medium text-mist-400">Tổng doanh thu</p>
-        <p className="mt-1.5 text-2xl font-semibold tracking-tight text-rev tabular-nums">
-          {formatVND(totalRevenue)}
-        </p>
-        <p className="mt-1 text-xs text-mist-400 tabular-nums">
-          Từ {projectCount} dự án của khách hàng
-        </p>
-      </div>
-
-      <div className="surface p-5">
-        <p className="text-xs font-medium text-mist-400">Lợi nhuận</p>
-        <p
-          className={`mt-1.5 text-2xl font-semibold tracking-tight tabular-nums ${
-            totalProfit >= 0 ? 'text-profit' : 'text-danger'
-          }`}
-        >
-          {formatVND(totalProfit)}
-        </p>
-        <p className="mt-1 text-xs text-mist-400 tabular-nums">
-          Từ {projectCount} dự án của khách hàng
-        </p>
-      </div>
+      <StatCard label="Tổng doanh thu" value={formatVND(totalRevenue)} hint={hint} icon={Wallet} tone="warning" />
+      <StatCard
+        label="Lợi nhuận"
+        value={formatVND(totalProfit)}
+        hint={hint}
+        icon={totalProfit >= 0 ? TrendingUp : TrendingDown}
+        tone={totalProfit >= 0 ? 'success' : 'danger'}
+      />
     </div>
   )
 }

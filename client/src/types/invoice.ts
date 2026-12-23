@@ -34,3 +34,12 @@ export interface Invoice {
   paidAt?: string | null
   createdAt: string
 }
+
+export interface InvoiceAdjustment {
+  _id: string
+  adjustmentNumber: string
+  issuedAt: string
+  reason?: string
+  delta: { total: number }
+  paymentStatus?: 'UNPAID' | 'PAID'
+}

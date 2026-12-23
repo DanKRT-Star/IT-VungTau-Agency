@@ -1,3 +1,4 @@
+import { X as IconX } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -92,12 +93,12 @@ export function RenewSelectedItemsModal({ projectId, items, onClose, onItemProce
             return (
               <article
                 key={item._id}
-                className="space-y-3 rounded-xl border border-ink-700 bg-ink-900/60 p-4"
+                className="space-y-3 rounded-xl border border-line bg-subtle/60 p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="font-medium text-mist-100">{item.packageName}</h3>
+                  <h3 className="font-medium text-fg">{item.packageName}</h3>
                   <div className="flex flex-wrap items-center gap-2">
-                    <label htmlFor={id} className="text-xs text-mist-300">
+                    <label htmlFor={id} className="text-xs text-fg-soft">
                       Gia hạn thêm
                     </label>
                     <input
@@ -109,7 +110,7 @@ export function RenewSelectedItemsModal({ projectId, items, onClose, onItemProce
                       {...register(`durations.${item._id}`, { valueAsNumber: true })}
                       className="field w-20 tabular-nums"
                     />
-                    <span className="text-sm text-mist-300">{unitText}</span>
+                    <span className="text-sm text-fg-soft">{unitText}</span>
                     <div className="flex gap-1">
                       {presets.map((preset) => (
                         <button
@@ -121,8 +122,8 @@ export function RenewSelectedItemsModal({ projectId, items, onClose, onItemProce
                           }
                           className={`rounded-lg border px-2 py-1 text-xs transition-colors ${
                             duration === preset
-                              ? 'border-rev bg-rev text-primary-foreground'
-                              : 'border-ink-700 text-mist-300 hover:bg-ink-700'
+                              ? 'border-success bg-success text-primary-foreground'
+                              : 'border-line text-fg-soft hover:bg-hover'
                           }`}
                         >
                           {preset}
@@ -138,24 +139,24 @@ export function RenewSelectedItemsModal({ projectId, items, onClose, onItemProce
                   </div>
                 )}
 
-                <div className="grid gap-x-6 gap-y-1.5 border-t border-ink-700 pt-3 text-xs sm:grid-cols-2">
-                  <div className="flex justify-between gap-3 text-mist-400">
+                <div className="grid gap-x-6 gap-y-1.5 border-t border-line pt-3 text-xs sm:grid-cols-2">
+                  <div className="flex justify-between gap-3 text-fg-muted">
                     <span>Hết hạn hiện tại</span>
-                    <span className="text-mist-300 tabular-nums">{formatDate(preview.currentEnd)}</span>
+                    <span className="text-fg-soft tabular-nums">{formatDate(preview.currentEnd)}</span>
                   </div>
-                  <div className="flex justify-between gap-3 text-mist-300">
+                  <div className="flex justify-between gap-3 text-fg-soft">
                     <span>Hết hạn sau gia hạn</span>
-                    <span className="font-medium text-rev tabular-nums">
+                    <span className="font-medium text-success tabular-nums">
                       {formatDate(preview.newEnd)}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-3 text-mist-400">
+                  <div className="flex justify-between gap-3 text-fg-muted">
                     <span>Giá bán + VAT</span>
-                    <span className="text-mist-300 tabular-nums">{formatVND(preview.total)}</span>
+                    <span className="text-fg-soft tabular-nums">{formatVND(preview.total)}</span>
                   </div>
-                  <div className="flex justify-between gap-3 text-mist-400">
+                  <div className="flex justify-between gap-3 text-fg-muted">
                     <span>Lợi nhuận dự kiến</span>
-                    <span className="text-profit tabular-nums">{formatVND(preview.profit)}</span>
+                    <span className="text-success tabular-nums">{formatVND(preview.profit)}</span>
                   </div>
                 </div>
               </article>
@@ -182,12 +183,13 @@ export function RenewSelectedItemsModal({ projectId, items, onClose, onItemProce
         )}
 
         {/* Thanh hành động dính đáy vùng cuộn của modal để luôn thấy tổng tiền và nút xác nhận */}
-        <footer className="sticky -bottom-px flex items-center justify-end gap-2 border-t border-ink-700 bg-ink-800 pt-3">
-          <div className="mr-auto text-sm text-mist-300">
-            Tổng hóa đơn: <strong className="text-rev tabular-nums">{formatVND(renewalTotal)}</strong>
+        <footer className="sticky -bottom-px flex items-center justify-end gap-2 border-t border-line bg-surface pt-3">
+          <div className="mr-auto text-sm text-fg-soft">
+            Tổng hóa đơn: <strong className="text-success tabular-nums">{formatVND(renewalTotal)}</strong>
           </div>
-          <button type="button" onClick={onClose} disabled={loading} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} disabled={loading} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
           <button type="submit" disabled={loading || !canSubmit} className="btn btn-primary text-sm">
             {loading ? 'Đang gia hạn...' : `Xác nhận gia hạn (${items.length})`}

@@ -21,30 +21,30 @@ export function VendorServicesSection({
 
   return (
     <div className="surface p-6">
-      <div className="mb-4 border-b border-ink-700 pb-3">
-        <h2 className="text-base font-semibold text-mist-100">
+      <div className="mb-4 border-b border-line pb-3">
+        <h2 className="text-base font-semibold text-fg">
           Gói Dịch Vụ Của Nhà Cung Cấp ({totalPackages})
         </h2>
-        <p className="mt-0.5 text-xs text-mist-400">
+        <p className="mt-0.5 text-xs text-fg-muted">
           Danh sách các loại dịch vụ và bảng giá do {vendorName} cung cấp.
         </p>
       </div>
 
       {vendorServices.length === 0 ? (
-        <div className="py-8 text-center text-sm text-mist-400">
+        <div className="py-8 text-center text-sm text-fg-muted">
           Nhà cung cấp này chưa có gói dịch vụ nào trong hệ thống.
         </div>
       ) : (
         <Tabs value={activeTab} onValueChange={onTabChange} className="w-full">
           <TabsList
             variant="line"
-            className="mb-4 h-fit! w-full justify-start overflow-x-auto overflow-y-hidden rounded-none border-b border-ink-700 bg-transparent p-0"
+            className="mb-4 h-fit! w-full justify-start overflow-x-auto overflow-y-hidden rounded-none border-b border-line bg-transparent p-0"
           >
             {vendorServices.map((service) => (
               <TabsTrigger
                 key={service._id}
                 value={service._id}
-                className="h-auto! shrink-0 gap-2 whitespace-nowrap px-3.5 py-2 text-sm font-medium text-mist-400 hover:text-mist-100 data-[state=active]:text-rev data-active:text-rev after:bottom-0!"
+                className="h-auto! shrink-0 gap-2 whitespace-nowrap px-3.5 py-2 text-sm font-medium text-fg-muted hover:text-fg data-[state=active]:text-success data-active:text-success after:bottom-0!"
               >
                 {service.name} ({service.packages.length})
               </TabsTrigger>
@@ -65,17 +65,17 @@ export function VendorServicesSection({
                 >
                   {service.packages.map((pkg, i) => (
                     <Tr key={pkg._id || i} index={i}>
-                      <Td className="font-medium text-mist-100">{pkg.packageName}</Td>
-                      <Td className="text-mist-300">
+                      <Td className="font-medium text-fg">{pkg.packageName}</Td>
+                      <Td className="text-fg-soft">
                         1 {pkg.unitPeriod === 'YEAR' ? 'Năm' : 'Tháng'}
                       </Td>
-                      <Td align="right" className="text-mist-300 tabular-nums">
+                      <Td align="right" className="text-fg-soft tabular-nums">
                         {formatVND(pkg.costPrice)}
                       </Td>
-                      <Td align="right" className="font-semibold text-rev tabular-nums">
+                      <Td align="right" className="font-semibold text-success tabular-nums">
                         {formatVND(pkg.sellingPrice)}
                       </Td>
-                      <Td align="right" className="text-mist-400 tabular-nums">
+                      <Td align="right" className="text-fg-muted tabular-nums">
                         {pkg.vatRate || 0}%
                       </Td>
                     </Tr>

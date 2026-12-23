@@ -1,0 +1,116 @@
+/* ============================================================
+   3. ANIMATION DASHBOARD
+   Biến: --d (delay của Reveal), --i (thứ tự hàng, từ idx())
+   ============================================================ */
+/* Khối hiện ra khi cuộn tới */
+.reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition:
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms),
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms);
+}
+.reveal[data-seen='true'] {
+  opacity: 1;
+  transform: none;
+}
+
+/* Hàng bảng / danh sách trượt vào lần lượt.
+ * Nằm trong .reveal thì chờ cuộn tới mới chạy; không nằm trong .reveal (vd DataTable) thì chạy ngay khi mount. */
+.row-in {
+  animation: row-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--d, 0ms) + 120ms + var(--i, 0) * 55ms);
+}
+@keyframes row-in {
+  from { opacity: 0; transform: translateX(-14px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Thanh ngang mọc từ trái, chạy sau hàng một chút */
+.grow-x {
+  transform-origin: left center;
+  animation: grow-x 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--d, 0ms) + 300ms + var(--i, 0) * 70ms);
+}
+@keyframes grow-x {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+/* Cột mọc từ đáy */
+.grow-y {
+  transform-origin: bottom center;
+  animation: grow-y 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--d, 0ms) + 300ms + var(--i, 0) * 70ms);
+}
+@keyframes grow-y {
+  from { transform: scaleY(0); }
+  to   { transform: scaleY(1); }
+}
+
+/* Vương miện top 3 nảy ra sau khi hàng đã trượt vào */
+.rank-crown {
+  transform-origin: 50% 80%;
+  animation: crown-pop 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation-delay: calc(var(--d, 0ms) + 450ms + var(--i, 0) * 55ms);
+}
+@keyframes crown-pop {
+  from { opacity: 0; transform: scale(0) rotate(-30deg); }
+  to   { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+/* Trong khối .reveal chưa cuộn tới: giữ ở trạng thái ẩn, chưa chạy animation */
+.reveal:not([data-seen='true']) :is(.row-in, .grow-x, .grow-y, .rank-crown) {
+  animation: none;
+  opacity: 0;
+}
+.reveal:not([data-seen='true']) :is(.grow-x) { transform: scaleX(0); }
+.reveal:not([data-seen='true']) :is(.grow-y) { transform: scaleY(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal,
+  .row-in,
+  .grow-x,
+  .grow-y,
+  .rank-crown {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-backdrop-animate {
+  animation: modalBackdropIn 180ms ease-out both;
+}
+
+.modal-panel-animate {
+  animation: modalPanelIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop-animate,
+  .modal-panel-animate {
+    animation: none;
+  }
+}

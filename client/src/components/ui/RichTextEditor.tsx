@@ -43,7 +43,7 @@ function ToolButton({ title, active = false, disabled = false, onClick, children
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={`min-w-7 rounded-md px-1.5 py-1 text-xs transition disabled:cursor-default disabled:opacity-40 ${
-        active ? 'bg-rev/20 font-semibold text-rev' : 'text-mist-300 hover:bg-ink-700'
+        active ? 'bg-success/20 font-semibold text-success' : 'text-fg-soft hover:bg-hover'
       }`}
     >
       {children}
@@ -51,7 +51,7 @@ function ToolButton({ title, active = false, disabled = false, onClick, children
   )
 }
 
-const Divider = () => <span className="mx-0.5 h-4 w-px bg-ink-700" aria-hidden="true" />
+const Divider = () => <span className="mx-0.5 h-4 w-px bg-hover" aria-hidden="true" />
 
 function Toolbar({ editor }: { editor: Editor }) {
   const setLink = () => {
@@ -71,7 +71,7 @@ function Toolbar({ editor }: { editor: Editor }) {
 
   return (
     <div
-      className="flex flex-wrap items-center gap-0.5 border-b border-ink-700 bg-ink-900/80 px-1.5 py-1"
+      className="flex flex-wrap items-center gap-0.5 border-b border-line bg-subtle/80 px-1.5 py-1"
       role="toolbar"
       aria-label="Định dạng văn bản"
     >
@@ -261,8 +261,8 @@ export function RichTextEditor({
 
   return (
     <div
-      className={`rich-text overflow-hidden rounded-xl border border-ink-700 bg-ink-900/60 ${
-        editable ? 'focus-within:border-rev/60' : ''
+      className={`rich-text overflow-hidden rounded-xl border border-line bg-subtle/60 ${
+        editable ? 'focus-within:border-success/60' : ''
       }`}
       style={minHeight ? ({ '--rt-min': minHeight } as CSSProperties) : undefined}
     >

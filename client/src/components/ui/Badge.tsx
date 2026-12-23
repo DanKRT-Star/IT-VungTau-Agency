@@ -36,7 +36,7 @@ export function Badge({ tone, rounded = 'full', size = 'md', className = '', chi
   const toneClass = tone ? BADGE_TONES[tone] : className ? '' : BADGE_TONES.neutral
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap border text-xs font-medium ${ROUNDED[rounded]} ${SIZES[size]} ${toneClass} ${className}`}
+      className={`inline-flex items-center whitespace-nowrap border text-xs font-medium ${ROUNDED[rounded]} ${SIZES[size]} ${toneClass} ${rounded === 'full' && size === 'md' ? 'gap-1.5 before:size-1.5 before:rounded-full before:bg-current' : ''} ${className}`}
     >
       {children}
     </span>

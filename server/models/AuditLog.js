@@ -73,6 +73,19 @@ auditLogSchema.index({ outcome: 1, occurredAt: -1, _id: -1 })
 // Dùng field riêng thay vì TTL trên `occurredAt` vì `occurredAt` đã có index thường.
 auditLogSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 
+// Nhật ký chỉ được thêm (TTL do MongoDB tự xóa nên không bị ảnh hưởng)
+const immutable = () => {
+  throw new Error('AuditLog là bất biến: chỉ được thêm, không sửa/xóa.')
+}
+auditLogSchema.pre(
+  ['updateOne', 'updateMany', 'replaceOne', 'findOneAndUpdate', 'findOneAndReplace', 'findOneAndDelete', 'deleteOne', 'deleteMany'],
+  immutable
+)
+auditLogSchema.pre('deleteOne', { document: true, query: false }, immutable)
+auditLogSchema.pre('save', function () {
+  if (!this.isNew) immutable()
+})
+
 const AuditLog = mongoose.model('AuditLog', auditLogSchema)
 
 export default AuditLog

@@ -109,7 +109,7 @@ export function CustomerTable({
       {/* Mobile Card View */}
       <div className="space-y-3 md:hidden">
         {customers.length === 0 ? (
-          <div className="rounded-xl p-4 text-sm text-mist-400">
+          <div className="rounded-xl p-4 text-sm text-fg-muted">
             {loading ? 'Đang tải khách hàng...' : emptyMessage}
           </div>
         ) : (
@@ -122,7 +122,7 @@ export function CustomerTable({
               <div
                 key={c._id}
                 className={`space-y-2.5 rounded-xl surface p-3.5 ${
-                  selected ? 'border-rev bg-rev/5' : ''
+                  selected ? 'border-success bg-success/5' : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -137,11 +137,11 @@ export function CustomerTable({
                       />
                     )}
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-mist-100">{c.fullName}</p>
-                      <p className="mt-0.5 text-xs text-mist-400 tabular-nums">
+                      <p className="truncate font-medium text-fg">{c.fullName}</p>
+                      <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
                         {c.phone || 'Chưa có SĐT'}
                       </p>
-                      <p className="mt-0.5 truncate text-xs text-mist-400">
+                      <p className="mt-0.5 truncate text-xs text-fg-muted">
                         {pm || sales
                           ? [pm && `PM: ${pm.displayName}`, sales && `KD: ${sales.displayName}`]
                               .filter(Boolean)
@@ -154,13 +154,13 @@ export function CustomerTable({
                     <Badge tone={isBusiness ? 'brand' : 'neutral'}>
                       {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
                     </Badge>
-                    <span className="text-xs text-mist-400 tabular-nums">
+                    <span className="text-xs text-fg-muted tabular-nums">
                       {isBusiness ? 'MST' : 'CCCD'}: {taxOrId}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line pt-2.5">
                   <RowButton kind="detail" to={`/customers/${c._id}`}>
                     Chi tiết
                   </RowButton>
@@ -197,7 +197,7 @@ export function CustomerTable({
               const selected = isSelected(c._id)
               const { pm, sales } = getCustomerSupportStaff(c)
               return (
-                <Tr key={c._id} index={i} className={selected ? 'bg-rev/5' : ''}>
+                <Tr key={c._id} index={i} className={selected ? 'bg-success/5' : ''}>
                   {selectionEnabled && (
                     <Td className="w-10">
                       <SelectionCheckbox
@@ -226,8 +226,8 @@ export function CustomerTable({
                       <Badge tone={isBusiness ? 'brand' : 'neutral'}>
                         {isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}
                       </Badge>
-                      <div className="text-xs text-mist-300 tabular-nums">
-                        <span className="text-mist-400">
+                      <div className="text-xs text-fg-soft tabular-nums">
+                        <span className="text-fg-muted">
                           {isBusiness ? 'MST:' : 'CCCD:'}
                         </span>{' '}
                         {taxOrId}
@@ -239,12 +239,12 @@ export function CustomerTable({
                   </Td>
                   <Td>
                     {pm || sales ? (
-                      <div className="space-y-0.5 text-xs text-mist-300">
+                      <div className="space-y-0.5 text-xs text-fg-soft">
                         <div>PM: {pm?.displayName ?? '—'}</div>
                         <div>KD: {sales?.displayName ?? '—'}</div>
                       </div>
                     ) : (
-                      <span className="text-xs text-mist-400">Chưa gán</span>
+                      <span className="text-xs text-fg-muted">Chưa gán</span>
                     )}
                   </Td>
                   <Td align="right">

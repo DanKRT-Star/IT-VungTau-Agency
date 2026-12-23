@@ -23,26 +23,26 @@ export function CardVisualContent({ card }: { card: BoardCardItem }) {
 
   return (
     <>
-      <p className="line-clamp-2 text-sm font-medium text-mist-100 group-hover:text-rev">
+      <p className="line-clamp-2 text-sm font-medium text-fg group-hover:text-success">
         {card.title}
       </p>
 
       <div className="mt-2.5 space-y-1">
-        <div className="flex items-center justify-between text-[11px] text-mist-400">
+        <div className="flex items-center justify-between text-[11px] text-fg-muted">
           <span>
             Task: {completed}/{total}
           </span>
-          <span className="font-semibold text-mist-200">{percentage}%</span>
+          <span className="font-semibold text-fg-soft">{percentage}%</span>
         </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink-700">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-hover">
           <div
-            className="h-full rounded-full bg-rev transition-all duration-200"
+            className="h-full rounded-full bg-success transition-all duration-200"
             style={{ width: `${percentage}%` }}
           />
         </div>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-mist-400">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-muted">
         <div className="flex items-center gap-2">
           {deadlineLabel && (
             <Badge tone="warning" rounded="sm" size="sm">
@@ -85,8 +85,8 @@ export function BoardCardItem({ card, index, columnId, canDragCard, onOpen }: Pr
       }}
       className={`group rounded-xl p-3 text-left transition-transform duration-150 ${
         isDragging
-          ? 'min-h-24 border border-dashed border-rev/60 bg-ink-900/40 shadow-none'
-          : 'border border-ink-600/80 bg-ink-800 hover:border-rev/60'
+          ? 'min-h-24 border border-dashed border-success/60 bg-subtle/40 shadow-none'
+          : 'border border-line-strong/80 bg-surface hover:border-success/60'
       } ${canDragCard ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
     >
       {!isDragging && <CardVisualContent card={card} />}

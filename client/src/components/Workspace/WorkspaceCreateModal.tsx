@@ -1,3 +1,4 @@
+import { Plus as IconPlus, X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useProjectStore } from '../../stores/useProjectStore'
@@ -138,7 +139,7 @@ export function WorkspaceCreateModal({
           </div>
         )}
 
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Tên workspace *
           <input
             autoFocus
@@ -154,7 +155,7 @@ export function WorkspaceCreateModal({
           />
         </label>
 
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Mô tả (tùy chọn)
           <textarea
             rows={3}
@@ -177,7 +178,7 @@ export function WorkspaceCreateModal({
             onChange={handleProjectChange}
             disabled={Boolean(defaultProjectId)}
           />
-          <p className="mt-1 text-xs text-mist-400">
+          <p className="mt-1 text-xs text-fg-muted">
             Mỗi dự án liên kết tối đa một workspace. Có thể liên kết hoặc gỡ sau.
           </p>
         </div>
@@ -200,16 +201,17 @@ export function WorkspaceCreateModal({
           </div>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-ink-700 pt-3">
-          <button type="button" onClick={onClose} disabled={saving} className="btn btn-ghost text-xs">
-            Hủy
+        <div className="flex justify-end gap-2 border-t border-line pt-3">
+          <button type="button" onClick={onClose} disabled={saving} className="gap-1.5 btn btn-ghost text-xs">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
           <button
             type="submit"
             disabled={saving || !name.trim()}
-            className="btn btn-primary px-4 text-xs"
-          >
-            {saving ? 'Đang tạo...' : 'Tạo workspace'}
+            className="gap-1.5 btn btn-primary px-4 text-xs" title={saving ? 'Đang tạo...' : 'Tạo workspace'}>
+            <IconPlus className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{saving ? 'Đang tạo...' : 'Tạo workspace'}</span>
           </button>
         </div>
       </form>

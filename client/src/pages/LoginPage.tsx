@@ -1,3 +1,4 @@
+import { Check as IconCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
@@ -55,7 +56,7 @@ function OtpStep() {
 
   return (
     <form onSubmit={submit} className="space-y-5">
-      <p className="text-center text-sm text-mist-400">
+      <p className="text-center text-sm text-fg-muted">
         Nhập mã gồm {OTP_LENGTH} chữ số đã gửi tới <strong>{pending.email}</strong>
       </p>
 
@@ -75,7 +76,7 @@ function OtpStep() {
           placeholder="••••••"
         />
         <p
-          className={`mt-1.5 text-center text-xs ${expired ? 'text-red-400' : 'text-mist-400'}`}
+          className={`mt-1.5 text-center text-xs ${expired ? 'text-danger' : 'text-fg-muted'}`}
           aria-live="polite"
         >
           {expired ? 'Mã đã hết hạn. Hãy gửi lại mã mới.' : `Mã hết hạn sau ${formatClock(expiresIn)}`}
@@ -85,9 +86,10 @@ function OtpStep() {
       <button
         type="submit"
         disabled={loading || expired || code.length !== OTP_LENGTH}
-        className="btn btn-primary w-full py-2.5 text-sm"
+        className="gap-1.5 btn btn-primary w-full py-2.5 text-sm"
       >
-        {loading ? 'Đang xác thực...' : 'Xác nhận'}
+        <IconCheck className="size-4 shrink-0" aria-hidden />
+        <span>{loading ? 'Đang xác thực...' : 'Xác nhận'}</span>
       </button>
 
       <div className="flex items-center justify-between text-xs">
@@ -95,7 +97,7 @@ function OtpStep() {
           type="button"
           onClick={cancelOtp}
           disabled={loading}
-          className="text-mist-400 transition-colors hover:text-mist-100"
+          className="text-fg-muted transition-colors hover:text-fg"
         >
           ← Quay lại
         </button>
@@ -103,7 +105,7 @@ function OtpStep() {
           type="button"
           onClick={resend}
           disabled={loading || resendIn > 0}
-          className="font-medium text-mist-400 transition-colors hover:text-mist-100 disabled:opacity-50"
+          className="font-medium text-fg-muted transition-colors hover:text-fg disabled:opacity-50"
         >
           {resendIn > 0 ? `Gửi lại mã (${resendIn}s)` : 'Gửi lại mã'}
         </button>
@@ -141,17 +143,17 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-rev p-4">
+    <div className="relative flex min-h-screen items-center justify-center bg-success p-4">
       <Reveal className="relative z-10 w-full max-w-sm">
-        <div className="surface space-y-5 p-7 shadow-2xl shadow-black/30 backdrop-blur-md">
+        <div className="surface space-y-5 p-7 shadow-2xl shadow-overlay/30 backdrop-blur-md">
           <div className="space-y-1.5 text-center">
-            <p className="text-[11px] font-semibold tracking-widest text-rev">
+            <p className="text-[11px] font-semibold tracking-widest text-success">
               QUẢN LÝ DỰ ÁN IT VŨNG TÀU
             </p>
-            <h1 className="text-2xl font-semibold tracking-tight text-mist-100">
+            <h1 className="text-2xl font-semibold tracking-tight text-fg">
               {pendingOtp ? 'Xác thực 2 bước' : 'Đăng nhập'}
             </h1>
-            <p className="text-sm text-mist-400">Hệ thống quản lý nội bộ</p>
+            <p className="text-sm text-fg-muted">Hệ thống quản lý nội bộ</p>
           </div>
 
           {error && (
@@ -197,7 +199,7 @@ export function LoginPage() {
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-pressed={showPassword}
-                    className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+                    className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-fg-muted transition-colors hover:text-fg"
                   >
                     {showPassword ? 'Ẩn' : 'Hiện'}
                   </button>

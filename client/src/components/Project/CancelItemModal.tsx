@@ -1,3 +1,4 @@
+import { X as IconX } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -49,9 +50,9 @@ export function CancelItemModal({ projectId, item, onClose }: Props) {
       <form onSubmit={handleSubmit(submitCancellation)} className="space-y-4">
         <div className="alert-warning px-3 py-2.5 text-xs leading-relaxed">
           Gói vẫn hoạt động bình thường đến hết{' '}
-          <strong className="font-semibold text-warning-emphasis">{endDateText}</strong>. Sau ngày đó
+          <strong className="font-semibold text-warning-hover">{endDateText}</strong>. Sau ngày đó
           gói tự chuyển sang trạng thái{' '}
-          <strong className="font-semibold text-warning-emphasis">đã hủy</strong> và hệ thống sẽ không
+          <strong className="font-semibold text-warning-hover">đã hủy</strong> và hệ thống sẽ không
           gửi nhắc gia hạn nữa. Bạn có thể bỏ yêu cầu hủy hoặc gia hạn bất cứ lúc nào trước ngày đó.
         </div>
 
@@ -74,11 +75,13 @@ export function CancelItemModal({ projectId, item, onClose }: Props) {
         )}
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} disabled={loading} className="btn btn-ghost text-sm">
-            Không hủy
+          <button type="button" onClick={onClose} disabled={loading} className="gap-1.5 btn btn-ghost text-sm" title={'Không hủy'}>
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">Không hủy</span>
           </button>
-          <button type="submit" disabled={loading} className="btn btn-danger-solid text-sm">
-            {loading ? 'Đang xử lý...' : 'Xác nhận hủy gói'}
+          <button type="submit" disabled={loading} className="gap-1.5 btn btn-danger-solid text-sm" title={loading ? 'Đang xử lý...' : 'Xác nhận hủy gói'}>
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{loading ? 'Đang xử lý...' : 'Xác nhận hủy gói'}</span>
           </button>
         </div>
       </form>

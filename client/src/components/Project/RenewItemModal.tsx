@@ -1,3 +1,4 @@
+import { X as IconX } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -74,7 +75,7 @@ export function RenewItemModal({ projectId, item, onClose }: Props) {
               {...register('duration', { valueAsNumber: true })}
               className="field w-24 tabular-nums"
             />
-            <span className="text-sm text-mist-300">{unitText}</span>
+            <span className="text-sm text-fg-soft">{unitText}</span>
             <div className="ml-2 flex flex-wrap gap-1.5">
               {presets.map((p) => (
                 <button
@@ -84,8 +85,8 @@ export function RenewItemModal({ projectId, item, onClose }: Props) {
                   aria-pressed={duration === p}
                   className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
                     duration === p
-                      ? 'border-rev bg-rev text-primary-foreground'
-                      : 'border-ink-700 text-mist-300 hover:bg-ink-700 hover:text-mist-100'
+                      ? 'border-success bg-success text-primary-foreground'
+                      : 'border-line text-fg-soft hover:bg-hover hover:text-fg'
                   }`}
                 >
                   {p} {unitText}
@@ -95,30 +96,30 @@ export function RenewItemModal({ projectId, item, onClose }: Props) {
           </div>
         </div>
 
-        <div className="space-y-1.5 rounded-xl border border-ink-700 bg-ink-900/60 p-4 text-sm">
-          <div className="flex justify-between text-mist-300">
+        <div className="space-y-1.5 rounded-xl border border-line bg-subtle/60 p-4 text-sm">
+          <div className="flex justify-between text-fg-soft">
             <span>Hết hạn hiện tại</span>
             <span className="tabular-nums">{formatDate(preview.currentEnd)}</span>
           </div>
-          <div className="flex justify-between font-medium text-mist-100">
+          <div className="flex justify-between font-medium text-fg">
             <span>Hết hạn sau gia hạn</span>
-            <span className="text-rev tabular-nums">{formatDate(preview.newEnd)}</span>
+            <span className="text-success tabular-nums">{formatDate(preview.newEnd)}</span>
           </div>
-          <div className="mt-2 flex justify-between gap-3 border-t border-ink-700 pt-2 text-mist-300">
+          <div className="mt-2 flex justify-between gap-3 border-t border-line pt-2 text-fg-soft">
             <span>
               Giá bán ({formatVND(preview.sellingPrice)}/{unitText} × {Math.max(1, duration || 1)})
             </span>
             <span className="tabular-nums">{formatVND(preview.selling)}</span>
           </div>
-          <div className="flex justify-between text-mist-300">
+          <div className="flex justify-between text-fg-soft">
             <span>VAT {preview.vatRate}%</span>
             <span className="tabular-nums">{formatVND(preview.vat)}</span>
           </div>
-          <div className="flex justify-between border-t border-ink-700 pt-2 font-semibold text-mist-100">
+          <div className="flex justify-between border-t border-line pt-2 font-semibold text-fg">
             <span>Cộng thêm vào tổng thu</span>
-            <span className="text-rev tabular-nums">+ {formatVND(preview.total)}</span>
+            <span className="text-success tabular-nums">+ {formatVND(preview.total)}</span>
           </div>
-          <div className="flex justify-between font-semibold text-profit">
+          <div className="flex justify-between font-semibold text-success">
             <span>Lợi nhuận dự kiến cộng thêm</span>
             <span className="tabular-nums">+ {formatVND(preview.profit)}</span>
           </div>
@@ -143,8 +144,9 @@ export function RenewItemModal({ projectId, item, onClose }: Props) {
         )}
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} disabled={loading} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} disabled={loading} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
           <button type="submit" disabled={loading || duration < 1} className="btn btn-primary text-sm">
             {loading ? 'Đang gia hạn...' : 'Xác nhận gia hạn'}

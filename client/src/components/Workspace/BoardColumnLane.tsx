@@ -1,3 +1,4 @@
+import { Plus as IconPlus, Save as IconSave, Trash2 as IconTrash2, X as IconX } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { CollisionPriority } from '@dnd-kit/abstract'
 import { useSortable } from '@dnd-kit/react/sortable'
@@ -69,11 +70,13 @@ export function ColumnVisualContent({
               className="field h-9 min-w-0 flex-1"
               aria-label="Tên cột"
             />
-            <button type="submit" disabled={saving} className="btn btn-primary px-3">
-              Lưu
+            <button type="submit" disabled={saving} className="gap-1.5 btn btn-primary px-3">
+              <IconSave className="size-4 shrink-0" aria-hidden />
+              <span>Lưu</span>
             </button>
-            <button type="button" onClick={() => setIsRenaming(false)} className="btn btn-ghost px-3">
-              Hủy
+            <button type="button" onClick={() => setIsRenaming(false)} className="gap-1.5 btn btn-ghost px-3">
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Hủy</span>
             </button>
           </form>
         ) : (
@@ -84,17 +87,17 @@ export function ColumnVisualContent({
                 canManage ? 'cursor-grab active:cursor-grabbing' : ''
               }`}
             >
-              <span className="text-xs text-mist-400 select-none" aria-hidden="true">
+              <span className="text-xs text-fg-muted select-none" aria-hidden="true">
                 ⋮⋮
               </span>
-              <h3 className="truncate text-sm font-semibold text-mist-100">{column.name}</h3>
-              <span className="rounded-full bg-ink-700 px-2 py-0.5 text-xs text-mist-300">
+              <h3 className="truncate text-sm font-semibold text-fg">{column.name}</h3>
+              <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-fg-soft">
                 {cards.length}
               </span>
             </div>
 
             {column.isDone && (
-              <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+              <span className="shrink-0 rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-semibold text-success">
                 Hoàn thành
               </span>
             )}
@@ -111,9 +114,10 @@ export function ColumnVisualContent({
                   type="button"
                   onClick={onDelete}
                   disabled={saving}
-                  className="btn btn-danger px-2 py-1"
+                  className="gap-1.5 btn btn-danger px-2 py-1"
                 >
-                  Xóa
+                  <IconTrash2 className="size-4 shrink-0" aria-hidden />
+                  <span>Xóa</span>
                 </button>
               </div>
             )}
@@ -121,7 +125,7 @@ export function ColumnVisualContent({
         )}
 
         {canManage && !isRenaming && (
-          <label className="flex items-center gap-2 text-xs text-mist-300">
+          <label className="flex items-center gap-2 text-xs text-fg-soft">
             <input type="checkbox" checked={column.isDone} disabled={saving} onChange={onToggleDone} />
             Cột hoàn thành
           </label>
@@ -130,7 +134,7 @@ export function ColumnVisualContent({
 
       <div className="flex min-h-64 flex-1 flex-col gap-2.5">
         {cards.length === 0 ? (
-          <div className="flex min-h-64 flex-1 items-center justify-center rounded-xl border border-dashed border-ink-600 text-xs text-mist-400">
+          <div className="flex min-h-64 flex-1 items-center justify-center rounded-xl border border-dashed border-line-strong text-xs text-fg-muted">
             Chưa có thẻ
           </div>
         ) : (
@@ -152,9 +156,10 @@ export function ColumnVisualContent({
           <button
             type="button"
             onClick={() => onOpenCreateCard(column._id)}
-            className="btn btn-soft w-full text-xs"
+            className="gap-1.5 btn btn-soft w-full text-xs"
           >
-            + Thêm thẻ
+            <IconPlus className="size-4 shrink-0" aria-hidden />
+            <span>+ Thêm thẻ</span>
           </button>
         </div>
       )}
@@ -182,8 +187,8 @@ export function BoardColumnLane(props: Props) {
       aria-label={`Cột ${column.name}`}
       className={`flex w-80 shrink-0 flex-col gap-3 rounded-2xl p-3 transition-transform duration-150 ${
         isDragging
-          ? 'min-h-64 border border-dashed border-rev/60 bg-ink-900/40 shadow-none'
-          : `surface ${isDropTarget ? 'ring-2 ring-rev/70' : ''}`
+          ? 'min-h-64 border border-dashed border-success/60 bg-subtle/40 shadow-none'
+          : `surface ${isDropTarget ? 'ring-2 ring-success/70' : ''}`
       }`}
     >
       {!isDragging && <ColumnVisualContent {...props} dragHandleRef={handleRef} />}
