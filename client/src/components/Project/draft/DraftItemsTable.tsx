@@ -31,16 +31,16 @@ export function DraftItemsTable({
 
   if (items.length === 0) {
     return (
-      <p className="rounded-lg border border-dashed border-ink-700 px-3 py-6 text-center text-xs text-mist-400">
+      <p className="rounded-lg border border-dashed border-line px-3 py-6 text-center text-xs text-fg-muted">
         {emptyText}
       </p>
     )
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-ink-700">
+    <div className="overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-170 text-left text-xs">
-        <thead className="bg-ink-900/60 text-mist-300">
+        <thead className="bg-subtle/60 text-fg-soft">
           <tr>
             <th className="px-3 py-2 font-medium">Dịch vụ / Nhà cung cấp</th>
             <th className="px-3 py-2 font-medium">Thời lượng</th>
@@ -50,7 +50,7 @@ export function DraftItemsTable({
             {!readOnly && <th className="px-3 py-2" />}
           </tr>
         </thead>
-        <tbody className="divide-y divide-ink-700">
+        <tbody className="divide-y divide-line">
           {items.map((item) => {
             const line = calcLine(item)
             const locked = lockReason?.(item)
@@ -61,10 +61,10 @@ export function DraftItemsTable({
               <Fragment key={item.uid}>
                 <tr>
                   <td className="px-3 py-2">
-                    <div className="font-semibold text-mist-100">
+                    <div className="font-semibold text-fg">
                       {item.serviceName} · {item.packageName}
                     </div>
-                    <div className="text-mist-400">
+                    <div className="text-fg-muted">
                       {item.vendorName} · {formatVND(item.sellingPrice)}/
                       {periodLabel(item.durationUnit)}
                     </div>
@@ -93,7 +93,7 @@ export function DraftItemsTable({
                           }
                           className="field w-16 px-2 py-1"
                         />
-                        <span className="text-mist-400">{periodLabel(item.durationUnit)}</span>
+                        <span className="text-fg-muted">{periodLabel(item.durationUnit)}</span>
                       </div>
                     )}
                   </td>
@@ -111,16 +111,16 @@ export function DraftItemsTable({
                       />
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right font-medium text-mist-100 tabular-nums">
+                  <td className="px-3 py-2 text-right font-medium text-fg tabular-nums">
                     {formatVND(line.selling)}
                   </td>
-                  <td className="px-3 py-2 text-right text-mist-400 tabular-nums">
+                  <td className="px-3 py-2 text-right text-fg-muted tabular-nums">
                     {formatVND(line.vat)} ({item.vatRate}%)
                   </td>
                   {!readOnly && (
                     <td className="px-3 py-2 text-right">
                       {locked ? (
-                        <span className="text-mist-400" title={locked}>
+                        <span className="text-fg-muted" title={locked}>
                           {locked.length > 12 ? '—' : locked}
                         </span>
                       ) : (
@@ -152,12 +152,12 @@ export function DraftItemsTable({
                   const busy = busyRenewalId !== null && busyRenewalId === renewal._id
                   const confirming = confirmingRenewalId === renewal._id
                   return (
-                    <tr key={renewalKey} className="bg-ink-900/40">
-                      <td className="border-l-2 border-rev/40 py-2 pr-3 pl-6">
-                        <div className="font-medium text-mist-100">
+                    <tr key={renewalKey} className="bg-subtle/40">
+                      <td className="border-l-2 border-success/40 py-2 pr-3 pl-6">
+                        <div className="font-medium text-fg">
                           ↳ Gia hạn lần {index + 1} · {item.packageName}
                         </div>
-                        <div className="text-mist-400">
+                        <div className="text-fg-muted">
                           Gia hạn ngày {formatDate(renewal.renewedAt)} · hết hạn mới{' '}
                           {formatDate(renewal.newEndDate)} · {formatVND(renewal.sellingPrice)}/
                           {periodLabel(renewal.durationUnit)}
@@ -167,23 +167,23 @@ export function DraftItemsTable({
                         + {renewal.duration} {periodLabel(renewal.durationUnit)}
                       </td>
                       <td className="px-3 py-2 tabular-nums">{formatDate(periodStart)}</td>
-                      <td className="px-3 py-2 text-right font-medium text-mist-100 tabular-nums">
+                      <td className="px-3 py-2 text-right font-medium text-fg tabular-nums">
                         {formatVND(line.selling)}
                       </td>
-                      <td className="px-3 py-2 text-right text-mist-400 tabular-nums">
+                      <td className="px-3 py-2 text-right text-fg-muted tabular-nums">
                         {formatVND(line.vat)} ({renewal.vatRate}%)
                       </td>
                       {!readOnly && (
                         <td className="px-3 py-2 text-right whitespace-nowrap">
                           {!onDeleteRenewal || !renewal._id ? null : !isLatest ? (
                             <span
-                              className="text-mist-400"
+                              className="text-fg-muted"
                               title="Hãy xóa các lần gia hạn sau trước"
                             >
                               —
                             </span>
                           ) : busy ? (
-                            <span className="text-mist-400">Đang xóa...</span>
+                            <span className="text-fg-muted">Đang xóa...</span>
                           ) : confirming ? (
                             <span className="inline-flex items-center gap-2">
                               <button
@@ -199,7 +199,7 @@ export function DraftItemsTable({
                               <button
                                 type="button"
                                 onClick={() => setConfirmingRenewalId(null)}
-                                className="text-mist-300 hover:underline"
+                                className="text-fg-soft hover:underline"
                               >
                                 Hủy
                               </button>

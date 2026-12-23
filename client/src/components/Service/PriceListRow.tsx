@@ -91,16 +91,16 @@ export function PriceListRow({
           onKeyDown={onKeyDown}
           className="field w-fit"
         />
-        <span className="text-xs text-mist-400">VND</span>
+        <span className="text-xs text-fg-muted">VND</span>
       </div>
       {helperText && (
-        <span className="text-xs text-mist-500">{helperText}</span>
+        <span className="text-xs text-fg-muted">{helperText}</span>
       )}
     </div>
   )
 
   return (
-    <Tr index={index} className={selected ? 'bg-rev/5' : ''}>
+    <Tr index={index} className={selected ? 'bg-success/5' : ''}>
       {selectionEnabled && (
         <Td className="w-10">
           <SelectionCheckbox

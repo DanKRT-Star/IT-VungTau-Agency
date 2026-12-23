@@ -16,7 +16,7 @@ import {
   removeMember,
   addMembersBulk,
 } from '#controllers/workspaceMemberController.js'
-import { requirePermission } from '#middlewares/authMiddleWare.js'
+import { requirePermission } from '#middlewares/authMiddleware.js'
 import { requireWorkspaceAccess } from '#utils/workspaceAccess.js'
 import {
   listTargetsWithProgress,

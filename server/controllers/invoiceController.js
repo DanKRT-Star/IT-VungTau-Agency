@@ -2,6 +2,9 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
+import InvoiceSettlement from '#models/InvoiceSettlement.js'
+import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
+import { findReversibleSettlement } from '#utils/invoiceBalance.js'
 import { fail, ok, okPaged } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -13,6 +16,7 @@ import {
   readSearchQuery,
 } from '#utils/pagination.js'
 import { hasPermission } from '#utils/permissions.js'
+import { isAdminUser } from '#utils/financeRules.js'
 
 // Người có project.view_all thấy mọi hóa đơn; người khác chỉ thấy hóa đơn do mình phụ trách lúc xuất (leadId snapshot trên hóa đơn,
 // không phụ thuộc dự án còn tồn tại hay không)
@@ -49,7 +53,12 @@ const getInvoices = asyncHandler(async (req, res) => {
     Invoice.countDocuments(filter),
   ])
 
-  return okPaged(res, invoices, buildPaginationMeta(paging, total))
+  const balances = await loadInvoiceBalances(invoices)
+  const items = invoices.map((invoice) => ({
+    ...invoice,
+    balance: balances.get(String(invoice._id)) ?? 0,
+  }))
+  return okPaged(res, items, buildPaginationMeta(paging, total))
 })
 
 const getInvoiceById = asyncHandler(async (req, res) => {
@@ -63,7 +72,134 @@ const getInvoiceById = asyncHandler(async (req, res) => {
   const adjustments = await InvoiceAdjustment.find({ invoiceId: invoice._id })
     .sort({ issuedAt: 1, _id: 1 })
     .lean()
-  return ok(res, { ...invoice.toObject(), adjustments })
+  const settlements = await InvoiceSettlement.find({ invoiceId: invoice._id })
+    .sort({ createdAt: 1, _id: 1 })
+    .populate('createdBy', 'displayName')
+    .lean()
+  const balances = await loadInvoiceBalances([invoice])
+  return ok(res, {
+    ...invoice.toObject(),
+    adjustments,
+    settlements,
+    balance: balances.get(String(invoice._id)) ?? 0,
+  })
+})
+
+const getUnpayError = async (user, reason) => {
+  if (!isAdminUser(user)) {
+    return { status: StatusCodes.FORBIDDEN, message: 'Chỉ quản trị viên được bỏ xác nhận thanh toán' }
+  }
+  return reason ? null : { status: StatusCodes.BAD_REQUEST, message: 'Vui lòng nhập lý do' }
+}
+
+class SettlementError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+// Khóa hóa đơn trong transaction rồi mới đọc số dư: hai người bấm cùng lúc thì người sau chạy lại
+// trên số dư mới (MongoDB write conflict) nên không thu / hoàn hai lần.
+const withLockedInvoice = async (req, res, work) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
+  }
+  const scope = await getInvoiceScope(req.user)
+  const found = await Invoice.findOne({ _id: req.params.id, ...scope }).select('_id').lean()
+  if (!found) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
+
+  try {
+    let result
+    await mongoose.connection.transaction(async (session) => {
+      await Invoice.updateOne({ _id: found._id }, { $inc: { settlementSeq: 1 } }, { session })
+      const invoice = await Invoice.findById(found._id).session(session).lean()
+      result = await work(invoice, session)
+    })
+    return ok(res, result)
+  } catch (error) {
+    if (error instanceof SettlementError) return fail(res, error.status, error.message)
+    throw error
+  }
+}
+
+const saveSettlement = async (req, session, invoice, data, action, summary) => {
+  const [settlement] = await InvoiceSettlement.create(
+    [
+      {
+        invoiceId: invoice._id,
+        invoiceNumber: invoice.invoiceNumber,
+        customerId: invoice.customerId,
+        createdBy: req.user?._id ?? null,
+        ...data,
+      },
+    ],
+    { session }
+  )
+  await recordAuditLog({
+    req,
+    session,
+    action,
+    targetType: 'Invoice',
+    targetId: invoice._id,
+    targetName: invoice.invoiceNumber,
+    summary,
+    reason: data.note || null,
+    details: { amount: data.amount },
+  })
+  return settlement.toObject()
+}
+
+const readNote = (value) => (typeof value === 'string' ? value.trim().slice(0, 500) : '')
+
+// POST /invoices/:id/settlements   body: { expectedAmount, note? }
+// Ghi nhận đã thu thêm (số dư dương) hoặc đã hoàn tiền (số dư âm, chỉ admin) đúng bằng số dư hiện tại
+const createSettlement = asyncHandler(async (req, res) => {
+  const expected = Number(req.body?.expectedAmount)
+  return withLockedInvoice(req, res, async (invoice, session) => {
+    const balance = (await loadInvoiceBalances([invoice], session)).get(String(invoice._id)) ?? 0
+    if (!balance) {
+      throw new SettlementError(StatusCodes.CONFLICT, 'Hóa đơn không còn khoản phải thu hay phải hoàn')
+    }
+    if (expected !== balance) {
+      throw new SettlementError(StatusCodes.CONFLICT, 'Số dư vừa thay đổi, vui lòng tải lại')
+    }
+    if (balance < 0 && !isAdminUser(req.user)) {
+      throw new SettlementError(StatusCodes.FORBIDDEN, 'Chỉ quản trị viên được xác nhận đã hoàn tiền')
+    }
+    return saveSettlement(
+      req,
+      session,
+      invoice,
+      { amount: balance, note: readNote(req.body?.note) },
+      'INVOICE_SETTLEMENT',
+      `${balance > 0 ? 'Thu thêm' : 'Hoàn tiền'} hóa đơn ${invoice.invoiceNumber}`
+    )
+  })
+})
+
+// POST /invoices/:id/settlements/reverse   body: { reason }   (admin, khi ghi nhầm)
+const reverseSettlement = asyncHandler(async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Chỉ quản trị viên được hủy lần thu / hoàn tiền')
+  }
+  const reason = readNote(req.body?.reason)
+  if (!reason) return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập lý do')
+  return withLockedInvoice(req, res, async (invoice, session) => {
+    const settlements = await InvoiceSettlement.find({ invoiceId: invoice._id }).session(session).lean()
+    const target = findReversibleSettlement(settlements)
+    if (!target) {
+      throw new SettlementError(StatusCodes.CONFLICT, 'Không có lần thu / hoàn nào để hủy')
+    }
+    return saveSettlement(
+      req,
+      session,
+      invoice,
+      { amount: -target.amount, note: reason, reversalOf: target._id },
+      'INVOICE_SETTLEMENT_REVERSE',
+      `Hủy lần thu / hoàn tiền của hóa đơn ${invoice.invoiceNumber}`
+    )
+  })
 })
 
 const updatePaymentStatus = asyncHandler(async (req, res) => {
@@ -80,23 +216,33 @@ const updatePaymentStatus = asyncHandler(async (req, res) => {
   if (!invoice) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
 
   const previousStatus = invoice.paymentStatus
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
+  if (previousStatus === 'PAID' && paymentStatus === 'UNPAID') {
+    const error = await getUnpayError(req.user, reason)
+    if (error) return fail(res, error.status, error.message)
+    if (await InvoiceAdjustment.exists({ invoiceId: invoice._id })) {
+      return fail(res, StatusCodes.CONFLICT, 'Hóa đơn đã có phiếu điều chỉnh, không thể chuyển về chưa thanh toán')
+    }
+  }
   invoice.paymentStatus = paymentStatus
   invoice.paidAt = paymentStatus === 'PAID' ? invoice.paidAt || new Date() : null
-  await invoice.save()
-
-  if (previousStatus !== paymentStatus) {
+  await mongoose.connection.transaction(async (session) => {
+    await invoice.save({ session })
+    if (previousStatus === paymentStatus) return
     await recordAuditLog({
       req,
+      session,
       action: 'INVOICE_PAYMENT_STATUS_UPDATE',
       targetType: 'Invoice',
       targetId: invoice._id,
       targetName: invoice.invoiceNumber,
       summary: `Cập nhật thanh toán hóa đơn ${invoice.invoiceNumber}`,
+      reason: reason || null,
       details: { before: previousStatus, after: paymentStatus },
     })
-  }
+  })
 
   return ok(res, invoice)
 })
 
-export { getInvoices, getInvoiceById, updatePaymentStatus }
+export { getInvoices, getInvoiceById, updatePaymentStatus, createSettlement, reverseSettlement }

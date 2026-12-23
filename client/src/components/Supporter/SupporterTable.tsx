@@ -114,7 +114,7 @@ export function SupporterTable({
       {/* Mobile Card View */}
       <div className="space-y-3 md:hidden">
         {supporters.length === 0 ? (
-          <div className="rounded-xl p-4 text-sm text-mist-400">
+          <div className="rounded-xl p-4 text-sm text-fg-muted">
             {loading ? 'Đang tải người hỗ trợ...' : emptyMessage}
           </div>
         ) : (
@@ -125,7 +125,7 @@ export function SupporterTable({
               <div
                 key={s._id}
                 className={`space-y-2.5 rounded-xl surface p-3.5 ${
-                  selected ? 'border-rev bg-rev/5' : ''
+                  selected ? 'border-success bg-success/5' : ''
                 }`}
               >
                 <div className="flex items-start gap-2.5">
@@ -139,8 +139,8 @@ export function SupporterTable({
                     />
                   )}
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-mist-100">{s.fullName}</p>
-                    <p className="mt-0.5 text-xs text-mist-400 tabular-nums">
+                    <p className="truncate font-medium text-fg">{s.fullName}</p>
+                    <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
                       {s.phone || 'Chưa có SĐT'}
                     </p>
                   </div>
@@ -156,7 +156,7 @@ export function SupporterTable({
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
+                <div className="flex items-center justify-end gap-1.5 border-t border-line pt-2.5">
                   {canEdit && (
                     <RowButton kind="edit" onClick={() => setEditingSupporter(s)}>
                       Sửa
@@ -188,7 +188,7 @@ export function SupporterTable({
               const managed = getManagedVendors(s)
               const selected = isSelected(s._id)
               return (
-                <Tr key={s._id} index={i} className={selected ? 'bg-rev/5' : ''}>
+                <Tr key={s._id} index={i} className={selected ? 'bg-success/5' : ''}>
                   {canDelete && (
                     <Td className="w-10">
                       <SelectionCheckbox
@@ -206,7 +206,7 @@ export function SupporterTable({
                     {s.role ? (
                       <Badge tone="neutral">{SUPPORT_ROLE_LABELS[s.role]}</Badge>
                     ) : (
-                      <span className="text-xs text-mist-400">Chưa có</span>
+                      <span className="text-xs text-fg-muted">Chưa có</span>
                     )}
                   </Td>
                   <Td>
@@ -214,7 +214,7 @@ export function SupporterTable({
                   </Td>
                   <Td>
                     {managed.length === 0 ? (
-                      <span className="text-xs text-mist-400">Chưa có</span>
+                      <span className="text-xs text-fg-muted">Chưa có</span>
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
                         {managed.map((v) => (
@@ -225,7 +225,7 @@ export function SupporterTable({
                       </div>
                     )}
                   </Td>
-                  <Td className="text-xs text-mist-300">{s.note || '—'}</Td>
+                  <Td className="text-xs text-fg-soft">{s.note || '—'}</Td>
                   <Td align="right">
                     <RowActions>
                       {canEdit && (

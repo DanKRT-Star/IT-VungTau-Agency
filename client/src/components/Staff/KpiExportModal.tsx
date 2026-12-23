@@ -1,3 +1,4 @@
+import { Download as IconDownload, X as IconX } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { FormModal } from '../ui/FormModal'
 import { useStaffStore } from '../../stores/useStaffStore'
@@ -42,19 +43,20 @@ export function KpiExportModal({ onClose }: { onClose: () => void }) {
             onCustomToChange={setCustomTo}
           />
         </div>
-        {range.error && <p className="text-sm text-amber-300">{range.error}</p>}
+        {range.error && <p className="text-sm text-warning">{range.error}</p>}
 
-        <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-4">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-xs">
-            Hủy
+        <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-xs">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
           <button
             type="button"
             disabled={!!range.error || exporting}
             onClick={() => void handleExport()}
-            className="btn btn-primary px-5 text-xs"
-          >
-            {exporting ? 'Đang xuất...' : 'Xuất Excel'}
+            className="gap-1.5 btn btn-primary px-5 text-xs" title={exporting ? 'Đang xuất...' : 'Xuất Excel'}>
+            <IconDownload className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{exporting ? 'Đang xuất...' : 'Xuất Excel'}</span>
           </button>
         </div>
       </div>

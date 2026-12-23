@@ -107,7 +107,7 @@ export function VendorTable({
       {/* Mobile Card View */}
       <div className="space-y-3 md:hidden">
         {vendors.length === 0 ? (
-          <div className="rounded-xl p-4 text-sm text-mist-400">
+          <div className="rounded-xl p-4 text-sm text-fg-muted">
             {loading ? 'Đang tải nhà cung cấp...' : emptyMessage}
           </div>
         ) : (
@@ -119,7 +119,7 @@ export function VendorTable({
               <div
                 key={v._id}
                 className={`space-y-2.5 surface rounded-xl p-3.5 ${
-                  selected ? 'border-rev bg-rev/5' : ''
+                  selected ? 'border-success bg-success/5' : ''
                 }`}
               >
                 <div className="flex items-start gap-2.5">
@@ -133,8 +133,8 @@ export function VendorTable({
                     />
                   )}
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-mist-100">{v.name}</p>
-                    <p className="mt-0.5 truncate text-xs text-mist-400">
+                    <p className="truncate font-medium text-fg">{v.name}</p>
+                    <p className="mt-0.5 truncate text-xs text-fg-muted">
                       {pm || sales
                         ? [pm && `PM: ${pm.fullName}`, sales && `KD: ${sales.fullName}`]
                             .filter(Boolean)
@@ -144,7 +144,7 @@ export function VendorTable({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-mist-800/60 pt-2.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line pt-2.5">
                   <RowButton kind="detail" to={`/vendors/${v._id}`}>
                     Chi tiết
                   </RowButton>
@@ -180,7 +180,7 @@ export function VendorTable({
               const selected = isSelected(v._id)
 
               return (
-                <Tr key={v._id} index={i} className={selected ? 'bg-rev/5' : ''}>
+                <Tr key={v._id} index={i} className={selected ? 'bg-success/5' : ''}>
                   {canDelete && (
                     <Td className="w-10">
                       <SelectionCheckbox
@@ -194,18 +194,18 @@ export function VendorTable({
                   <Td>
                     <AvatarCell name={v.name} to={`/vendors/${v._id}`} />
                   </Td>
-                  <Td className="text-mist-300 tabular-nums">{v.taxCode || '-'}</Td>
+                  <Td className="text-fg-soft tabular-nums">{v.taxCode || '-'}</Td>
                   <Td>
                     {pm || sales ? (
-                      <div className="space-y-0.5 text-xs text-mist-300">
+                      <div className="space-y-0.5 text-xs text-fg-soft">
                         <div>PM: {pm ? `${pm.fullName} (${pm.phone})` : '—'}</div>
                         <div>KD: {sales ? `${sales.fullName} (${sales.phone})` : '—'}</div>
                       </div>
                     ) : (
-                      <span className="text-mist-400">Chưa gán</span>
+                      <span className="text-fg-muted">Chưa gán</span>
                     )}
                   </Td>
-                  <Td className="text-mist-300">{v.address || '-'}</Td>
+                  <Td className="text-fg-soft">{v.address || '-'}</Td>
                   <Td align="right">
                     <RowActions>
                       <RowButton kind="detail" to={`/vendors/${v._id}`}>

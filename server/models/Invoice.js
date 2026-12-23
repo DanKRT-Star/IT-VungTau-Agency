@@ -38,6 +38,8 @@ const invoiceSchema = new mongoose.Schema(
     total: { type: Number, required: true, min: 0 },
     paymentStatus: { type: String, enum: ['UNPAID', 'PAID'], default: 'UNPAID', index: true },
     paidAt: { type: Date, default: null },
+    // Tăng mỗi lần thu / hoàn chênh lệch để hai thao tác đồng thời không cùng ghi
+    settlementSeq: { type: Number, default: 0 },
   },
   { timestamps: true }
 )

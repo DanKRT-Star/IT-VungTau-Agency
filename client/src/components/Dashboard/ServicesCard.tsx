@@ -7,8 +7,8 @@ import { Card, Churn, Empty } from './ui'
 function Stat({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[11px] text-mist-400">{label}</dt>
-      <dd className="mt-0.5 text-[13px] font-medium text-mist-100 tabular-nums">{children}</dd>
+      <dt className="text-[11px] text-fg-muted">{label}</dt>
+      <dd className="mt-0.5 text-[13px] font-medium text-fg tabular-nums">{children}</dd>
     </div>
   )
 }
@@ -30,16 +30,16 @@ export function ServicesCard({ data }: { data: StatsOverview }) {
             {data.services.map((s, i) => (
               <li
                 key={s.id}
-                className="row-in rounded-xl border border-ink-700 bg-ink-900/60 p-3"
+                className="row-in rounded-xl border border-line bg-subtle/60 p-3"
                 style={idx(i)}
               >
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 text-sm font-medium text-mist-100">{s.name}</span>
-                  <span className="shrink-0 text-sm font-semibold text-mist-100 tabular-nums">
+                  <span className="min-w-0 text-sm font-medium text-fg">{s.name}</span>
+                  <span className="shrink-0 text-sm font-semibold text-fg tabular-nums">
                     <CountUp value={s.revenue} format={compact} />
                   </span>
                 </div>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-700">
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-hover">
                   <div
                     className="grow-x h-full rounded-full bg-warning"
                     style={{
@@ -90,10 +90,10 @@ export function ServicesCard({ data }: { data: StatsOverview }) {
               <tbody className="table-body">
                 {data.services.map((s, i) => (
                   <tr key={s.id} className={rowCls} style={idx(i)}>
-                    <td className="py-2.5 font-medium text-mist-100">{s.name}</td>
+                    <td className="py-2.5 font-medium text-fg">{s.name}</td>
                     <td className="min-w-45 py-2.5">
                       <div className="flex items-center gap-3">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink-700">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-hover">
                           <div
                             className="grow-x h-full rounded-full bg-warning"
                             style={{
@@ -102,7 +102,7 @@ export function ServicesCard({ data }: { data: StatsOverview }) {
                             }}
                           />
                         </div>
-                        <span className="w-20 text-right text-mist-300 tabular-nums">
+                        <span className="w-20 text-right text-fg-soft tabular-nums">
                           <CountUp value={s.revenue} format={compact} />
                         </span>
                       </div>

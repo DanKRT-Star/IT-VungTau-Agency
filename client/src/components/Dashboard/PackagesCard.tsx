@@ -9,11 +9,11 @@ import { Card, Empty } from './ui'
 type PackageTab = 'best-selling' | 'unsold'
 
 const linkCls =
-  'block truncate font-medium text-mist-100 transition-colors hover:text-rev hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rev'
+  'block truncate font-medium text-fg transition-colors hover:text-success hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success'
 
 function CountBadge({ value }: { value: number }) {
   return (
-    <span className="rounded-full border border-ink-600 bg-ink-700 px-1.5 py-0.5 text-[10px] font-medium text-mist-100 tabular-nums">
+    <span className="rounded-full border border-line-strong bg-hover px-1.5 py-0.5 text-[10px] font-medium text-fg tabular-nums">
       {value}
     </span>
   )
@@ -38,7 +38,7 @@ function PackageName({
       </Link>
     )
   }
-  return <span className="block truncate font-medium text-mist-100">{name}</span>
+  return <span className="block truncate font-medium text-fg">{name}</span>
 }
 
 // Số liệu 6 tháng gần nhất do backend cố định, không đổi theo bộ lọc thời gian
@@ -78,7 +78,7 @@ export function PackagesCard({ data }: { data: StatsOverview }) {
             data.topPackages.length === 0 ? (
               <Empty text="Chưa có gói nào phát sinh bán hoặc gia hạn trong 6 tháng." />
             ) : (
-              <ul className="scroll-dark max-h-72 divide-y divide-ink-700/70 overflow-y-auto pr-1 text-[13px]">
+              <ul className="scroll-dark max-h-72 divide-y divide-line/70 overflow-y-auto pr-1 text-[13px]">
                 {data.topPackages.map((pkg, i) => (
                   <li
                     key={pkg.packageId}
@@ -87,7 +87,7 @@ export function PackagesCard({ data }: { data: StatsOverview }) {
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       {i < 3 && (
-                        <span className="flex shrink-0 items-center gap-1 text-rank">
+                        <span className="flex shrink-0 items-center gap-1 text-warning">
                           <Crown className="rank-crown size-4" aria-hidden="true" />
                           <span className="text-[11px] font-semibold tabular-nums">#{i + 1}</span>
                         </span>
@@ -98,17 +98,17 @@ export function PackagesCard({ data }: { data: StatsOverview }) {
                           packageId={pkg.packageId}
                           name={pkg.packageName}
                         />
-                        <span className="block text-xs text-mist-400">{pkg.serviceName}</span>
+                        <span className="block text-xs text-fg-muted">{pkg.serviceName}</span>
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
                       <span
                         title="Số giao dịch bán mới và gia hạn trong 6 tháng gần nhất"
-                        className="rounded-full border border-ink-600 bg-ink-700 px-2 py-0.5 text-[11px] text-mist-100 tabular-nums"
+                        className="rounded-full border border-line-strong bg-hover px-2 py-0.5 text-[11px] text-fg tabular-nums"
                       >
                         {pkg.recentTransactions} đã bán
                       </span>
-                      <span className="mt-1 block text-[10px] text-mist-400 tabular-nums">
+                      <span className="mt-1 block text-[10px] text-fg-muted tabular-nums">
                         {pkg.activeProjectCount} đang dùng
                       </span>
                     </span>
@@ -119,7 +119,7 @@ export function PackagesCard({ data }: { data: StatsOverview }) {
           ) : data.deadPackages.length === 0 ? (
             <Empty text="Mọi gói trong danh mục đều có phát sinh trong 6 tháng." />
           ) : (
-            <ul className="scroll-dark max-h-72 divide-y divide-ink-700/70 overflow-y-auto pr-1 text-[13px]">
+            <ul className="scroll-dark max-h-72 divide-y divide-line/70 overflow-y-auto pr-1 text-[13px]">
               {data.deadPackages.map((pkg, i) => (
                 <li
                   key={pkg.packageId}
@@ -132,9 +132,9 @@ export function PackagesCard({ data }: { data: StatsOverview }) {
                       packageId={pkg.packageId}
                       name={pkg.packageName}
                     />
-                    <span className="block text-xs text-mist-400">{pkg.serviceName}</span>
+                    <span className="block text-xs text-fg-muted">{pkg.serviceName}</span>
                   </span>
-                  <span className="shrink-0 text-[11px] text-mist-400 tabular-nums">
+                  <span className="shrink-0 text-[11px] text-fg-muted tabular-nums">
                     {pkg.activeProjectCount} đang dùng
                   </span>
                 </li>

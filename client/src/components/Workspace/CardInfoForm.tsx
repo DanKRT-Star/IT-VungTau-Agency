@@ -1,3 +1,4 @@
+import { Save as IconSave } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { RichTextEditor } from '../ui/RichTextEditor'
 import { useCardStore } from '../../stores/useCardStore'
@@ -54,7 +55,7 @@ export function CardInfoForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3.5">
-      <label className="grid gap-1 text-xs font-medium text-mist-300">
+      <label className="grid gap-1 text-xs font-medium text-fg-soft">
         Tên thẻ
         <input
           value={title}
@@ -65,7 +66,7 @@ export function CardInfoForm({
         />
       </label>
 
-      <div className="grid gap-1 text-xs font-medium text-mist-300">
+      <div className="grid gap-1 text-xs font-medium text-fg-soft">
         <span>Mô tả (User Story)</span>
         <RichTextEditor
           value={description}
@@ -77,7 +78,7 @@ export function CardInfoForm({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Deadline
           <input
             type="date"
@@ -89,12 +90,12 @@ export function CardInfoForm({
         </label>
 
         <div className="space-y-1.5">
-          <span className="block text-xs font-medium text-mist-300">
+          <span className="block text-xs font-medium text-fg-soft">
             Thành viên trong thẻ ({selectedAssigneeIds.length})
           </span>
-          <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
+          <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-line bg-subtle/60 p-2">
             {projectMembers.length === 0 ? (
-              <span className="text-xs text-mist-400">Chưa có thành viên dự án</span>
+              <span className="text-xs text-fg-muted">Chưa có thành viên dự án</span>
             ) : (
               projectMembers.map((member) => {
                 const checked = selectedAssigneeIds.includes(member.userId)
@@ -106,8 +107,8 @@ export function CardInfoForm({
                     onClick={() => toggleMemberSelection(member.userId)}
                     className={`rounded-lg px-2 py-1 text-xs transition ${
                       checked
-                        ? 'bg-rev/20 font-medium text-rev ring-1 ring-rev/50'
-                        : 'bg-ink-800 text-mist-300 hover:bg-ink-700'
+                        ? 'bg-success/20 font-medium text-success ring-1 ring-success/50'
+                        : 'bg-surface text-fg-soft hover:bg-hover'
                     } disabled:cursor-default`}
                   >
                     {member.displayName || member.username}
@@ -124,9 +125,9 @@ export function CardInfoForm({
           <button
             type="submit"
             disabled={submitting || !title.trim()}
-            className="btn btn-primary text-xs"
-          >
-            Lưu thông tin thẻ
+            className="gap-1.5 btn btn-primary text-xs" title={'Lưu thông tin thẻ'}>
+            <IconSave className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">Lưu thông tin thẻ</span>
           </button>
         </div>
       )}

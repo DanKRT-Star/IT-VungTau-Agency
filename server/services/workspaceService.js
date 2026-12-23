@@ -88,15 +88,49 @@ export const getLinkedWorkspace = (projectId) =>
 export const detachWorkspacesFromProject = (projectId) =>
   Workspace.updateMany({ projectId }, { $set: { projectId: null } })
 
-// Xóa thật một workspace cùng toàn bộ bảng, cột, thẻ, bình luận và thành viên (KPI đã lưu ở StaffKpiEvent)
+// Thẻ có công việc đã hoàn thành (cả thẻ hoặc ÍT NHẤT MỘT task).
+// Phải dùng $elemMatch: 'tasks.completedAt': { $ne: null } chỉ khớp khi KHÔNG task nào còn null.
+export const completedWorkFilter = (workspaceId) => ({
+  workspaceId,
+  $or: [
+    { completedAt: { $ne: null } },
+    { tasks: { $elemMatch: { completedAt: { $ne: null } } } },
+  ],
+})
+
+// Xóa workspace cùng bảng, thẻ, bình luận, thành viên.
+// Nếu có thẻ đã có công việc hoàn thành thì giữ các thẻ đó (và bảng) ở dạng lưu trữ cho KPI.
 export const deleteWorkspaceCascade = async (workspaceId, session = null) => {
   const opts = session ? { session } : {}
 
-  await CardComment.deleteMany({ workspaceId }, opts)
-  await Card.deleteMany({ workspaceId }, opts)
-  await Board.deleteMany({ workspaceId }, opts)
+  // Thẻ đã có công việc hoàn thành là dữ liệu KPI: lưu trữ thay vì xóa
+  const kept = await Card.find(completedWorkFilter(workspaceId))
+    .setOptions({ withArchived: true })
+    .select('_id')
+    .session(session)
+    .lean()
+  const keptIds = kept.map((card) => card._id)
+
+  await CardComment.deleteMany({ workspaceId, cardId: { $nin: keptIds } }, opts)
+  await Card.deleteMany({ workspaceId, _id: { $nin: keptIds } }, opts)
   await WorkspaceMember.deleteMany({ workspaceId }, opts)
-  await Workspace.deleteOne({ _id: workspaceId }, opts)
+
+  if (keptIds.length === 0) {
+    await Board.deleteMany({ workspaceId }, opts)
+    await Workspace.deleteOne({ _id: workspaceId }, opts)
+    return
+  }
+  const now = new Date()
+  await Card.updateMany(
+    { _id: { $in: keptIds }, archivedAt: null },
+    { $set: { archivedAt: now } },
+    { ...opts, timestamps: false }
+  )
+  const workspace = await Workspace.findById(workspaceId).session(session)
+  workspace.formerProjectId = workspace.projectId
+  workspace.projectId = null
+  workspace.archivedAt = now
+  await workspace.save(opts)
 }
 
 // Thông tin workspace + danh sách thành viên cho một người xem cụ thể

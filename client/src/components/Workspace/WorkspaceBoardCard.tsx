@@ -34,8 +34,8 @@ export function WorkspaceBoardCard({
     <div
       style={idx(index)}
       onClick={() => navigate(`/workspace/${board._id}`)}
-      className={`row-in surface group flex min-w-0 cursor-pointer flex-col gap-3 p-4 transition-colors hover:border-rev ${
-        selected ? 'border-rev bg-rev/5' : ''
+      className={`row-in surface group flex min-w-0 cursor-pointer flex-col gap-3 p-4 transition-colors hover:border-success ${
+        selected ? 'border-success bg-success/5' : ''
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -57,17 +57,17 @@ export function WorkspaceBoardCard({
             <Link
               to={`/workspace/${board._id}`}
               onClick={(e) => e.stopPropagation()}
-              className="block truncate text-base font-semibold text-mist-100 hover:text-rev hover:underline"
+              className="block truncate text-base font-semibold text-fg hover:text-success hover:underline"
             >
               {board.name}
             </Link>
             {board.project ? (
-              <p className="truncate text-xs text-mist-400">
+              <p className="truncate text-xs text-fg-muted">
                 Dự án: {board.project.projectName}
                 {board.project.customerName ? ` · ${board.project.customerName}` : ''}
               </p>
             ) : (
-              <p className="truncate text-xs text-mist-400">
+              <p className="truncate text-xs text-fg-muted">
                 {board.description || 'Workspace độc lập'}
               </p>
             )}
@@ -88,7 +88,7 @@ export function WorkspaceBoardCard({
             {PROJECT_STATUS_LABEL[board.project.status]}
           </span>
         ) : (
-          <span className="rounded-full border border-ink-600 bg-ink-800 px-2.5 py-0.5 text-xs font-medium text-mist-300">
+          <span className="rounded-full border border-line-strong bg-surface px-2.5 py-0.5 text-xs font-medium text-fg-soft">
             Độc lập
           </span>
         )}
@@ -99,17 +99,17 @@ export function WorkspaceBoardCard({
         {visibleColumns.map((column) => (
           <span
             key={column._id}
-            className="rounded-full border border-ink-600 bg-ink-700 px-2.5 py-0.5 text-xs text-mist-100"
+            className="rounded-full border border-line-strong bg-hover px-2.5 py-0.5 text-xs text-fg"
           >
             {column.name}
-            {column.isDone && <span className="ml-1 text-emerald-300">✓</span>}
+            {column.isDone && <span className="ml-1 text-success">✓</span>}
           </span>
         ))}
-        {hiddenCount > 0 && <span className="text-xs text-mist-400">+{hiddenCount} cột</span>}
-        {board.columns.length === 0 && <span className="text-xs text-mist-400">Chưa có cột</span>}
+        {hiddenCount > 0 && <span className="text-xs text-fg-muted">+{hiddenCount} cột</span>}
+        {board.columns.length === 0 && <span className="text-xs text-fg-muted">Chưa có cột</span>}
       </div>
 
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-ink-700 pt-3 text-xs text-mist-400">
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-xs text-fg-muted">
         <span className="min-w-0 truncate">
           {board.lead ? `Lead: ${board.lead.displayName || board.lead.username}` : 'Chưa gán Lead'}
           {' · '}
@@ -118,7 +118,7 @@ export function WorkspaceBoardCard({
         <Link
           to={`/workspace/${board._id}`}
           onClick={(e) => e.stopPropagation()}
-          className="shrink-0 font-medium text-rev group-hover:underline"
+          className="shrink-0 font-medium text-success group-hover:underline"
         >
           Mở bảng →
         </Link>

@@ -39,9 +39,9 @@ export function PackagePicker({ services, vendorNameOf, isAdded, onAdd }: Props)
 
   return (
     <div className="space-y-3">
-      <div role="tablist" aria-label="Loại dịch vụ" className="flex gap-2 overflow-x-auto border-b border-ink-700">
+      <div role="tablist" aria-label="Loại dịch vụ" className="flex gap-2 overflow-x-auto border-b border-line">
         {services.length === 0 && (
-          <p className="py-2 text-xs text-mist-400">Chưa có dịch vụ nào trong danh mục.</p>
+          <p className="py-2 text-xs text-fg-muted">Chưa có dịch vụ nào trong danh mục.</p>
         )}
         {services.map((s) => (
           <button
@@ -55,8 +55,8 @@ export function PackagePicker({ services, vendorNameOf, isAdded, onAdd }: Props)
             }}
             className={`shrink-0 border-b-2 px-3 py-2 text-sm transition-colors ${
               serviceId === s._id
-                ? 'border-rev font-semibold text-rev'
-                : 'border-transparent text-mist-300 hover:text-mist-100'
+                ? 'border-success font-semibold text-success'
+                : 'border-transparent text-fg-soft hover:text-fg'
             }`}
           >
             {s.name}
@@ -67,7 +67,7 @@ export function PackagePicker({ services, vendorNameOf, isAdded, onAdd }: Props)
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <span className="label">Thuê theo</span>
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-ink-700 bg-ink-900/60 p-1">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-subtle/60 p-1">
             {(['MONTH', 'YEAR'] as const).map((p) => (
               <button
                 key={p}
@@ -76,8 +76,8 @@ export function PackagePicker({ services, vendorNameOf, isAdded, onAdd }: Props)
                 onClick={() => setPeriod(p)}
                 className={`rounded px-2 py-1 text-sm ${
                   period === p
-                    ? 'bg-rev font-medium text-primary-foreground'
-                    : 'text-mist-300 hover:bg-ink-700'
+                    ? 'bg-success font-medium text-primary-foreground'
+                    : 'text-fg-soft hover:bg-hover'
                 }`}
               >
                 {p === 'MONTH' ? 'Tháng' : 'Năm'}
@@ -116,9 +116,9 @@ export function PackagePicker({ services, vendorNameOf, isAdded, onAdd }: Props)
       />
 
       {!service ? (
-        <p className="py-6 text-center text-xs text-mist-400">Chọn một loại dịch vụ để xem các gói.</p>
+        <p className="py-6 text-center text-xs text-fg-muted">Chọn một loại dịch vụ để xem các gói.</p>
       ) : packages.length === 0 ? (
-        <p className="py-6 text-center text-xs text-mist-400">
+        <p className="py-6 text-center text-xs text-fg-muted">
           Không có gói theo {periodLabel(period)} phù hợp.
         </p>
       ) : (
@@ -131,26 +131,26 @@ export function PackagePicker({ services, vendorNameOf, isAdded, onAdd }: Props)
                 type="button"
                 disabled={added}
                 onClick={() => onAdd(service, pkg, { duration, startDate })}
-                className={`space-y-1.5 rounded-lg border bg-ink-900/60 p-3 text-left text-xs transition ${
+                className={`space-y-1.5 rounded-lg border bg-subtle/60 p-3 text-left text-xs transition ${
                   added
-                    ? 'cursor-not-allowed border-profit/40 bg-profit/10'
-                    : 'border-ink-700 hover:border-warning/60'
+                    ? 'cursor-not-allowed border-success/40 bg-success/10'
+                    : 'border-line hover:border-warning/60'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-semibold text-rev">{vendorNameOf(pkg.vendorId)}</span>
-                  <span className={added ? 'text-profit' : 'text-rev'}>
+                  <span className="truncate font-semibold text-success">{vendorNameOf(pkg.vendorId)}</span>
+                  <span className={added ? 'text-success' : 'text-success'}>
                     {added ? 'Đã thêm' : 'Thêm gói'}
                   </span>
                 </div>
-                <div className="truncate text-sm font-bold text-mist-100">{pkg.packageName}</div>
-                <div className="flex justify-between text-mist-400">
+                <div className="truncate text-sm font-bold text-fg">{pkg.packageName}</div>
+                <div className="flex justify-between text-fg-muted">
                   <span>Giá bán / {periodLabel(pkg.unitPeriod)}</span>
-                  <span className="font-semibold text-mist-100 tabular-nums">
+                  <span className="font-semibold text-fg tabular-nums">
                     {formatVND(pkg.sellingPrice)}
                   </span>
                 </div>
-                <div className="flex justify-between text-mist-400">
+                <div className="flex justify-between text-fg-muted">
                   <span>VAT {pkg.vatRate}%</span>
                   <span className="tabular-nums">Vốn {formatVND(pkg.costPrice)}</span>
                 </div>

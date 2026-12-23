@@ -40,10 +40,10 @@ export function ServicePackageUsageTable({
   const navigate = useNavigate()
 
   return (
-    <div className="card-hover-frame rounded-2xl border border-ink-700 bg-ink-800/80 p-6">
+    <div className="card-hover-frame rounded-2xl border border-line bg-surface/80 p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-mist-100">Dự án sử dụng gói này</h2>
-        <div className="flex gap-1 rounded-full border border-ink-700 bg-ink-900/70 p-1 text-xs">
+        <h2 className="text-sm font-semibold text-fg">Dự án sử dụng gói này</h2>
+        <div className="flex gap-1 rounded-full border border-line bg-subtle/70 p-1 text-xs">
           {(
             [
               ['running', `Đang sử dụng (${runningCount})`],
@@ -54,10 +54,10 @@ export function ServicePackageUsageTable({
               key={value}
               type="button"
               onClick={() => onFilterChange(value)}
-              className={`rounded-full px-3 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rev ${
+              className={`rounded-full px-3 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success ${
                 filter === value
-                  ? 'border border-rev/40 bg-rev/15 font-medium text-rev'
-                  : 'text-mist-300 hover:bg-ink-800 hover:text-mist-100'
+                  ? 'border border-success/40 bg-success/15 font-medium text-success'
+                  : 'text-fg-soft hover:bg-surface hover:text-fg'
               }`}
             >
               {label}
@@ -67,7 +67,7 @@ export function ServicePackageUsageTable({
       </div>
 
       {visibleRows.length === 0 ? (
-        <p className="py-8 text-center text-xs text-mist-400">
+        <p className="py-8 text-center text-xs text-fg-muted">
           {rows.length === 0
             ? 'Chưa có dự án nào sử dụng gói này.'
             : 'Hiện không có dự án nào đang sử dụng gói này. Chọn "Tất cả" để xem các dự án cũ.'}
@@ -89,12 +89,12 @@ export function ServicePackageUsageTable({
             const days = r.daysRemaining
             const daysClass =
               days === null
-                ? 'text-mist-400'
+                ? 'text-fg-muted'
                 : days <= 0
                   ? 'font-semibold text-danger'
                   : days <= 30
                     ? 'font-semibold text-warning'
-                    : 'text-mist-400'
+                    : 'text-fg-muted'
 
             return (
               <Tr
@@ -106,18 +106,18 @@ export function ServicePackageUsageTable({
                   <Link
                     to={`/projects/${r.project._id}`}
                     onClick={(e) => e.stopPropagation()}
-                    className="font-medium text-mist-100 transition-colors hover:text-rev hover:underline"
+                    className="font-medium text-fg transition-colors hover:text-success hover:underline"
                   >
                     {r.project.projectName}
                   </Link>
-                  <div className="text-[11px] text-mist-400">Dự án: {r.project.status}</div>
+                  <div className="text-[11px] text-fg-muted">Dự án: {r.project.status}</div>
                 </Td>
-                <Td className="text-mist-300">
+                <Td className="text-fg-soft">
                   {r.customerId ? (
                     <Link
                       to={`/customers/${r.customerId}`}
                       onClick={(e) => e.stopPropagation()}
-                      className="transition-colors hover:text-rev hover:underline"
+                      className="transition-colors hover:text-success hover:underline"
                     >
                       {r.customerName}
                     </Link>
@@ -125,19 +125,19 @@ export function ServicePackageUsageTable({
                     r.customerName
                   )}
                 </Td>
-                <Td className="text-mist-300 tabular-nums">
+                <Td className="text-fg-soft tabular-nums">
                   <div>
                     {r.totalDuration} {unitText}
                   </div>
                   {r.renewalCount > 0 && (
-                    <div className="text-[11px] text-mist-400">
+                    <div className="text-[11px] text-fg-muted">
                       Gốc {r.item.duration} + gia hạn {r.renewalCount} lần
                     </div>
                   )}
                 </Td>
-                <Td className="text-mist-300 tabular-nums">{formatDate(r.item.startDate)}</Td>
+                <Td className="text-fg-soft tabular-nums">{formatDate(r.item.startDate)}</Td>
                 <Td className="tabular-nums">
-                  <div className="font-medium text-mist-100">{formatDate(r.item.endDate)}</div>
+                  <div className="font-medium text-fg">{formatDate(r.item.endDate)}</div>
                   {r.isRunning && days !== null && (
                     <div className={`text-[11px] ${daysClass}`}>
                       {days > 0
@@ -158,7 +158,7 @@ export function ServicePackageUsageTable({
                     )}
                   </div>
                 </Td>
-                <Td align="right" className="font-semibold text-rev tabular-nums">
+                <Td align="right" className="font-semibold text-success tabular-nums">
                   {formatVND(r.revenue)}
                 </Td>
               </Tr>

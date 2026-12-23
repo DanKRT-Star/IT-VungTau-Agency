@@ -10,7 +10,7 @@ import FinancialEvent from '#models/FinancialEvent.js'
 import Board from '#models/Board.js'
 import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
-import { fail, ok, okPaged, okMessage } from '#utils/response.js'
+import { fail, ok, okMessage } from '#utils/response.js'
 import { getProjectScope, roleFromScope, serializeProject } from '#utils/projectAccess.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { buildDefaultBoard } from '#utils/board.js'
@@ -323,7 +323,11 @@ const getProjects = asyncHandler(async (req, res) => {
     serializeProject(plain, roleFromScope(req.user, projects[index]))
   )
 
-  return okPaged(res, data, buildPaginationMeta(paging, total))
+  return res.status(StatusCodes.OK).json({
+    success: true,
+    data,
+    pagination: buildPaginationMeta(paging, total),
+  })
 })
 
 const getProjectById = asyncHandler(async (req, res) => {
@@ -552,6 +556,10 @@ const updateProject = asyncHandler(async (req, res) => {
         detail: `Người phụ trách: ${nameOf(current.leadId)} → ${nameOf(nextLeadId)}`,
       }
       payload.leadId = nextLeadId
+      // Dự án hoàn thành từ trước khi có completedLeadId: giữ công cho PM cũ
+      if (current.completedAt && !current.completedLeadId) {
+        current.completedLeadId = current.leadId
+      }
     }
   }
 

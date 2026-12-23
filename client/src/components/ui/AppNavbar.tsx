@@ -13,10 +13,10 @@ export function AppNavbar() {
 
   return (
     // Nền trong suốt + blur: nội dung cuộn qua phía sau vẫn mờ mờ thấy, quầng sáng không bị che hẳn
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-ink-700 bg-ink-950/70 px-3 backdrop-blur-md sm:px-4">
-      <SidebarTrigger className="text-mist-300 hover:bg-ink-700 hover:text-mist-100" />
-      <Separator orientation="vertical" className="mr-1 h-full bg-ink-700 sm:mr-2" />
-      <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-mist-100">{title}</h1>
+    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface/85 px-3 backdrop-blur-md sm:px-4">
+      <SidebarTrigger className="text-fg-soft hover:bg-hover hover:text-fg" />
+      <Separator orientation="vertical" className="mr-1 h-full bg-hover sm:mr-2" />
+      <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{title}</h1>
       {/* Một hàng cố định, không xuống dòng; nút icon vuông cho gọn trên điện thoại */}
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <Link

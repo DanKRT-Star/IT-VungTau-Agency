@@ -81,7 +81,7 @@ export function DashboardPage() {
 
   if (!allowed) {
     return (
-      <div className="rounded-2xl border border-ink-700 bg-ink-800/80 p-8 text-center text-sm text-mist-300">
+      <div className="rounded-2xl border border-line bg-surface/80 p-8 text-center text-sm text-fg-soft">
         Trang thống kê chỉ dành cho Admin và PM.
       </div>
     )

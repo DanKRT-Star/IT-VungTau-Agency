@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import type { Invoice } from '../../types/invoice'
 import { InvoicePaper } from './InvoicePaper'
+import { InvoiceAdjustments } from './InvoiceAdjustments'
 
 interface Props {
   invoice: Invoice
@@ -31,7 +32,7 @@ export function InvoiceDetailModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Hóa đơn ${invoice.invoiceNumber}`}
-      className="modal-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-950/80 p-4 backdrop-blur-sm"
+      className="modal-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-canvas/80 p-4 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !updatingPayment) onClose()
       }}
@@ -44,6 +45,7 @@ export function InvoiceDetailModal({
           onClose={onClose}
           onPaymentStatusChange={onPaymentStatusChange}
         />
+        <InvoiceAdjustments invoiceId={invoice._id} canUpdatePayment={canUpdatePayment} />
       </div>
     </div>,
     document.body

@@ -1,7 +1,7 @@
 import { PRESETS, toDateInput, type CustomRange, type RangePreset } from './dateRange'
 
 const inputCls =
-  'w-full min-w-0 rounded-lg border border-ink-700 bg-ink-800 px-3 py-1.5 text-xs text-mist-100 [color-scheme:dark] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning sm:w-auto'
+  'w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-fg [color-scheme:dark] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning sm:w-auto'
 
 export function DateRangePicker({
   preset,
@@ -35,8 +35,8 @@ export function DateRangePicker({
               onClick={() => onPresetChange(p.id)}
               className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning ${
                 on
-                  ? 'border-warning bg-warning text-white'
-                  : 'border-ink-700 bg-ink-800 text-mist-300 hover:border-warning hover:text-mist-100'
+                  ? 'border-warning bg-warning text-on-solid'
+                  : 'border-line bg-surface text-fg-soft hover:border-warning hover:text-fg'
               }`}
             >
               {p.label}
@@ -46,7 +46,7 @@ export function DateRangePicker({
       </div>
 
       {preset === 'custom' && (
-        <div className="grid w-full grid-cols-2 gap-2 text-xs text-mist-300 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+        <div className="grid w-full grid-cols-2 gap-2 text-xs text-fg-soft sm:flex sm:w-auto sm:flex-wrap sm:items-center">
           <label className="grid gap-1 sm:flex sm:items-center sm:gap-2">
             Từ ngày
             <input

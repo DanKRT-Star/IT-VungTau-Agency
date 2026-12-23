@@ -60,6 +60,8 @@ interface StaffKpiBase {
   // 0 - 100; null khi chưa có thành phần nào có dữ liệu
   score: number | null
   components: KpiComponent[]
+  // Có khi là số đã được admin chốt
+  closure?: { closedAt: string; closedByName: string; reason?: string }
 }
 
 export type StaffKpi =

@@ -26,8 +26,8 @@ export function InvoicePaper({
   const isPaid = invoice.paymentStatus === 'PAID'
 
   return (
-    <article className="invoice-print-area mx-auto w-full max-w-3xl bg-white p-6 text-slate-900 shadow-xl sm:p-10">
-      <header className="flex flex-wrap items-start justify-between gap-5 border-b-2 border-slate-800 pb-6">
+    <article className="invoice-print-area mx-auto w-full max-w-3xl bg-paper p-6 text-paper-fg shadow-xl sm:p-10">
+      <header className="flex flex-wrap items-start justify-between gap-5 border-b-2 border-paper-line pb-6">
         <div>
           <div className="flex items-center gap-3">
             <img
@@ -36,13 +36,13 @@ export function InvoicePaper({
               className="size-16 shrink-0 rounded-full object-contain"
             />
             <div>
-              <p className="text-sm font-bold uppercase tracking-[0.18em] text-slate-600">
+              <p className="text-sm font-bold uppercase tracking-[0.18em] text-paper-muted">
                 IT Vũng Tàu Agency
               </p>
               <h2 className="mt-1 font-heading text-3xl font-semibold uppercase tracking-wide">
                 Hóa đơn
               </h2>
-              <p className="mt-1 text-sm text-slate-600">
+              <p className="mt-1 text-sm text-paper-muted">
                 {invoice.sourceType === 'RENEWAL' ? 'Hóa đơn gia hạn dịch vụ' : 'Hóa đơn dịch vụ'}
               </p>
             </div>
@@ -50,12 +50,12 @@ export function InvoicePaper({
         </div>
         <div className="text-right text-sm">
           <p className="font-semibold">{invoice.invoiceNumber}</p>
-          <p className="mt-1 text-slate-600">{formatTimestamp(invoice.issuedAt)}</p>
+          <p className="mt-1 text-paper-muted">{formatTimestamp(invoice.issuedAt)}</p>
           <p
             className={`mt-3 inline-flex rounded-full border px-3 py-1 text-xs font-bold ${
               isPaid
-                ? 'border-emerald-700 text-emerald-800'
-                : 'border-amber-700 text-amber-800'
+                ? 'border-success text-success'
+                : 'border-warning text-warning'
             }`}
           >
             {isPaid ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}
@@ -63,9 +63,9 @@ export function InvoicePaper({
         </div>
       </header>
 
-      <section className="grid gap-5 border-b border-slate-300 py-6 text-sm sm:grid-cols-2">
+      <section className="grid gap-5 border-b border-paper-line py-6 text-sm sm:grid-cols-2">
         <div>
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-paper-muted">
             Khách hàng
           </h3>
           <p className="font-semibold">{invoice.customerName}</p>
@@ -74,11 +74,11 @@ export function InvoicePaper({
           {invoice.customerEmail && <p className="mt-1">{invoice.customerEmail}</p>}
         </div>
         <div>
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-paper-muted">
             Dự án
           </h3>
           <p className="font-semibold">{invoice.projectName}</p>
-          <p className="mt-1 text-slate-600">
+          <p className="mt-1 text-paper-muted">
             {invoice.sourceType === 'RENEWAL' ? 'Gia hạn' : 'Đăng ký mới'}
           </p>
         </div>
@@ -87,7 +87,7 @@ export function InvoicePaper({
       <div className="w-full overflow-x-auto">
         <table className="w-full min-w-125 border-collapse text-left text-sm">
           <thead>
-            <tr className="border-b-2 border-slate-700 text-xs uppercase text-slate-600">
+            <tr className="border-b-2 border-paper-line text-xs uppercase text-paper-muted">
               <th className="py-3 pr-3">Mô tả</th>
               <th className="px-2 py-3 text-center">Số kỳ gia hạn</th>
               <th className="px-2 py-3 text-right">Đơn giá</th>
@@ -97,16 +97,16 @@ export function InvoicePaper({
           </thead>
           <tbody>
             {invoice.items.map((item, index) => (
-              <tr key={`${item.description}-${index}`} className="border-b border-slate-200">
+              <tr key={`${item.description}-${index}`} className="border-b border-paper-line">
                 <td className="py-4 pr-3">
                   <p className="font-medium">{item.description}</p>
                   {(item.periodStart || item.periodEnd) && (
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-paper-muted">
                       {formatDate(item.periodStart)} – {formatDate(item.periodEnd)}
                     </p>
                   )}
                   {item.discountAmount > 0 && (
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-paper-muted">
                       Giảm giá: −{formatVND(item.discountAmount)}
                     </p>
                   )}
@@ -127,7 +127,7 @@ export function InvoicePaper({
         </table>
       </div>
 
-      <section className="ml-auto mt-6 w-full max-w-sm space-y-2 border-t border-slate-300 pt-4 text-sm">
+      <section className="ml-auto mt-6 w-full max-w-sm space-y-2 border-t border-paper-line pt-4 text-sm">
         <div className="flex justify-between gap-4">
           <span>Tạm tính</span>
           <span className="tabular-nums">{formatVND(invoice.subtotal)}</span>
@@ -142,13 +142,13 @@ export function InvoicePaper({
           <span>Tổng VAT</span>
           <span className="tabular-nums">{formatVND(invoice.vatAmount)}</span>
         </div>
-        <div className="flex justify-between gap-4 border-t border-slate-400 pt-3 text-base font-bold">
+        <div className="flex justify-between gap-4 border-t border-paper-line pt-3 text-base font-bold">
           <span>Tổng thanh toán</span>
           <span className="tabular-nums">{formatVND(invoice.total)}</span>
         </div>
       </section>
 
-      <footer className="mt-10 border-t border-slate-200 pt-5 text-center text-xs text-slate-500">
+      <footer className="mt-10 border-t border-paper-line pt-5 text-center text-xs text-paper-muted">
         Cảm ơn Quý khách đã sử dụng dịch vụ của IT Vũng Tàu Agency.
       </footer>
 
@@ -156,7 +156,7 @@ export function InvoicePaper({
         <button
           type="button"
           onClick={() => window.print()}
-          className="inline-flex items-center justify-center rounded-lg border border-slate-800 bg-slate-800 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800"
+          className="inline-flex items-center justify-center rounded-lg border border-paper-line bg-paper-fg px-3 py-2 text-sm font-semibold text-paper transition-colors hover:bg-paper-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper-line"
         >
           Xuất file PDF
         </button>
@@ -167,8 +167,8 @@ export function InvoicePaper({
             onClick={() => onPaymentStatusChange(isPaid ? 'UNPAID' : 'PAID')}
             className={`inline-flex items-center justify-center rounded-lg border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
               isPaid
-                ? 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200 focus-visible:outline-amber-700'
-                : 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800 focus-visible:outline-emerald-700'
+                ? 'border-warning bg-warning text-warning hover:bg-warning focus-visible:outline-warning'
+                : 'border-success bg-success text-paper hover:bg-success focus-visible:outline-success'
             }`}
           >
             {updatingPayment
@@ -182,7 +182,7 @@ export function InvoicePaper({
           type="button"
           onClick={onClose}
           disabled={updatingPayment}
-          className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center justify-center rounded-lg border border-paper-line bg-paper px-3 py-2 text-sm font-semibold text-paper-fg transition-colors hover:bg-paper-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper-line disabled:cursor-not-allowed disabled:opacity-50"
         >
           Đóng
         </button>

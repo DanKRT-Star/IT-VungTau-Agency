@@ -39,13 +39,13 @@ export function PermissionPicker({ groups, value, onChange, grantable, disabled 
         return (
           <fieldset
             key={group.key}
-            className="rounded-xl border border-ink-700 bg-ink-900/40 p-3"
+            className="rounded-xl border border-line bg-subtle/40 p-3"
           >
             <legend className="sr-only">{group.label}</legend>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h4 className="text-sm font-semibold text-mist-100">
+              <h4 className="text-sm font-semibold text-fg">
                 {group.label}{' '}
-                <span className="text-xs font-normal text-mist-400">
+                <span className="text-xs font-normal text-fg-muted">
                   ({onCount}/{group.permissions.length})
                 </span>
               </h4>
@@ -53,7 +53,7 @@ export function PermissionPicker({ groups, value, onChange, grantable, disabled 
                 <button
                   type="button"
                   onClick={() => toggleGroup(group)}
-                  className="text-xs text-rev hover:underline"
+                  className="text-xs text-success hover:underline"
                 >
                   {allOn ? 'Bỏ chọn nhóm' : 'Chọn cả nhóm'}
                 </button>
@@ -67,7 +67,7 @@ export function PermissionPicker({ groups, value, onChange, grantable, disabled 
                   <li key={perm.key}>
                     <label
                       className={`flex items-start gap-2 text-sm ${
-                        enabled ? 'cursor-pointer' : 'cursor-not-allowed text-mist-500'
+                        enabled ? 'cursor-pointer' : 'cursor-not-allowed text-fg-muted'
                       }`}
                       title={enabled ? undefined : 'Bạn không có quyền này nên không thể cấp'}
                     >
@@ -76,17 +76,17 @@ export function PermissionPicker({ groups, value, onChange, grantable, disabled 
                         checked={selected.has(perm.key)}
                         disabled={!enabled}
                         onChange={() => toggle(perm.key)}
-                        className="mt-0.5 size-4 shrink-0 accent-rev"
+                        className="mt-0.5 size-4 shrink-0 accent-success"
                       />
                       <span className="min-w-0">
                         <span>{perm.label}</span>
                         {perm.trait && (
-                          <span className="ml-1.5 rounded bg-ink-700 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-mist-400">
+                          <span className="ml-1.5 rounded bg-hover px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-fg-muted">
                             đặc tính
                           </span>
                         )}
                         {perm.description && (
-                          <span className="block text-xs text-mist-400">{perm.description}</span>
+                          <span className="block text-xs text-fg-muted">{perm.description}</span>
                         )}
                       </span>
                     </label>

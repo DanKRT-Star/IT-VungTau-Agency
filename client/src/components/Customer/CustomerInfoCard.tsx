@@ -1,3 +1,4 @@
+import { Pencil as IconPencil, Save as IconSave, X as IconX } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { FormProvider, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -80,14 +81,14 @@ export function CustomerInfoCard({
         <div className="space-y-5">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="flex items-center gap-4">
-              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-rev/10 text-xl font-semibold text-rev ring-1 ring-rev/25">
+              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-success/10 text-xl font-semibold text-success ring-1 ring-success/25">
                 {customer.fullName.charAt(0).toUpperCase()}
               </div>
               <div>
-                <h1 className="text-2xl font-semibold tracking-tight text-mist-100">
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">
                   {customer.fullName}
                 </h1>
-                <p className="mt-0.5 text-sm text-mist-400">
+                <p className="mt-0.5 text-sm text-fg-muted">
                   {customer.phone || 'Chưa có SĐT'}
                   {customer.email ? ` · ${customer.email}` : ''}
                 </p>
@@ -96,63 +97,64 @@ export function CustomerInfoCard({
 
             <div className="flex items-center gap-2">
               {onStartEdit && (
-                <button type="button" onClick={onStartEdit} className="btn btn-warning">
-                  Chỉnh sửa thông tin
+                <button type="button" onClick={onStartEdit} className="gap-1.5 btn btn-warning" title={'Chỉnh sửa thông tin'}>
+                  <IconPencil className="size-4 shrink-0" aria-hidden />
+                  <span className="max-sm:sr-only">Chỉnh sửa thông tin</span>
                 </button>
               )}
-              <div className="rounded-xl border border-ink-700 bg-ink-900/60 px-4 py-2.5 text-sm text-mist-300">
+              <div className="rounded-xl border border-line bg-subtle/60 px-4 py-2.5 text-sm text-fg-soft">
                 Tổng số dự án:{' '}
-                <strong className="font-semibold text-mist-100 tabular-nums">
+                <strong className="font-semibold text-fg tabular-nums">
                   {projectCount}
                 </strong>
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 border-t border-ink-700 pt-4 text-sm sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 border-t border-line pt-4 text-sm sm:grid-cols-2">
             <div>
-              <span className="text-mist-400">Loại khách hàng: </span>
-              <span className="text-mist-100">{isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}</span>
+              <span className="text-fg-muted">Loại khách hàng: </span>
+              <span className="text-fg">{isBusiness ? 'Doanh nghiệp' : 'Cá nhân'}</span>
             </div>
 
             {isBusiness ? (
               <>
                 <div>
-                  <span className="text-mist-400">Mã số thuế: </span>
-                  <span className="text-mist-100 tabular-nums">{customer.taxCode || '-'}</span>
+                  <span className="text-fg-muted">Mã số thuế: </span>
+                  <span className="text-fg tabular-nums">{customer.taxCode || '-'}</span>
                 </div>
                 <div>
-                  <span className="text-mist-400">Người đại diện: </span>
-                  <span className="text-mist-100">{customer.representativeName || '-'}</span>
+                  <span className="text-fg-muted">Người đại diện: </span>
+                  <span className="text-fg">{customer.representativeName || '-'}</span>
                 </div>
                 <div>
-                  <span className="text-mist-400">SĐT người đại diện: </span>
-                  <span className="text-mist-100 tabular-nums">
+                  <span className="text-fg-muted">SĐT người đại diện: </span>
+                  <span className="text-fg tabular-nums">
                     {customer.representativePhone || '-'}
                   </span>
                 </div>
               </>
             ) : (
               <div>
-                <span className="text-mist-400">CCCD: </span>
-                <span className="text-mist-100 tabular-nums">{customer.cccd || '-'}</span>
+                <span className="text-fg-muted">CCCD: </span>
+                <span className="text-fg tabular-nums">{customer.cccd || '-'}</span>
               </div>
             )}
 
             <div>
-              <span className="text-mist-400">Địa chỉ: </span>
-              <span className="text-mist-100">{customer.address || '-'}</span>
+              <span className="text-fg-muted">Địa chỉ: </span>
+              <span className="text-fg">{customer.address || '-'}</span>
             </div>
 
             <div>
-              <span className="text-mist-400">PM phụ trách: </span>
-              <span className="text-mist-100">
+              <span className="text-fg-muted">PM phụ trách: </span>
+              <span className="text-fg">
                 {pm ? `${pm.displayName}${pm.phone ? ` (${pm.phone})` : ''}` : 'Chưa phân công'}
               </span>
             </div>
             <div>
-              <span className="text-mist-400">Nhân viên kinh doanh: </span>
-              <span className="text-mist-100">
+              <span className="text-fg-muted">Nhân viên kinh doanh: </span>
+              <span className="text-fg">
                 {sales
                   ? `${sales.displayName}${sales.phone ? ` (${sales.phone})` : ''}`
                   : 'Chưa phân công'}
@@ -163,14 +165,14 @@ export function CustomerInfoCard({
       ) : (
         <FormProvider {...methods}>
           <form onSubmit={handleSubmit(onSave)} className="space-y-4">
-            <div className="flex items-center justify-between border-b border-ink-700 pb-3">
-              <h2 className="text-base font-semibold text-mist-100">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h2 className="text-base font-semibold text-fg">
                 Chỉnh Sửa Thông Tin Khách Hàng
               </h2>
               <button
                 type="button"
                 onClick={onCancelEdit}
-                className="text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+                className="text-xs font-medium text-fg-muted transition-colors hover:text-fg"
               >
                 Hủy
               </button>
@@ -214,11 +216,13 @@ export function CustomerInfoCard({
             </div>
 
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={onCancelEdit} className="btn btn-ghost">
-                Hủy
+              <button type="button" onClick={onCancelEdit} className="gap-1.5 btn btn-ghost">
+                <IconX className="size-4 shrink-0" aria-hidden />
+                <span>Hủy</span>
               </button>
-              <button type="submit" disabled={loading} className="btn btn-primary">
-                {loading ? 'Đang lưu...' : 'Lưu thông tin'}
+              <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary" title={loading ? 'Đang lưu...' : 'Lưu thông tin'}>
+                <IconSave className="size-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">{loading ? 'Đang lưu...' : 'Lưu thông tin'}</span>
               </button>
             </div>
           </form>

@@ -12,7 +12,7 @@ export function RouteError() {
       <h1 className="text-lg font-semibold">
         {isNotFound ? 'Không tìm thấy trang' : 'Đã có lỗi xảy ra'}
       </h1>
-      <p className="max-w-md text-sm text-mist-300">
+      <p className="max-w-md text-sm text-fg-soft">
         {isNotFound
           ? 'Trang bạn tìm không tồn tại.'
           : 'Trang không tải được, có thể do hệ thống vừa được cập nhật. Hãy tải lại trang để thử lại.'}

@@ -1,3 +1,4 @@
+import { Save as IconSave, X as IconX } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { FormModal } from '../ui/FormModal'
 import {
@@ -56,19 +57,20 @@ export function ProjectStatusModal({
     >
       {options.length === 0 ? (
         <div className="space-y-4">
-          <p className="text-sm text-mist-300">
+          <p className="text-sm text-fg-soft">
             Dự án đã hoàn thành hoặc đã hủy, chỉ quản trị viên mới được mở lại.
           </p>
           <div className="flex justify-end">
-            <button type="button" onClick={onClose} className="btn btn-ghost text-xs">
-              Đóng
+            <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-xs">
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Đóng</span>
             </button>
           </div>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <fieldset className="space-y-2">
-            <legend className="mb-1 text-xs font-medium text-mist-300">Chuyển sang</legend>
+            <legend className="mb-1 text-xs font-medium text-fg-soft">Chuyển sang</legend>
             <div className="flex flex-wrap gap-2">
               {options.map((status) => (
                 <button
@@ -78,7 +80,7 @@ export function ProjectStatusModal({
                   onClick={() => setNext(status)}
                   className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                     PROJECT_STATUS_STYLE[status]
-                  } ${next === status ? 'ring-2 ring-rev/70' : 'opacity-70 hover:opacity-100'}`}
+                  } ${next === status ? 'ring-2 ring-success/70' : 'opacity-70 hover:opacity-100'}`}
                 >
                   {isReopen ? 'Mở lại: ' : ''}
                   {PROJECT_STATUS_LABEL[status]}
@@ -87,7 +89,7 @@ export function ProjectStatusModal({
             </div>
           </fieldset>
 
-          <label className="grid gap-1 text-xs font-medium text-mist-300">
+          <label className="grid gap-1 text-xs font-medium text-fg-soft">
             Lý do {reasonRequired ? '*' : '(tùy chọn)'}
             <textarea
               rows={3}
@@ -99,12 +101,14 @@ export function ProjectStatusModal({
             />
           </label>
 
-          <div className="flex items-center justify-end gap-2 border-t border-ink-700 pt-4">
-            <button type="button" onClick={onClose} className="btn btn-ghost text-xs">
-              Hủy
+          <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+            <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-xs">
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Hủy</span>
             </button>
-            <button type="submit" disabled={!canSubmit} className="btn btn-primary px-5 text-xs">
-              {submitting ? 'Đang lưu...' : 'Xác nhận'}
+            <button type="submit" disabled={!canSubmit} className="gap-1.5 btn btn-primary px-5 text-xs" title={submitting ? 'Đang lưu...' : 'Xác nhận'}>
+              <IconSave className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">{submitting ? 'Đang lưu...' : 'Xác nhận'}</span>
             </button>
           </div>
         </form>

@@ -31,7 +31,7 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           mobileFormat={compact}
           hint={`Biên ${pct(data.summary.marginPct)}`}
           icon={CircleDollarSign}
-          iconGradient="from-profit to-profit-strong"
+          iconGradient="from-success to-success-hover"
           delay={80}
         />
         <Kpi
@@ -41,7 +41,7 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           mobileFormat={compact}
           hint={`ARR ${formatVND(data.summary.arr)} · tính đến hôm nay`}
           icon={Repeat}
-          iconGradient="from-sky-500 to-blue-700"
+          iconGradient="from-primary to-primary"
           delay={160}
         />
         <Kpi
@@ -50,7 +50,7 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           format={pctFmt}
           hint={`Rời bỏ ${pct(data.retention.churnRatePct)} · ${data.retention.due} gói đến hạn`}
           icon={RefreshCw}
-          iconGradient="from-warning to-warning-emphasis"
+          iconGradient="from-warning to-warning-hover"
         />
         <Kpi
           label="Doanh thu web"
@@ -59,7 +59,7 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           mobileFormat={compact}
           hint={`Dịch vụ: ${formatVND(data.summary.serviceRevenue)} (${pct(data.summary.recurringSharePct)})`}
           icon={Globe}
-          iconGradient="from-cyan-500 to-teal-700"
+          iconGradient="from-primary to-success"
           delay={70}
         />
         <Kpi
@@ -68,7 +68,7 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           format={pctFmt}
           hint="Tỷ lệ gắn kèm"
           icon={Briefcase}
-          iconGradient="from-violet-500 to-purple-700"
+          iconGradient="from-special to-special"
           delay={140}
         />
         <Kpi
@@ -77,26 +77,26 @@ export function KpiGrid({ data }: { data: StatsOverview }) {
           format={pctFmt}
           hint="Mức tập trung doanh thu"
           icon={Users}
-          iconGradient="from-danger to-danger-strong"
+          iconGradient="from-danger to-danger"
           delay={210}
         />
       </div>
 
       {/* Giảm giá: tách thành dải riêng vì chú thích dài */}
       <Reveal>
-        <div className="surface flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-3.5 text-mist-100">
+        <div className="surface flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-3.5 text-fg">
           <div className="flex items-center gap-3">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-warning to-warning-emphasis">
-              <BadgePercent aria-hidden="true" className="size-5 text-white" />
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-warning to-warning-hover">
+              <BadgePercent aria-hidden="true" className="size-5 text-on-solid" />
             </div>
             <div>
-              <div className="text-xs font-medium text-mist-100">Giảm giá hóa đơn</div>
+              <div className="text-xs font-medium text-fg">Giảm giá hóa đơn</div>
               <div className="mt-0.5 text-xl font-semibold text-warning tabular-nums">
                 <CountUp value={data.summary.discount} format={vndFmt} />
               </div>
             </div>
           </div>
-          <p className="text-[12px] leading-relaxed text-mist-300">
+          <p className="text-[12px] leading-relaxed text-fg-soft">
             Giảm doanh thu chưa VAT: {formatVND(data.summary.discountExVat)} · Giảm VAT:{' '}
             {formatVND(data.summary.discountVat)}
           </p>

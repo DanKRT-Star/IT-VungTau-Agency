@@ -1,3 +1,4 @@
+import { Plus as IconPlus, X as IconX } from 'lucide-react'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -87,11 +88,13 @@ export function VendorCreateModal({ onClose }: Props) {
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
-          <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-            {loading ? 'Đang lưu...' : 'Thêm nhà cung cấp'}
+          <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang lưu...' : 'Thêm nhà cung cấp'}>
+            <IconPlus className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{loading ? 'Đang lưu...' : 'Thêm nhà cung cấp'}</span>
           </button>
         </div>
       </form>

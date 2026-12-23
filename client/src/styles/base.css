@@ -1,0 +1,37 @@
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html { @apply font-sans; }
+  body { @apply bg-background text-foreground antialiased; }
+  h1, h2, h3 { @apply font-heading tracking-tight; text-wrap: balance; }
+  table { font-variant-numeric: tabular-nums; }
+  button { cursor: pointer; }
+  input[type='checkbox'] { accent-color: var(--t-primary); cursor: pointer; }
+  @media print {
+    @page {
+      size: A4;
+      margin: 14mm;
+    }
+
+    body * {
+      visibility: hidden !important;
+    }
+
+    .invoice-print-area,
+    .invoice-print-area * {
+      visibility: visible !important;
+    }
+
+    .invoice-print-area {
+      position: fixed !important;
+      inset: 0 auto auto 0 !important;
+      width: 100% !important;
+      max-width: none !important;
+      zoom: 1 !important;
+      padding: 0 !important;
+      color: var(--t-paper-fg) !important;
+      background: var(--t-paper) !important;
+      box-shadow: none !important;
+    }
+  }
+
+}

@@ -1,3 +1,4 @@
+import { Plus as IconPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { usePermissions } from '../hooks/usePermissions'
 import { usePagedListState } from '../hooks/usePagedListState'
@@ -66,7 +67,7 @@ export function CustomersPage() {
               onSubmit={submitSearch}
               placeholder="Tên, SĐT, email, địa chỉ, CCCD, MST, người đại diện..."
             >
-              <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+              <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
                 Loại khách hàng
                 <select
                   value={typeFilter}
@@ -81,7 +82,7 @@ export function CustomersPage() {
                   <option value="business">Doanh nghiệp</option>
                 </select>
               </label>
-              <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+              <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
                 Địa chỉ
                 <select
                   value={addressFilter}
@@ -102,9 +103,9 @@ export function CustomersPage() {
             <button
               type="button"
               onClick={() => setShowForm(true)}
-              className="btn btn-soft shrink-0 px-4 py-2 text-sm h-10"
-            >
-              + Thêm khách hàng
+              className="gap-1.5 btn btn-soft shrink-0 px-4 py-2 text-sm h-10" title={'+ Thêm khách hàng'}>
+              <IconPlus className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">+ Thêm khách hàng</span>
             </button>
           )}
         </div>

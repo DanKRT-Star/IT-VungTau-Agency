@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
+import { countOpenBalancesByCustomer } from '#services/invoiceBalanceService.js'
 import Project from '#models/Project.js'
 import User from '#models/User.js'
 import { hasPermission } from '#utils/permissions.js'
@@ -227,12 +228,19 @@ export const applyCustomerSnapshotToInvoice = (invoice, customer) => {
   return invoice
 }
 
-export const getDeleteCustomerBlockReason = ({ projectCount = 0, unpaidInvoiceCount = 0 }) => {
+export const getDeleteCustomerBlockReason = ({
+  projectCount = 0,
+  unpaidInvoiceCount = 0,
+  openBalanceCount = 0,
+}) => {
   if (projectCount > 0) {
     return `Không thể xóa: khách hàng đang có ${projectCount} dự án. Hãy xóa hoặc chuyển các dự án này trước.`
   }
   if (unpaidInvoiceCount > 0) {
     return `Không thể xóa: khách hàng đang có ${unpaidInvoiceCount} hóa đơn chưa thanh toán.`
+  }
+  if (openBalanceCount > 0) {
+    return `Không thể xóa: khách hàng có ${openBalanceCount} hóa đơn còn chênh lệch chưa thu hoặc chưa hoàn.`
   }
   return null
 }
@@ -333,11 +341,16 @@ const deleteCustomer = asyncHandler(async (req, res) => {
   }
 
   // Chỉ cho xóa khi khách hàng không còn dự án nào (kể cả dự án đã lưu trữ) và không còn hóa đơn UNPAID
-  const [projectCount, unpaidInvoiceCount] = await Promise.all([
+  const [projectCount, unpaidInvoiceCount, openBalances] = await Promise.all([
     Project.countDocuments({ customerId: customer._id }),
     Invoice.countDocuments({ customerId: customer._id, paymentStatus: 'UNPAID' }),
+    countOpenBalancesByCustomer([customer._id]),
   ])
-  const blockReason = getDeleteCustomerBlockReason({ projectCount, unpaidInvoiceCount })
+  const blockReason = getDeleteCustomerBlockReason({
+    projectCount,
+    unpaidInvoiceCount,
+    openBalanceCount: openBalances.get(String(customer._id)) || 0,
+  })
   if (blockReason) {
     return fail(res, StatusCodes.CONFLICT, blockReason)
   }
@@ -365,7 +378,7 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
   )
   const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
 
-  const [customers, projectCounts, unpaidCounts] =
+  const [customers, projectCounts, unpaidCounts, openBalances] =
     objectIds.length > 0
       ? await Promise.all([
           Customer.find({ _id: { $in: objectIds }, ...visibilityScope(req) }),
@@ -377,8 +390,9 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
             { $match: { customerId: { $in: objectIds }, paymentStatus: 'UNPAID' } },
             { $group: { _id: '$customerId', count: { $sum: 1 } } },
           ]),
+          countOpenBalancesByCustomer(objectIds),
         ])
-      : [[], [], []]
+      : [[], [], [], new Map()]
 
   const customerMap = new Map(customers.map((c) => [String(c._id), c]))
   const projectCountMap = new Map(projectCounts.map((r) => [String(r._id), r.count]))
@@ -396,6 +410,7 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
     const blockReason = getDeleteCustomerBlockReason({
       projectCount: projectCountMap.get(id) || 0,
       unpaidInvoiceCount: unpaidCountMap.get(id) || 0,
+      openBalanceCount: openBalances.get(id) || 0,
     })
     if (blockReason) {
       failed.push({ id, name: customer.fullName, reason: `${customer.fullName}: ${blockReason}` })

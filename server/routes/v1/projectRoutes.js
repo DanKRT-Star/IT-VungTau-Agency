@@ -80,6 +80,6 @@ router.post(
   undoCancelServiceItem
 )
 
-// Thành viên và bảng công việc đã chuyển sang workspace: xem routes/workspaceRoutes.js
+// Thành viên và bảng công việc đã chuyển sang workspace: xem routes/workspaceRoute.js
 
 export default router

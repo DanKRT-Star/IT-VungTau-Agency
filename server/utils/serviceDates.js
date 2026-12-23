@@ -23,7 +23,7 @@ const isValidDate = (value) => value instanceof Date && !Number.isNaN(value.getT
 // Ngày hết hạn của một gói khi SỬA dự án.
 // - Gói mới: luôn tính từ ngày bắt đầu + thời lượng.
 // - Gói cũ, kỳ gốc (ngày bắt đầu / thời lượng / đơn vị) không đổi: giữ ngày hết hạn đang lưu
-//   (hoặc ngày client gửi lên nếu hợp lệ). Ngày hết hạn đang lưu đã gồm các lần gia hạn.
+//   (không nhận ngày client gửi lên). Ngày hết hạn đang lưu đã gồm các lần gia hạn.
 // - Gói cũ, kỳ gốc đổi: dịch ngày hết hạn đang lưu đúng bằng mức chênh của kỳ gốc,
 //   để không làm mất phần đã gia hạn (kể cả khi từng gia hạn muộn sau khi hết hạn).
 export const resolveServiceItemEndDate = ({
@@ -31,7 +31,6 @@ export const resolveServiceItemEndDate = ({
   start,
   duration,
   durationUnit,
-  requestedEndDate,
 }) => {
   const freshEnd = calculateEndDate(start, duration, durationUnit)
   if (!existing) return freshEnd
@@ -44,8 +43,6 @@ export const resolveServiceItemEndDate = ({
     durationUnit !== existing.durationUnit
 
   if (!termChanged) {
-    const requested = requestedEndDate == null ? null : new Date(requestedEndDate)
-    if (isValidDate(requested)) return requested
     return isValidDate(storedEnd) ? storedEnd : freshEnd
   }
 

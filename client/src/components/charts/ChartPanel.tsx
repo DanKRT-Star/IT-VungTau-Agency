@@ -16,8 +16,8 @@ export function ChartPanel({
     <section className="surface min-w-0 p-5">
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-mist-100">{title}</h2>
-          {description && <p className="mt-1 text-xs text-mist-400">{description}</p>}
+          <h2 className="text-sm font-semibold text-fg">{title}</h2>
+          {description && <p className="mt-1 text-xs text-fg-muted">{description}</p>}
         </div>
         {action}
       </header>

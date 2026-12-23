@@ -1,3 +1,4 @@
+import { Download as IconDownload } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { StaffTable } from '../components/Staff/StaffTable'
 import { StaffCreateModal } from '../components/Staff/StaffCreateModal'
@@ -93,7 +94,7 @@ export function StaffPage() {
               onSubmit={submitSearch}
               placeholder="Tên, tên đăng nhập, email, điện thoại, vai trò..."
             >
-              <label className="grid gap-1.5 text-xs font-medium text-mist-300">
+              <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
                 Vai trò
                 <select
                   value={roleFilter}
@@ -118,9 +119,9 @@ export function StaffPage() {
               <button
                 type="button"
                 onClick={() => setShowExport(true)}
-                className="btn btn-ghost h-10 px-4 py-2 text-sm"
-              >
-                Xuất báo cáo KPI
+                className="gap-1.5 btn btn-ghost h-10 px-4 py-2 text-sm" title={'Xuất báo cáo KPI'}>
+                <IconDownload className="size-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">Xuất báo cáo KPI</span>
               </button>
             )}
             <button

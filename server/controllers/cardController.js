@@ -446,7 +446,9 @@ const moveCard = handle(async (req, res) => {
           $set: {
             columnId: targetColumn._id,
             order: (idx + 1) * ORDER_STEP,
-            ...(completion && String(item._id) === String(card._id) ? completion : {}),
+            ...(completion && String(item._id) === String(card._id)
+              ? { ...completion, previousCompletion: null }
+              : {}),
           },
         },
       },
@@ -478,10 +480,16 @@ const deleteCard = handle(async (req, res) => {
   }
 
   const workspaceId = req.workspaceAccess.workspaceId
-  const card = await Card.findOneAndDelete({ _id: cardId, workspaceId })
+  const card = await Card.findOne({ _id: cardId, workspaceId })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
-  await CardComment.deleteMany({ cardId: card._id, workspaceId })
+  if (card.completedAt || card.tasks.some((task) => task.completedAt)) {
+    // Đã có công việc hoàn thành: chỉ ẩn thẻ, KPI quá khứ giữ nguyên
+    await Card.updateOne({ _id: card._id }, { $set: { archivedAt: new Date() } }, { timestamps: false })
+  } else {
+    await Card.deleteOne({ _id: card._id })
+    await CardComment.deleteMany({ cardId: card._id, workspaceId })
+  }
 
   await logCardAction(req, 'BOARD_CARD_DELETE', `Xóa thẻ "${card.title}"`, {
     cardId: card._id,
@@ -543,6 +551,10 @@ const createCardTask = handle(async (req, res) => {
     createdBy: req.user._id,
   })
   await card.save()
+  await logCardAction(req, 'BOARD_TASK_CREATE', `Thêm task "${title}" vào thẻ "${card.title}"`, {
+    cardId: card._id,
+    taskId: card.tasks[card.tasks.length - 1]._id,
+  })
 
   return respondWithCard(res, card._id, workspaceId, StatusCodes.CREATED)
 })
@@ -577,6 +589,12 @@ const updateCardTask = handle(async (req, res) => {
   }
 
   const body = req.body || {}
+  const snapshot = () => ({
+    title: task.title,
+    isDone: task.isDone,
+    assigneeId: task.assigneeId ? String(task.assigneeId) : null,
+  })
+  const before = snapshot()
 
   if (Object.hasOwn(body, 'title')) {
     const title = normalizeLine(body.title)
@@ -629,6 +647,15 @@ const updateCardTask = handle(async (req, res) => {
   }
 
   await card.save()
+  const after = snapshot()
+  if (JSON.stringify(before) !== JSON.stringify(after)) {
+    await logCardAction(req, 'BOARD_TASK_UPDATE', `Cập nhật task "${task.title}" của thẻ "${card.title}"`, {
+      cardId: card._id,
+      taskId: task._id,
+      before,
+      after,
+    })
+  }
   return respondWithCard(res, card._id, workspaceId)
 })
 
@@ -658,8 +685,13 @@ const deleteCardTask = handle(async (req, res) => {
     return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền xóa task này')
   }
 
+  const removedTitle = task.title
   card.tasks.pull(taskId)
   await card.save()
+  await logCardAction(req, 'BOARD_TASK_DELETE', `Xóa task "${removedTitle}" của thẻ "${card.title}"`, {
+    cardId: card._id,
+    taskId,
+  })
   return respondWithCard(res, card._id, workspaceId)
 })
 

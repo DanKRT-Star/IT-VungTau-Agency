@@ -1,3 +1,4 @@
+import { Plus as IconPlus, Trash2 as IconTrash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { DragDropProvider, DragOverlay } from '@dnd-kit/react'
@@ -326,11 +327,11 @@ export function BoardDetailPage() {
     }
     return (
       <div className="surface p-8 text-center">
-        <p className="text-sm text-mist-300">{error || 'Không tìm thấy workspace.'}</p>
+        <p className="text-sm text-fg-soft">{error || 'Không tìm thấy workspace.'}</p>
         <button
           type="button"
           onClick={() => navigate('/workspace')}
-          className="mt-3 text-xs font-semibold text-rev hover:underline"
+          className="mt-3 text-xs font-semibold text-success hover:underline"
         >
           ← Quay lại Workspace
         </button>
@@ -399,7 +400,7 @@ export function BoardDetailPage() {
           <button
             type="button"
             onClick={() => navigate('/workspace')}
-            className="inline-flex items-center text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+            className="inline-flex items-center text-xs font-medium text-fg-muted transition-colors hover:text-fg"
           >
             ← Quay lại Workspace
           </button>
@@ -425,7 +426,7 @@ export function BoardDetailPage() {
       <Reveal delay={40}>
         <div className="surface p-5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-lg font-semibold tracking-tight text-mist-100">
+            <h1 className="text-lg font-semibold tracking-tight text-fg">
               {meta?.name || 'Bảng công việc'}
             </h1>
             {meta && (
@@ -442,7 +443,7 @@ export function BoardDetailPage() {
                     {PROJECT_STATUS_LABEL[linkedProject.status]}
                   </span>
                 ) : (
-                  <span className="rounded-full border border-ink-600 bg-ink-800 px-2.5 py-0.5 text-xs font-medium text-mist-300">
+                  <span className="rounded-full border border-line-strong bg-surface px-2.5 py-0.5 text-xs font-medium text-fg-soft">
                     Workspace độc lập
                   </span>
                 )}
@@ -469,11 +470,11 @@ export function BoardDetailPage() {
           </div>
 
           {meta?.description && (
-            <p className="mt-1.5 text-sm text-mist-300">{meta.description}</p>
+            <p className="mt-1.5 text-sm text-fg-soft">{meta.description}</p>
           )}
 
           {meta && (
-            <p className="mt-1.5 text-sm text-mist-400">
+            <p className="mt-1.5 text-sm text-fg-muted">
               {linkedProject ? (
                 <>
                   Dự án: <span>{linkedProject.projectName}</span>
@@ -677,7 +678,7 @@ export function BoardDetailPage() {
                     className="surface flex w-72 shrink-0 flex-col gap-3 self-start p-3"
                     aria-label="Thêm cột mới"
                   >
-                    <h3 className="text-sm font-semibold text-mist-100">Thêm cột</h3>
+                    <h3 className="text-sm font-semibold text-fg">Thêm cột</h3>
                     <input
                       value={newName}
                       maxLength={50}
@@ -686,7 +687,7 @@ export function BoardDetailPage() {
                       className="field h-10"
                       aria-label="Tên cột mới"
                     />
-                    <label className="flex items-center gap-2 text-xs text-mist-300">
+                    <label className="flex items-center gap-2 text-xs text-fg-soft">
                       <input
                         type="checkbox"
                         checked={newIsDone}
@@ -697,11 +698,11 @@ export function BoardDetailPage() {
                     <button
                       type="submit"
                       disabled={saving || !newName.trim()}
-                      className="btn btn-primary"
-                    >
-                      {saving ? 'Đang thêm...' : '+ Thêm cột'}
+                      className="gap-1.5 btn btn-primary" title={saving ? 'Đang thêm...' : '+ Thêm cột'}>
+                      <IconPlus className="size-4 shrink-0" aria-hidden />
+                      <span className="max-sm:sr-only">{saving ? 'Đang thêm...' : '+ Thêm cột'}</span>
                     </button>
-                    <p className="text-xs text-mist-400">
+                    <p className="text-xs text-fg-muted">
                       {columns.length}/{MAX_BOARD_COLUMNS} cột
                     </p>
                   </form>
@@ -710,12 +711,12 @@ export function BoardDetailPage() {
 
               <DragOverlay>
                 {draggingCard && (
-                  <div className="w-80 rotate-2 scale-[1.02] cursor-grabbing rounded-xl border border-rev bg-ink-800 p-3 opacity-85 shadow-2xl transition-transform">
+                  <div className="w-80 rotate-2 scale-[1.02] cursor-grabbing rounded-xl border border-success bg-surface p-3 opacity-85 shadow-2xl transition-transform">
                     <CardVisualContent card={draggingCard} />
                   </div>
                 )}
                 {draggingColumn && (
-                  <div className="surface flex w-80 rotate-2 scale-[1.02] cursor-grabbing flex-col gap-3 rounded-2xl border border-rev p-3 opacity-85 shadow-2xl transition-transform">
+                  <div className="surface flex w-80 rotate-2 scale-[1.02] cursor-grabbing flex-col gap-3 rounded-2xl border border-success p-3 opacity-85 shadow-2xl transition-transform">
                     <ColumnVisualContent
                       column={draggingColumn}
                       cards={displayedCards.filter((c) => c.columnId === draggingColumn._id)}
@@ -736,7 +737,7 @@ export function BoardDetailPage() {
           </Reveal>
 
           {!canManage && meta && (
-            <p className="text-xs text-mist-400">
+            <p className="text-xs text-fg-muted">
               Chỉ quản trị viên hoặc Lead của workspace mới chỉnh sửa được các cột của bảng.
             </p>
           )}
@@ -749,10 +750,10 @@ export function BoardDetailPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-mist-100">
+                <h2 className="text-base font-semibold text-fg">
                   Danh sách thành viên workspace
                 </h2>
-                <p className="text-xs text-mist-400">
+                <p className="text-xs text-fg-muted">
                   Quản lý thành viên và vai trò (Lead / Thành viên / Chỉ xem) trong workspace này.
                 </p>
               </div>
@@ -760,9 +761,9 @@ export function BoardDetailPage() {
                 <button
                   type="button"
                   onClick={() => setShowAddMemberModal(true)}
-                  className="btn btn-soft px-3.5 py-1.5 text-xs"
-                >
-                  + Thêm thành viên
+                  className="gap-1.5 btn btn-soft px-3.5 py-1.5 text-xs" title={'+ Thêm thành viên'}>
+                  <IconPlus className="size-4 shrink-0" aria-hidden />
+                  <span className="max-sm:sr-only">+ Thêm thành viên</span>
                 </button>
               )}
             </div>
@@ -773,11 +774,11 @@ export function BoardDetailPage() {
                 <div className="shimmer h-14 rounded-xl" />
               </div>
             ) : detailedMembers.length === 0 ? (
-              <p className="py-6 text-center text-sm text-mist-400">
+              <p className="py-6 text-center text-sm text-fg-muted">
                 Workspace chưa có thành viên nào.
               </p>
             ) : (
-              <div className="divide-y divide-white/5 rounded-xl border border-white/10">
+              <div className="divide-y divide-line/5 rounded-xl border border-line">
                 {detailedMembers.map((m) => {
                   const memberUser = typeof m.user === 'object' && m.user ? m.user : null
                   const name = memberUser
@@ -800,22 +801,22 @@ export function BoardDetailPage() {
                         <div
                           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
                             m.role === 'LEAD'
-                              ? 'bg-rev/15 text-rev'
-                              : 'bg-ink-700'
+                              ? 'bg-success/15 text-success'
+                              : 'bg-hover'
                           }`}
                         >
                           {name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <p className="truncate text-sm font-medium text-mist-100">{name}</p>
+                            <p className="truncate text-sm font-medium text-fg">{name}</p>
                             {isInactive && (
-                              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+                              <span className="rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
                                 Đã khóa
                               </span>
                             )}
                           </div>
-                          <p className="truncate text-xs text-mist-400">
+                          <p className="truncate text-xs text-fg-muted">
                             {username}
                             {memberUser?.email ? ` · ${memberUser.email}` : ''}
                           </p>
@@ -847,17 +848,17 @@ export function BoardDetailPage() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleRemoveMember(m)}
-                              className="btn btn-danger px-2.5 py-1 text-xs"
-                            >
-                              {busyMemberId === m._id ? 'Đang xóa...' : 'Xóa'}
+                              className="gap-1.5 btn btn-danger px-2.5 py-1 text-xs" title={busyMemberId === m._id ? 'Đang xóa...' : 'Xóa'}>
+                              <IconTrash2 className="size-4 shrink-0" aria-hidden />
+                              <span className="max-sm:sr-only">{busyMemberId === m._id ? 'Đang xóa...' : 'Xóa'}</span>
                             </button>
                           </>
                         ) : (
                           <span
                             className={`rounded-full px-2.5 py-1 text-xs font-medium ${
                               m.role === 'LEAD'
-                                ? 'border border-rev/40 bg-rev/15 text-rev'
-                                : 'border border-white/10 bg-ink-800 text-mist-200'
+                                ? 'border border-success/40 bg-success/15 text-success'
+                                : 'border border-line bg-surface text-fg-soft'
                             }`}
                           >
                             {MEMBER_ROLE_LABEL[m.role]}

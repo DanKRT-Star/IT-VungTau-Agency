@@ -1,3 +1,4 @@
+import { Save as IconSave, X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useServiceStore } from '../../stores/useServiceStore'
 import { useProjectStore } from '../../stores/useProjectStore'
@@ -236,11 +237,11 @@ function ProjectEditModalBody({ project, onClose }: Props) {
       maxWidth="max-w-6xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="rounded-xl border border-ink-700 bg-ink-900/50 px-3.5 py-2.5 text-xs text-mist-300">
+        <div className="rounded-xl border border-line bg-subtle/50 px-3.5 py-2.5 text-xs text-fg-soft">
           Chế độ chỉnh sửa thông tin nhập nhầm: hóa đơn đi kèm và bản sao sổ cái thay thế sẽ được
           cập nhật theo thông tin mới (giữ nguyên ngày phát sinh gốc). Nếu khách hàng đăng ký thêm
           gói mới phát sinh sau này, hãy dùng nút{' '}
-          <strong className="text-mist-100">+ Thêm gói mới</strong> ở trang chi tiết dự án.
+          <strong className="text-fg">+ Thêm gói mới</strong> ở trang chi tiết dự án.
         </div>
 
         {formError && (
@@ -321,8 +322,8 @@ function ProjectEditModalBody({ project, onClose }: Props) {
           </div>
         )}
 
-        <section className="space-y-3 rounded-xl border border-ink-700 bg-ink-900/40 p-4">
-          <h4 className="text-sm font-semibold text-mist-100">
+        <section className="space-y-3 rounded-xl border border-line bg-subtle/40 p-4">
+          <h4 className="text-sm font-semibold text-fg">
             Bổ sung gói bị thiếu khi tạo dự án
           </h4>
           <PackagePicker
@@ -335,7 +336,7 @@ function ProjectEditModalBody({ project, onClose }: Props) {
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="space-y-2">
-            <h4 className="text-sm font-semibold text-mist-300">Gói đã chọn ({items.length})</h4>
+            <h4 className="text-sm font-semibold text-fg-soft">Gói đã chọn ({items.length})</h4>
             <DraftItemsTable
               items={displayItems}
               onUpdate={updateItem}
@@ -356,12 +357,14 @@ function ProjectEditModalBody({ project, onClose }: Props) {
           />
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-ink-700 pt-4">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-            Hủy
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
-          <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-            {loading ? 'Đang lưu...' : 'Lưu thay đổi'}
+          <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang lưu...' : 'Lưu thay đổi'}>
+            <IconSave className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{loading ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
           </button>
         </div>
       </form>

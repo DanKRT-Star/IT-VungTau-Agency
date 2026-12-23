@@ -32,6 +32,11 @@ export const staffKpiService = {
     return res.data.data
   },
 
+  // Chốt (hoặc tính lại) KPI một tháng cho toàn bộ nhân sự; month dạng YYYY-MM
+  async closeMonth(month: string, reason?: string) {
+    await api.post('/auth/users/kpi/close', { month, reason })
+  },
+
   // Tải báo cáo .xlsx về máy
   async downloadReport(scope: KpiReportScope, from: string, to: string, filename: string) {
     const res = await api.get<Blob>(reportPath(scope), {

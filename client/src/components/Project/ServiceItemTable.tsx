@@ -75,25 +75,25 @@ export function ServiceItemsTable({
         return (
           // index cần nằm trong <Reveal> để có data-seen (hiệu ứng hiện so le)
           <Tr key={item._id || i} index={i}>
-            <Td className="font-medium text-mist-100">{item.packageName}</Td>
-            <Td className="text-mist-300">
+            <Td className="font-medium text-fg">{item.packageName}</Td>
+            <Td className="text-fg-soft">
               <div className="tabular-nums">
                 {getTotalDuration(item)} {unitText}
               </div>
               {renewCount > 0 && (
-                <div className="mt-0.5 text-[11px] text-mist-400">
+                <div className="mt-0.5 text-[11px] text-fg-muted">
                   Gốc {item.duration} + gia hạn {renewCount} lần
                 </div>
               )}
             </Td>
-            <Td align="right" className="font-semibold text-rev tabular-nums">
+            <Td align="right" className="font-semibold text-success tabular-nums">
               {formatVND(getCurrentPricing(item).sellingPrice)}
             </Td>
-            <Td align="right" className="text-mist-400 tabular-nums">
+            <Td align="right" className="text-fg-muted tabular-nums">
               {getCurrentPricing(item).vatRate || 0}%
             </Td>
-            <Td className="text-mist-300 tabular-nums">{formatDate(item.startDate)}</Td>
-            <Td className="font-medium text-mist-100 tabular-nums">{formatDate(item.endDate)}</Td>
+            <Td className="text-fg-soft tabular-nums">{formatDate(item.startDate)}</Td>
+            <Td className="font-medium text-fg tabular-nums">{formatDate(item.endDate)}</Td>
             <Td>
               <div className="flex flex-col items-start gap-1.5">
                 <Badge tone={badge.tone}>{badge.label}</Badge>
@@ -105,7 +105,7 @@ export function ServiceItemsTable({
             <Td align={selectionMode ? 'center' : 'right'}>
               {selectionMode ? (
                 !canEdit || status === 'CANCELLED' || !item._id ? (
-                  <span className="text-mist-400">—</span>
+                  <span className="text-fg-muted">—</span>
                 ) : (
                   <Controller
                     name="selectedItemIds"
@@ -122,13 +122,13 @@ export function ServiceItemsTable({
                           onToggleItem?.(item._id!)
                         }}
                         aria-label={`Chọn gói ${item.packageName}`}
-                        className="size-4 cursor-pointer accent-rev"
+                        className="size-4 cursor-pointer accent-success"
                       />
                     )}
                   />
                 )
               ) : !canEdit || status === 'CANCELLED' ? (
-                <span className="text-mist-400">—</span>
+                <span className="text-fg-muted">—</span>
               ) : (
                 <RowActions>
                   <RowButton kind="edit" onClick={() => onRenew(item)}>

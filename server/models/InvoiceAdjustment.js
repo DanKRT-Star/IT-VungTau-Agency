@@ -45,6 +45,9 @@ const invoiceAdjustmentSchema = new mongoose.Schema(
     delta: { type: totalsSchema, required: true },
     // Nội dung hóa đơn sau điều chỉnh (để đối chiếu)
     afterItems: { type: [adjustmentItemSchema], default: [] },
+    // Chỉ có ý nghĩa khi delta.total > 0 (khách còn phải trả thêm)
+    paymentStatus: { type: String, enum: ['UNPAID', 'PAID'], default: 'UNPAID' },
+    paidAt: { type: Date, default: null },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 )

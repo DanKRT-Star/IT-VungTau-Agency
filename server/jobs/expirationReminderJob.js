@@ -13,7 +13,6 @@ import { pickRenewalPricing } from '#utils/renewalPricing.js'
 import { recordLedgerEvents } from '#utils/ledger.js'
 import { applyAutoStatus } from '#utils/projectAutoStatus.js'
 import { APP_TIMEZONE, VN_OFFSET_MS } from '#utils/time.js'
-import logger from '#utils/logger.js'
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24
 
@@ -89,7 +88,7 @@ const processExpirationReminders = async () => {
   const recordMailResult = (ok) => {
     consecutiveMailFailures = ok ? 0 : consecutiveMailFailures + 1
     if (consecutiveMailFailures === MAIL_FAILURE_LIMIT) {
-      logger.error(`[Nhắc hạn] Gửi mail lỗi ${MAIL_FAILURE_LIMIT} lần liên tiếp, bỏ qua mail còn lại trong lượt quét này`)
+      console.error(`[Nhắc hạn] Gửi mail lỗi ${MAIL_FAILURE_LIMIT} lần liên tiếp, bỏ qua mail còn lại trong lượt quét này`)
     }
   }
 
@@ -260,7 +259,7 @@ const processExpirationReminders = async () => {
         } catch (error) {
           recordMailResult(false)
           stats.pausedMailFailed++
-          logger.error(`[Tạm dừng] Lỗi gửi mail (${project.projectName}):`, error.message)
+          console.error(`[Tạm dừng] Lỗi gửi mail (${project.projectName}):`, error.message)
         }
       }
     } else if (transition?.to === 'ACTIVE') {
@@ -293,7 +292,7 @@ const processExpirationReminders = async () => {
     } catch (error) {
       recordMailResult(false)
       stats.failed++
-      logger.error(
+      console.error(
         `[Nhắc hạn] Lỗi gửi mail tổng hợp (${customer.fullName}, ${entries.length} gói):`,
         error.message
       )
@@ -319,7 +318,7 @@ const processExpirationReminders = async () => {
       try {
         await project.save()
       } catch (error) {
-        logger.error(
+        console.error(
           `[Nhắc hạn] Mail đã gửi nhưng lưu mốc nhắc lỗi (${project.projectName}):`,
           error.message
         )
@@ -341,7 +340,7 @@ const processExpirationReminders = async () => {
       } catch (error) {
         recordMailResult(false)
         stats.companySummaryFailed = 1
-        logger.error('[Tổng hợp công ty] Lỗi gửi mail:', error.message)
+        console.error('[Tổng hợp công ty] Lỗi gửi mail:', error.message)
       }
     }
   } else if (expiringForCompany.length > 0 && !companyEmail) {
@@ -357,9 +356,9 @@ const startExpirationReminderJob = () => {
     async () => {
       try {
         const stats = await processExpirationReminders()
-        logger.info('[Cron] Quét nhắc hạn xong:', stats)
+        console.log('[Cron] Quét nhắc hạn xong:', stats)
       } catch (error) {
-        logger.error('[Cron] Lỗi quét nhắc hạn:', error.message)
+        console.error('[Cron] Lỗi quét nhắc hạn:', error.message)
       }
     },
     { timezone: APP_TIMEZONE }

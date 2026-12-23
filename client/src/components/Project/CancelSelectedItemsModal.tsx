@@ -1,3 +1,4 @@
+import { X as IconX } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -83,10 +84,10 @@ export function CancelSelectedItemsModal({ projectId, items, onClose, onItemProc
           {items.map((item) => (
             <li
               key={item._id || item.packageName}
-              className="flex items-center justify-between gap-3 rounded-lg border border-ink-700 bg-ink-900/60 px-3 py-2 text-sm"
+              className="flex items-center justify-between gap-3 rounded-lg border border-line bg-subtle/60 px-3 py-2 text-sm"
             >
-              <span className="min-w-0 truncate font-medium text-mist-100">{item.packageName}</span>
-              <span className="shrink-0 text-xs text-mist-400">
+              <span className="min-w-0 truncate font-medium text-fg">{item.packageName}</span>
+              <span className="shrink-0 text-xs text-fg-muted">
                 {isExpired(item) ? 'Đã hết hạn' : 'Hết hạn'} {formatDate(item.endDate)}
               </span>
             </li>
@@ -111,9 +112,10 @@ export function CancelSelectedItemsModal({ projectId, items, onClose, onItemProc
           </div>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-ink-700 pt-3">
-          <button type="button" onClick={onClose} disabled={loading} className="btn btn-ghost text-sm">
-            Không hủy
+        <div className="flex justify-end gap-2 border-t border-line pt-3">
+          <button type="button" onClick={onClose} disabled={loading} className="gap-1.5 btn btn-ghost text-sm" title={'Không hủy'}>
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">Không hủy</span>
           </button>
           <button
             type="submit"

@@ -15,10 +15,10 @@ export function ServicePackageCatalogCard({ service, pkg, vendorName, onEdit }: 
     pkg.sellingPrice > 0 ? ((pkg.sellingPrice - pkg.costPrice) / pkg.sellingPrice) * 100 : 0
 
   return (
-    <div className="card-hover-frame rounded-2xl border border-ink-700 bg-ink-800/80 p-6">
+    <div className="card-hover-frame rounded-2xl border border-line bg-surface/80 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold tracking-tight text-mist-100">
+          <h1 className="text-xl font-semibold tracking-tight text-fg">
             {pkg.packageName}
           </h1>
           <Badge tone="brand">{vendorName}</Badge>
@@ -28,43 +28,43 @@ export function ServicePackageCatalogCard({ service, pkg, vendorName, onEdit }: 
         <button
           type="button"
           onClick={onEdit}
-          className="rounded-xl bg-warning px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-warning-emphasis focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning"
+          className="rounded-xl bg-warning px-3.5 py-1.5 text-xs font-medium text-on-solid transition-colors hover:bg-warning-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning"
         >
           Chỉnh sửa gói
         </button>
       </div>
 
-      <p className="mt-1.5 text-xs text-mist-400">
-        Loại dịch vụ: <span className="font-semibold text-mist-100">{service.name}</span>
-        <span className="ml-2 rounded border border-ink-600 bg-ink-900/80 px-1.5 py-0.5 font-mono text-[11px] text-mist-300">
+      <p className="mt-1.5 text-xs text-fg-muted">
+        Loại dịch vụ: <span className="font-semibold text-fg">{service.name}</span>
+        <span className="ml-2 rounded border border-line-strong bg-subtle/80 px-1.5 py-0.5 font-mono text-[11px] text-fg-soft">
           {service.code}
         </span>
       </p>
 
-      <div className="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-ink-700 bg-ink-900/60 p-4 text-xs sm:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-line bg-subtle/60 p-4 text-xs sm:grid-cols-4">
         <div>
-          <span className="block text-mist-400">Giá vốn / {unitText}</span>
-          <strong className="mt-1 block text-sm font-semibold text-mist-100 tabular-nums">
+          <span className="block text-fg-muted">Giá vốn / {unitText}</span>
+          <strong className="mt-1 block text-sm font-semibold text-fg tabular-nums">
             {formatVND(pkg.costPrice)}
           </strong>
         </div>
         <div>
-          <span className="block text-mist-400">Giá bán / {unitText}</span>
-          <strong className="mt-1 block text-sm font-semibold text-rev tabular-nums">
+          <span className="block text-fg-muted">Giá bán / {unitText}</span>
+          <strong className="mt-1 block text-sm font-semibold text-success tabular-nums">
             {formatVND(pkg.sellingPrice)}
           </strong>
         </div>
         <div>
-          <span className="block text-mist-400">VAT</span>
-          <strong className="mt-1 block text-sm font-semibold text-mist-100 tabular-nums">
+          <span className="block text-fg-muted">VAT</span>
+          <strong className="mt-1 block text-sm font-semibold text-fg tabular-nums">
             {pkg.vatRate}%
           </strong>
         </div>
         <div>
-          <span className="block text-mist-400">Biên lợi nhuận (giá hiện tại)</span>
+          <span className="block text-fg-muted">Biên lợi nhuận (giá hiện tại)</span>
           <strong
             className={`mt-1 block text-sm font-semibold tabular-nums ${
-              catalogMargin >= 0 ? 'text-profit' : 'text-danger'
+              catalogMargin >= 0 ? 'text-success' : 'text-danger'
             }`}
           >
             {catalogMargin.toFixed(1)}%

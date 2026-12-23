@@ -22,7 +22,7 @@ export function SelectionCheckbox({
     <input
       ref={inputRef}
       type="checkbox"
-      className={`size-4 rounded border-ink-600 accent-rev cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`size-4 rounded border-line-strong accent-success cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
       {...props}
     />
   )
@@ -68,7 +68,7 @@ export function BulkActionBar({
           mobileOnlySelectAll && !alwaysShowSelectAll ? 'md:hidden' : ''
         }`}
       >
-        <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-mist-300">
+        <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-fg-soft">
           <SelectionCheckbox
             checked={allSelected}
             indeterminate={someSelected}
@@ -91,7 +91,7 @@ export function BulkActionBar({
       className="surface flex flex-wrap items-center justify-between gap-3 border-danger/35 bg-danger/5 px-4 py-2.5"
     >
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex cursor-pointer items-center gap-2 font-medium text-mist-100">
+        <label className="flex cursor-pointer items-center gap-2 font-medium text-fg">
           <SelectionCheckbox
             checked={allSelected}
             indeterminate={someSelected}
@@ -100,14 +100,14 @@ export function BulkActionBar({
             aria-label={`Chọn tất cả ${itemLabel} trên trang này`}
           />
           <span className="tabular-nums">
-            Đã chọn <strong className="text-mist-100">{selectedCount}</strong> {itemLabel}
+            Đã chọn <strong className="text-fg">{selectedCount}</strong> {itemLabel}
           </span>
         </label>
         <button
           type="button"
           onClick={onClear}
           disabled={loading}
-          className="text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+          className="text-xs font-medium text-fg-muted transition-colors hover:text-fg"
         >
           Bỏ chọn
         </button>

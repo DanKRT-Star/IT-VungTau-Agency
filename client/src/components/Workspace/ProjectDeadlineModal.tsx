@@ -1,3 +1,4 @@
+import { Save as IconSave, Trash2 as IconTrash2, X as IconX } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { FormModal } from '../ui/FormModal'
 
@@ -35,7 +36,7 @@ export function ProjectDeadlineModal({ projectName, currentDeadline, onSubmit, o
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <label className="grid gap-1 text-xs font-medium text-mist-300">
+        <label className="grid gap-1 text-xs font-medium text-fg-soft">
           Hạn bàn giao
           <input
             type="date"
@@ -46,29 +47,30 @@ export function ProjectDeadlineModal({ projectName, currentDeadline, onSubmit, o
           />
         </label>
 
-        <div className="flex items-center justify-between gap-2 border-t border-ink-700 pt-4">
+        <div className="flex items-center justify-between gap-2 border-t border-line pt-4">
           <div>
             {currentDeadline && (
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => void submit(null)}
-                className="btn btn-danger text-xs"
-              >
-                Xóa hạn
+                className="gap-1.5 btn btn-danger text-xs" title={'Xóa hạn'}>
+                <IconTrash2 className="size-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">Xóa hạn</span>
               </button>
             )}
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="btn btn-ghost text-xs">
-              Hủy
+            <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-xs">
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Hủy</span>
             </button>
             <button
               type="submit"
               disabled={!value || submitting}
-              className="btn btn-primary px-5 text-xs"
-            >
-              {submitting ? 'Đang lưu...' : 'Lưu'}
+              className="gap-1.5 btn btn-primary px-5 text-xs" title={submitting ? 'Đang lưu...' : 'Lưu'}>
+              <IconSave className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">{submitting ? 'Đang lưu...' : 'Lưu'}</span>
             </button>
           </div>
         </div>

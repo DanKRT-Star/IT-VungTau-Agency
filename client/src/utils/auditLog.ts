@@ -55,6 +55,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   TARGET_LOG_ADD: 'Nộp kết quả chỉ tiêu',
   TARGET_LOG_DELETE: 'Xóa lượt nộp chỉ tiêu',
   INVOICE_PAYMENT_STATUS_UPDATE: 'Cập nhật thanh toán hóa đơn',
+  INVOICE_SETTLEMENT: 'Thu thêm / hoàn tiền hóa đơn',
+  INVOICE_SETTLEMENT_REVERSE: 'Hủy lần thu / hoàn tiền',
+  KPI_MONTH_CLOSE: 'Chốt KPI tháng',
+  KPI_MONTH_RECOMPUTE: 'Tính lại KPI tháng',
 }
 
 export const formatAuditTimestamp = (value: string) => {

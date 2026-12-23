@@ -1,3 +1,4 @@
+import { KeyRound as IconKeyRound, X as IconX } from 'lucide-react'
 import { useState } from 'react'
 import { Check, Copy, Eye, EyeOff, Shuffle } from 'lucide-react'
 import type { StaffAccount } from '../../types/auth'
@@ -67,12 +68,12 @@ export function StaffResetPasswordModal({ user, loading, error, onClose, onSubmi
     return (
       <FormModal title="Đã đặt lại mật khẩu" onClose={onClose} maxWidth="max-w-md">
         <div className="space-y-4">
-          <p className="text-sm text-mist-300">
-            Mật khẩu của <strong className="text-mist-100">{user.displayName}</strong> đã được đổi.
+          <p className="text-sm text-fg-soft">
+            Mật khẩu của <strong className="text-fg">{user.displayName}</strong> đã được đổi.
             Họ đã bị đăng xuất khỏi mọi thiết bị và cần đăng nhập lại bằng mật khẩu mới.
           </p>
-          <div className="flex items-center gap-2 rounded-xl bg-ink-800/60 p-3">
-            <code className="min-w-0 flex-1 break-all text-sm text-mist-100 select-all">
+          <div className="flex items-center gap-2 rounded-xl bg-surface/60 p-3">
+            <code className="min-w-0 flex-1 break-all text-sm text-fg select-all">
               {visible ? password : '•'.repeat(password.length)}
             </code>
             <button
@@ -92,13 +93,14 @@ export function StaffResetPasswordModal({ user, loading, error, onClose, onSubmi
               {copied ? 'Đã chép' : 'Sao chép'}
             </button>
           </div>
-          <p className="text-xs text-mist-400">
+          <p className="text-xs text-fg-muted">
             Mật khẩu chỉ hiển thị tại đây. Hãy gửi cho nhân sự qua kênh riêng và nhắc họ đổi lại sau
             khi đăng nhập.
           </p>
           <div className="flex justify-end">
-            <button type="button" onClick={onClose} className="btn btn-primary text-sm">
-              Đóng
+            <button type="button" onClick={onClose} className="gap-1.5 btn btn-primary text-sm">
+              <IconX className="size-4 shrink-0" aria-hidden />
+              <span>Đóng</span>
             </button>
           </div>
         </div>
@@ -131,7 +133,7 @@ export function StaffResetPasswordModal({ user, loading, error, onClose, onSubmi
             <button
               type="button"
               onClick={fillGenerated}
-              className="inline-flex items-center gap-1 text-xs text-rev hover:underline"
+              className="inline-flex items-center gap-1 text-xs text-success hover:underline"
             >
               <Shuffle className="size-3.5" />
               Tạo ngẫu nhiên
@@ -155,7 +157,7 @@ export function StaffResetPasswordModal({ user, loading, error, onClose, onSubmi
             <button
               type="button"
               onClick={() => setVisible((v) => !v)}
-              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-mist-400 hover:text-mist-200"
+              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-fg-muted hover:text-fg-soft"
               aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
             >
               {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -182,11 +184,13 @@ export function StaffResetPasswordModal({ user, loading, error, onClose, onSubmi
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
-          <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-            {loading ? 'Đang đổi...' : 'Đặt lại mật khẩu'}
+          <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang đổi...' : 'Đặt lại mật khẩu'}>
+            <IconKeyRound className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{loading ? 'Đang đổi...' : 'Đặt lại mật khẩu'}</span>
           </button>
         </div>
       </form>

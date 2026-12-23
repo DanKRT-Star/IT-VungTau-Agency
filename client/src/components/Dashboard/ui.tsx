@@ -54,21 +54,21 @@ export function Kpi({
 }) {
   return (
     <Reveal delay={delay} className="h-full">
-      <div className="surface h-full p-3.5 text-mist-100 sm:p-4">
+      <div className="surface h-full p-3.5 text-fg sm:p-4">
         {/* Điện thoại: icon nằm trên, số liệu bên dưới; từ sm trở lên: icon nằm trái */}
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:gap-3">
+        <div className="flex flex-col gap-2.5 sm:flex-row-reverse sm:items-start sm:gap-3">
           <div
             className={`flex size-9 shrink-0 items-center justify-center rounded-lg bg-linear-to-br sm:size-11 sm:rounded-xl ${iconGradient}`}
           >
-            <Icon aria-hidden="true" className="size-4 text-white sm:size-5" />
+            <Icon aria-hidden="true" className="size-4 text-on-solid sm:size-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-medium text-mist-100">{label}</div>
-            <div className="mt-1 text-xl font-semibold tracking-tight wrap-break-word text-mist-100 tabular-nums sm:mt-1.5 sm:text-2xl">
+            <div className="text-xs font-medium text-fg-muted sm:text-sm">{label}</div>
+            <div className="mt-1 text-xl font-semibold tracking-tight wrap-break-word text-fg tabular-nums sm:mt-1.5 sm:text-2xl">
               <ResponsiveCountUp value={value} format={format} mobileFormat={mobileFormat} />
             </div>
             {hint && (
-              <div className="mt-1 text-[11px] leading-relaxed text-mist-300 sm:mt-1.5">{hint}</div>
+              <div className="mt-1 text-[11px] leading-relaxed text-fg-soft sm:mt-1.5">{hint}</div>
             )}
           </div>
         </div>
@@ -90,8 +90,8 @@ export function Card({
 }) {
   return (
     <Reveal delay={delay} className={className}>
-      <section className="card-hover-frame h-full min-w-0 rounded-2xl border border-ink-700 bg-ink-800/80 p-4 sm:p-5">
-        <h2 className="mb-3 text-sm font-semibold text-mist-100 sm:mb-4">{title}</h2>
+      <section className="card-hover-frame h-full min-w-0 rounded-2xl border border-line bg-surface/80 p-4 sm:p-5">
+        <h2 className="mb-3 text-sm font-semibold text-fg sm:mb-4">{title}</h2>
         {children}
       </section>
     </Reveal>
@@ -99,13 +99,13 @@ export function Card({
 }
 
 export function Empty({ text = 'Chưa có dữ liệu trong kỳ này.' }: { text?: string }) {
-  return <p className="py-6 text-center text-xs text-mist-400">{text}</p>
+  return <p className="py-6 text-center text-xs text-fg-muted">{text}</p>
 }
 
 export function Churn({ value }: { value: number | null | undefined }) {
   if ((value ?? 0) >= 30) {
     return (
-      <span className="rounded-full border border-danger-strong bg-danger-strong px-2 py-0.5 font-semibold text-white">
+      <span className="rounded-full border border-danger bg-danger px-2 py-0.5 font-semibold text-on-solid">
         {pct(value)}
       </span>
     )

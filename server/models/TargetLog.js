@@ -12,6 +12,8 @@ const targetLogSchema = new Schema(
     },
     periodKey: { type: String, required: true, trim: true, index: true },
     quantity: { type: Number, required: true, min: 1, max: 1000, default: 1 },
+    // Chỉ tiêu tại lúc nộp: đổi targetCount sau này không làm đổi % kỳ cũ
+    targetCount: { type: Number, default: null },
     proofUrl: { type: String, trim: true, maxlength: 1000, default: '' },
     note: { type: String, trim: true, maxlength: 1000, default: '' },
     submittedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },

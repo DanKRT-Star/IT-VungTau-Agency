@@ -33,26 +33,26 @@ export function ProjectMemberView({ project, onBack }: ProjectMemberViewProps) {
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex items-center text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+        className="inline-flex items-center text-xs font-medium text-fg-muted transition-colors hover:text-fg"
       >
         ← Quay lại danh sách Dự án
       </button>
 
       <Reveal>
         <div className="surface p-5">
-          <h1 className="text-lg font-semibold tracking-tight text-mist-100">
+          <h1 className="text-lg font-semibold tracking-tight text-fg">
             {project.projectName}
           </h1>
           <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="min-w-0">
-              <dt className="text-xs text-mist-400">Khách hàng</dt>
-              <dd className="mt-0.5 break-words text-sm font-medium text-mist-100">
+              <dt className="text-xs text-fg-muted">Khách hàng</dt>
+              <dd className="mt-0.5 break-words text-sm font-medium text-fg">
                 {customerName}
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-xs text-mist-400">Trạng thái</dt>
-              <dd className="mt-0.5 text-sm font-medium text-mist-100">{statusLabel}</dd>
+              <dt className="text-xs text-fg-muted">Trạng thái</dt>
+              <dd className="mt-0.5 text-sm font-medium text-fg">{statusLabel}</dd>
             </div>
           </dl>
         </div>
@@ -60,14 +60,14 @@ export function ProjectMemberView({ project, onBack }: ProjectMemberViewProps) {
 
       <Reveal delay={80}>
         <div className="surface p-5">
-          <h2 className="text-base font-semibold text-mist-100">Dịch vụ của dự án</h2>
+          <h2 className="text-base font-semibold text-fg">Dịch vụ của dự án</h2>
 
           {project.serviceItems.length === 0 ? (
-            <p className="mt-3 text-sm text-mist-400">Dự án chưa có gói dịch vụ nào.</p>
+            <p className="mt-3 text-sm text-fg-muted">Dự án chưa có gói dịch vụ nào.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="text-xs text-mist-400">
+                <thead className="text-xs text-fg-muted">
                   <tr>
                     <th className="py-2 pr-4 font-medium">Gói</th>
                     <th className="py-2 pr-4 font-medium">Dịch vụ</th>
@@ -77,9 +77,9 @@ export function ProjectMemberView({ project, onBack }: ProjectMemberViewProps) {
                     <th className="py-2 font-medium">Trạng thái</th>
                   </tr>
                 </thead>
-                <tbody className="text-mist-100">
+                <tbody className="text-fg">
                   {project.serviceItems.map((item, index) => (
-                    <tr key={item._id ?? index} className="border-t border-white/5">
+                    <tr key={item._id ?? index} className="border-t border-line/5">
                       <td className="py-2 pr-4 font-medium">{item.packageName}</td>
                       <td className="py-2 pr-4">{nameOf(item.serviceId)}</td>
                       <td className="py-2 pr-4">{nameOf(item.vendorId)}</td>

@@ -21,12 +21,12 @@ export function ServiceListSidebar({
     >
       <Reveal className="flex max-h-72 min-h-0 flex-1 flex-col lg:max-h-none">
         <section className="surface flex min-h-0 flex-1 flex-col p-3">
-          <h2 className="shrink-0 px-2 pb-2 text-sm font-semibold text-mist-100">
+          <h2 className="shrink-0 px-2 pb-2 text-sm font-semibold text-fg">
             Loại dịch vụ ({services.length})
           </h2>
 
           {services.length === 0 ? (
-            <p className="px-2 py-4 text-center text-xs text-mist-400">Chưa có loại dịch vụ nào.</p>
+            <p className="px-2 py-4 text-center text-xs text-fg-muted">Chưa có loại dịch vụ nào.</p>
           ) : (
             <ul className="scroll-dark min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto p-1">
               {services.map((s) => {
@@ -37,17 +37,17 @@ export function ServiceListSidebar({
                       type="button"
                       aria-current={active ? 'true' : undefined}
                       onClick={() => onSelect(s._id)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rev ${
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success ${
                         active
-                          ? 'border-rev/40 bg-rev/15 text-rev'
-                          : 'border-transparent text-mist-300 hover:bg-ink-700/60 hover:text-mist-100'
+                          ? 'border-success/40 bg-success/15 text-success'
+                          : 'border-transparent text-fg-soft hover:bg-hover/60 hover:text-fg'
                       }`}
                     >
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{s.name}</span>
-                        <span className="block truncate text-[11px] text-mist-400">{s.code}</span>
+                        <span className="block truncate text-[11px] text-fg-muted">{s.code}</span>
                       </span>
-                      <span className="shrink-0 rounded-full border border-ink-600 bg-ink-700 px-2 py-0.5 text-[11px] text-mist-100 tabular-nums">
+                      <span className="shrink-0 rounded-full border border-line-strong bg-hover px-2 py-0.5 text-[11px] text-fg tabular-nums">
                         {s.packages.length}
                       </span>
                     </button>

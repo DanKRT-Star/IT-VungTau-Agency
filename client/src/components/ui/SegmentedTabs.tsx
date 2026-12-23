@@ -24,13 +24,13 @@ export function SegmentedTabs<T extends string>({ options, value, onChange, aria
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="relative grid w-full gap-2 rounded-2xl border border-ink-700 bg-ink-800/80 p-1.5"
+      className="relative grid w-full gap-2 rounded-2xl border border-line bg-surface/80 p-1.5"
       style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
     >
       {count > 0 && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-1.5 bottom-1.5 left-1.5 rounded-xl border border-rev/40 bg-rev/15 transition-transform duration-200 ease-out motion-reduce:transition-none"
+          className="pointer-events-none absolute top-1.5 bottom-1.5 left-1.5 rounded-xl border border-success/40 bg-success/15 transition-transform duration-200 ease-out motion-reduce:transition-none"
           style={{
             width: `calc((100% - 0.75rem - ${(count - 1) * 0.5}rem) / ${count})`,
             transform: `translateX(calc(${activeIndex} * (100% + 0.5rem)))`,
@@ -49,8 +49,8 @@ export function SegmentedTabs<T extends string>({ options, value, onChange, aria
             onClick={() => onChange(option.value)}
             className={`relative z-10 w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors duration-150 ${
               active
-                ? 'text-rev'
-                : 'text-mist-300 hover:bg-ink-700/60 hover:text-mist-100'
+                ? 'text-success'
+                : 'text-fg-soft hover:bg-hover/60 hover:text-fg'
             }`}
           >
             {option.label}

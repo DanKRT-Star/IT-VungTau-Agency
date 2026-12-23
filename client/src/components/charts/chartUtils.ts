@@ -32,8 +32,8 @@ export const recentMonthlyCounts = (
 }
 
 export const CHART_COLORS_BY_STATUS = {
-  success: 'var(--theme-profit)',
-  warning: 'var(--theme-warning)',
-  danger: 'var(--theme-danger)',
-  neutral: 'var(--theme-mist-400)',
+  success: 'var(--color-success)',
+  warning: 'var(--color-warning)',
+  danger: 'var(--color-danger)',
+  neutral: 'var(--color-fg-muted)',
 }

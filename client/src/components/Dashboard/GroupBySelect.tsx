@@ -17,12 +17,12 @@ export function GroupBySelect({
   onChange: (value: GroupByChoice) => void
 }) {
   return (
-    <label className="flex items-center gap-2 text-xs text-mist-300">
+    <label className="flex items-center gap-2 text-xs text-fg-soft">
       Nhóm theo
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as GroupByChoice)}
-        className="rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-xs text-mist-100 scheme-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning"
+        className="rounded-lg border border-line bg-subtle px-2.5 py-1.5 text-xs text-fg scheme-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning"
       >
         <option value="auto">Tự động ({GROUP_BY_LABEL[suggested]})</option>
         {GROUP_BY_ORDER.map((g) => (

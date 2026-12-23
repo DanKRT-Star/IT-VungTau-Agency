@@ -158,11 +158,11 @@ export const toAuditLogFilters = (
 })
 
 export const getAuditActionTone = (action: string): string => {
-  if (action.includes('UNDO')) return 'bg-cyan-400'
+  if (action.includes('UNDO')) return 'bg-primary'
   if (/(_DELETE|_REMOVE|_DEACTIVATE|_CANCEL)$/.test(action)) return 'bg-danger'
-  if (/(_CREATE|_ADD)$/.test(action)) return 'bg-profit'
+  if (/(_CREATE|_ADD)$/.test(action)) return 'bg-success'
   if (action.endsWith('_UPDATE')) return 'bg-warning'
-  if (action.endsWith('_RENEW')) return 'bg-sky-400'
-  if (action.startsWith('AUTH_')) return 'bg-violet-400'
-  return 'bg-rev'
+  if (action.endsWith('_RENEW')) return 'bg-primary'
+  if (action.startsWith('AUTH_')) return 'bg-special'
+  return 'bg-success'
 }

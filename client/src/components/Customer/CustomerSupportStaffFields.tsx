@@ -62,7 +62,7 @@ function PersonField({ name, label, placeholder, emptyLabel, options, readOnly }
           )}
         />
       )}
-      {error && <p className="mt-1 text-xs text-red-400">{error.message}</p>}
+      {error && <p className="mt-1 text-xs text-danger">{error.message}</p>}
     </div>
   )
 }
@@ -136,11 +136,11 @@ export function CustomerSupportStaffFields({
           readOnly={readOnly}
         />
       </div>
-      {loadError && <p className="text-xs text-red-400">{loadError}</p>}
+      {loadError && <p className="text-xs text-danger">{loadError}</p>}
       {readOnly && (
-        <p className="text-xs text-mist-400">Chỉ admin được thay đổi nhân viên phụ trách.</p>
+        <p className="text-xs text-fg-muted">Chỉ admin được thay đổi nhân viên phụ trách.</p>
       )}
-      {!readOnly && hint && <p className="text-xs text-mist-400">{hint}</p>}
+      {!readOnly && hint && <p className="text-xs text-fg-muted">{hint}</p>}
     </div>
   )
 }

@@ -21,10 +21,10 @@ export function TopCustomersCard({ data }: { data: StatsOverview }) {
           <tbody className="table-body">
             {data.topCustomers.map((c, i) => (
               <tr key={c.id} className={rowCls} style={idx(i)}>
-                <td className="w-full max-w-0 py-2 font-medium text-mist-100">
+                <td className="w-full max-w-0 py-2 font-medium text-fg">
                   <span className="flex min-w-0 items-center gap-2">
                     {i < 3 && (
-                      <span className="flex shrink-0 items-center gap-1 text-rank">
+                      <span className="flex shrink-0 items-center gap-1 text-warning">
                         <Crown className="rank-crown size-4" aria-hidden="true" />
                         <span className="text-[11px] font-semibold tabular-nums">#{i + 1}</span>
                       </span>
@@ -32,7 +32,7 @@ export function TopCustomersCard({ data }: { data: StatsOverview }) {
                     {c.id ? (
                       <Link
                         to={`/customers/${encodeURIComponent(c.id)}`}
-                        className="truncate transition-colors hover:text-rev hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rev"
+                        className="truncate transition-colors hover:text-success hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success"
                       >
                         {c.name}
                       </Link>
@@ -41,10 +41,10 @@ export function TopCustomersCard({ data }: { data: StatsOverview }) {
                     )}
                   </span>
                 </td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap text-mist-300 tabular-nums">
+                <td className="py-2 pl-3 text-right whitespace-nowrap text-fg-soft tabular-nums">
                   <Money value={c.revenue} />
                 </td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap text-profit tabular-nums">
+                <td className="py-2 pl-3 text-right whitespace-nowrap text-success tabular-nums">
                   <Money value={c.profit} />
                 </td>
               </tr>

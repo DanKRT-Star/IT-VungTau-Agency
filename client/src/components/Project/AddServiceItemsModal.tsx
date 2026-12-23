@@ -1,3 +1,4 @@
+import { X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useDraftItems } from '../../hooks/useDraftItems'
 import { useProjectStore } from '../../stores/useProjectStore'
@@ -72,8 +73,8 @@ export function AddServiceItemsModal({ project, onClose }: Props) {
           </div>
         )}
 
-        <section className="space-y-3 rounded-xl border border-ink-700 bg-ink-900/40 p-4">
-          <h4 className="text-sm font-semibold text-mist-100">Chọn gói dịch vụ cần thêm</h4>
+        <section className="space-y-3 rounded-xl border border-line bg-subtle/40 p-4">
+          <h4 className="text-sm font-semibold text-fg">Chọn gói dịch vụ cần thêm</h4>
           <PackagePicker
             services={services}
             vendorNameOf={(vendorId) => vendorOf(vendorId).name}
@@ -83,7 +84,7 @@ export function AddServiceItemsModal({ project, onClose }: Props) {
         </section>
 
         <div className="space-y-2">
-          <h4 className="text-sm font-semibold text-mist-300">
+          <h4 className="text-sm font-semibold text-fg-soft">
             Gói chuẩn bị thêm ({items.length})
           </h4>
           <DraftItemsTable
@@ -107,21 +108,22 @@ export function AddServiceItemsModal({ project, onClose }: Props) {
           />
         </div>
 
-        <footer className="sticky -bottom-px flex flex-wrap items-center justify-end gap-3 border-t border-ink-700 bg-ink-800 pt-3">
-          <div className="mr-auto flex flex-wrap items-center gap-4 text-xs text-mist-300">
+        <footer className="sticky -bottom-px flex flex-wrap items-center justify-end gap-3 border-t border-line bg-surface pt-3">
+          <div className="mr-auto flex flex-wrap items-center gap-4 text-xs text-fg-soft">
             <span>
               Tổng hóa đơn mới:{' '}
-              <strong className="text-sm text-rev tabular-nums">{formatVND(totals.grand)}</strong>
+              <strong className="text-sm text-success tabular-nums">{formatVND(totals.grand)}</strong>
             </span>
             <span>
               Lợi nhuận dự kiến:{' '}
-              <strong className="text-sm text-profit tabular-nums">
+              <strong className="text-sm text-success tabular-nums">
                 {formatVND(totals.profit)}
               </strong>
             </span>
           </div>
-          <button type="button" onClick={onClose} disabled={loading} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} disabled={loading} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
           <button
             type="submit"

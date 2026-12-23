@@ -1,3 +1,4 @@
+import { Eye, Pencil, Trash2, LockOpen, Lock, KeyRound, Inbox } from 'lucide-react'
 import {
   createContext,
   useContext,
@@ -107,7 +108,7 @@ export function Tr({
       className={`${index === undefined ? '' : 'row-in '}data-table-row ${className}`}
     >
       {showIndex && (
-        <Td align="center" className="w-14 tabular-nums text-mist-400">
+        <Td align="center" className="w-14 tabular-nums text-fg-muted">
           {index !== undefined ? startIndex + index : '-'}
         </Td>
       )}
@@ -163,8 +164,9 @@ export function TableEmptyRow({ colSpan, children }: { colSpan: number; children
     <tr>
       <td
         colSpan={colSpan + (showIndex ? 1 : 0)}
-        className="px-4 py-10 text-center text-sm text-mist-400"
+        className="px-4 py-10 text-center text-sm text-fg-muted"
       >
+        <Inbox className="mx-auto mb-2 size-6 opacity-60" aria-hidden />
         {children}
       </td>
     </tr>
@@ -187,15 +189,15 @@ export function AvatarCell({
   subtitle?: ReactNode
   muted?: boolean
 }) {
-  const titleClass = `font-medium transition-colors hover:text-rev ${
-    muted ? 'text-mist-300' : 'text-mist-100'
+  const titleClass = `font-medium transition-colors hover:text-success ${
+    muted ? 'text-fg-soft' : 'text-fg'
   }`
   return (
     <div className="flex items-center gap-3">
       <span
         aria-hidden="true"
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${
-          muted ? 'bg-ink-700 text-mist-400' : 'bg-rev/10 text-rev'
+          muted ? 'bg-hover text-fg-muted' : 'bg-success/10 text-success'
         }`}
       >
         {name.charAt(0).toUpperCase()}
@@ -208,7 +210,7 @@ export function AvatarCell({
         ) : (
           <span className={titleClass}>{name}</span>
         )}
-        {subtitle && <div className="mt-0.5 text-xs text-mist-400">{subtitle}</div>}
+        {subtitle && <div className="mt-0.5 text-xs text-fg-muted">{subtitle}</div>}
       </div>
     </div>
   )
@@ -217,7 +219,7 @@ export function AvatarCell({
 /** SĐT + Email xếp dọc */
 export function ContactCell({ phone, email }: { phone?: string | null; email?: string | null }) {
   return (
-    <div className="flex flex-col gap-0.5 text-xs text-mist-300">
+    <div className="flex flex-col gap-0.5 text-xs text-fg-soft">
       <div>
         <span>SĐT:</span> <span className="tabular-nums">{phone || '-'}</span>
       </div>
@@ -241,7 +243,7 @@ const ROW_BUTTON: Record<RowButtonKind, string> = {
   detail: 'btn btn-primary',
   edit: 'btn btn-edit',
   danger: 'btn btn-danger',
-  success: 'btn bg-profit/10 text-profit hover:bg-profit/20',
+  success: 'btn bg-success/10 text-success hover:bg-success/20',
 }
 
 interface RowButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className'> {
@@ -250,17 +252,30 @@ interface RowButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, '
   to?: string
 }
 
+const ROW_ICON = { detail: Eye, edit: Pencil, danger: Trash2, success: LockOpen }
+
+function rowContent(kind: RowButtonKind, children: ReactNode) {
+  const text = typeof children === 'string' ? children.toLowerCase() : ''
+  const Icon = text.includes('mật khẩu') ? KeyRound : kind === 'danger' && /kh[óo]a|khoá/.test(text) ? Lock : ROW_ICON[kind]
+  return (
+    <>
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <span className="max-sm:sr-only">{children}</span>
+    </>
+  )
+}
+
 export function RowButton({ kind, to, type = 'button', children, ...props }: RowButtonProps) {
   if (to) {
     return (
       <Link to={to} className={ROW_BUTTON[kind]} aria-label={props['aria-label']}>
-        {children}
+        {rowContent(kind, children)}
       </Link>
     )
   }
   return (
     <button type={type} className={ROW_BUTTON[kind]} {...props}>
-      {children}
+      {rowContent(kind, children)}
     </button>
   )
 }

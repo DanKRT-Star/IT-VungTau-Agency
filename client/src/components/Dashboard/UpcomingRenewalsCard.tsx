@@ -41,18 +41,18 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
               type="button"
               aria-pressed={selected}
               onClick={() => setRenewalWindow(key)}
-              className={`rounded-xl border p-2.5 text-left transition-all sm:p-3 duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rev ${
+              className={`rounded-xl border p-2.5 text-left transition-all sm:p-3 duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success ${
                 selected
-                  ? '-translate-y-0.5 border-rev bg-rev/10'
+                  ? '-translate-y-0.5 border-success bg-success/10'
                   : urgent
                     ? 'border-warning/30 bg-warning/8 hover:bg-warning/12'
-                    : 'border-ink-700 bg-ink-900/60 hover:border-warning'
+                    : 'border-line bg-subtle/60 hover:border-warning'
               }`}
             >
-              <div className="text-[11px] text-mist-400">{label}</div>
+              <div className="text-[11px] text-fg-muted">{label}</div>
               <div
                 className={`mt-1 text-[13px] font-semibold tabular-nums sm:text-sm ${
-                  urgent ? 'text-warning' : 'text-mist-100'
+                  urgent ? 'text-warning' : 'text-fg'
                 }`}
               >
                 <Money value={value} />
@@ -69,7 +69,7 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
           // key đổi theo khoảng => danh sách mount lại, các hàng trượt vào lần nữa
           <ul
             key={renewalWindow}
-            className="scroll-dark max-h-80 divide-y divide-ink-700/70 overflow-y-auto pr-1"
+            className="scroll-dark max-h-80 divide-y divide-line/70 overflow-y-auto pr-1"
           >
             {data.upcomingRenewals[renewalWindow].map((item, i) => (
               <li
@@ -78,14 +78,14 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
                 style={idx(i)}
               >
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-mist-100">
+                  <div className="truncate text-sm font-medium text-fg">
                     {item.projectName}
                   </div>
-                  <div className="mt-1 text-xs text-mist-400 sm:truncate">
+                  <div className="mt-1 text-xs text-fg-muted sm:truncate">
                     {item.customerId ? (
                       <Link
                         to={`/customers/${encodeURIComponent(item.customerId)}`}
-                        className="transition-colors hover:text-rev hover:underline"
+                        className="transition-colors hover:text-success hover:underline"
                       >
                         {item.customerName}
                       </Link>
@@ -96,7 +96,7 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
                     {item.packageId && item.serviceId ? (
                       <Link
                         to={`/services?serviceId=${encodeURIComponent(item.serviceId)}&packageId=${encodeURIComponent(item.packageId)}`}
-                        className="transition-colors hover:text-rev hover:underline"
+                        className="transition-colors hover:text-success hover:underline"
                       >
                         {item.packageName}
                       </Link>
@@ -106,10 +106,10 @@ export function UpcomingRenewalsCard({ data }: { data: StatsOverview }) {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-baseline justify-between gap-3 sm:block sm:text-right">
-                  <div className="text-sm font-semibold text-mist-100 tabular-nums">
+                  <div className="text-sm font-semibold text-fg tabular-nums">
                     {formatVND(item.value)}
                   </div>
-                  <div className="text-xs text-mist-400 sm:mt-1">
+                  <div className="text-xs text-fg-muted sm:mt-1">
                     Hết hạn {new Date(item.endDate).toLocaleDateString('vi-VN')}
                   </div>
                 </div>

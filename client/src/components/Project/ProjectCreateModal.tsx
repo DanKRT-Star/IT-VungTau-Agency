@@ -1,3 +1,4 @@
+import { Plus as IconPlus, X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useCustomerStore } from '../../stores/useCustomerStore'
 import { useProjectStore } from '../../stores/useProjectStore'
@@ -234,8 +235,8 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
   const choiceClass = (active: boolean) =>
     `rounded-lg border p-3 text-left text-sm transition-colors ${
       active
-        ? 'border-rev bg-rev/10 font-semibold text-rev'
-        : 'border-ink-700 hover:bg-ink-700/40'
+        ? 'border-success bg-success/10 font-semibold text-success'
+        : 'border-line hover:bg-hover/40'
     }`
 
   return (
@@ -256,10 +257,10 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                 aria-current={step === n ? 'step' : undefined}
                 className={`rounded-lg border px-2 py-2 text-center text-xs sm:px-3 ${
                   step === n
-                    ? 'border-rev bg-rev/10 font-semibold text-rev'
+                    ? 'border-success bg-success/10 font-semibold text-success'
                     : step > n
-                      ? 'border-profit/30 bg-profit/10 text-profit'
-                      : 'border-ink-700 text-mist-400'
+                      ? 'border-success/30 bg-success/10 text-success'
+                      : 'border-line text-fg-muted'
                 }`}
               >
                 <span className="mr-1 font-bold">{n}.</span>
@@ -270,10 +271,10 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
         </ol>
 
         {step === 1 && (
-          <section className="space-y-4 rounded-xl border border-ink-700 p-4">
+          <section className="space-y-4 rounded-xl border border-line p-4">
             <div>
-              <h4 className="text-sm font-semibold text-mist-100">Thông tin khách hàng</h4>
-              <p className="mt-1 text-xs text-mist-400">
+              <h4 className="text-sm font-semibold text-fg">Thông tin khách hàng</h4>
+              <p className="mt-1 text-xs text-fg-muted">
                 Chọn khách hàng và cho biết tình trạng tên miền để thiết lập bước tiếp theo.
               </p>
             </div>
@@ -305,7 +306,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                     clearError()
                   }}
                 />
-                <p className="mt-1 text-xs text-mist-400">
+                <p className="mt-1 text-xs text-fg-muted">
                   PM này sẽ thấy và quản lý dự án, đồng thời mời được thành viên.
                 </p>
                 {pmOptions.length === 0 && (
@@ -316,7 +317,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
               </div>
             )}
             <fieldset>
-              <legend className="mb-2 text-xs font-medium text-mist-300">
+              <legend className="mb-2 text-xs font-medium text-fg-soft">
                 Khách hàng đã có tên miền chưa?
               </legend>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -327,7 +328,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                   className={choiceClass(domainChoiceSelected && hasExistingDomain)}
                 >
                   Có sẵn tên miền
-                  <span className="mt-1 block text-xs font-normal text-mist-400">
+                  <span className="mt-1 block text-xs font-normal text-fg-muted">
                     Nhập tên miền đang sử dụng
                   </span>
                 </button>
@@ -338,7 +339,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                   className={choiceClass(domainChoiceSelected && !hasExistingDomain)}
                 >
                   Chưa có tên miền
-                  <span className="mt-1 block text-xs font-normal text-mist-400">
+                  <span className="mt-1 block text-xs font-normal text-fg-muted">
                     Chọn tên website và gói tên miền
                   </span>
                 </button>
@@ -348,12 +349,12 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
         )}
 
         {step === 2 && (
-          <section className="space-y-4 rounded-xl border border-ink-700 p-4">
+          <section className="space-y-4 rounded-xl border border-line p-4">
             {hasExistingDomain ? (
               <>
                 <div>
-                  <h4 className="text-sm font-semibold text-mist-100">Tên miền hiện có</h4>
-                  <p className="mt-1 text-xs text-mist-400">
+                  <h4 className="text-sm font-semibold text-fg">Tên miền hiện có</h4>
+                  <p className="mt-1 text-xs text-fg-muted">
                     Nhập tên miền đầy đủ, bao gồm đuôi miền.
                   </p>
                 </div>
@@ -366,7 +367,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                     placeholder="VD: example.com hoặc shop-abc.vn"
                     className="field"
                   />
-                  <p className="mt-1 text-xs text-mist-400">
+                  <p className="mt-1 text-xs text-fg-muted">
                     Định dạng: tên miền có ít nhất một dấu chấm, không có khoảng trắng.
                   </p>
                 </div>
@@ -374,8 +375,8 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
             ) : (
               <>
                 <div>
-                  <h4 className="text-sm font-semibold text-mist-100">Tên website và tên miền</h4>
-                  <p className="mt-1 text-xs text-mist-400">
+                  <h4 className="text-sm font-semibold text-fg">Tên website và tên miền</h4>
+                  <p className="mt-1 text-xs text-fg-muted">
                     Tên website chỉ gồm chữ không dấu, số và dấu gạch ngang ở giữa; không dùng khoảng
                     trắng hay ký tự đặc biệt.
                   </p>
@@ -390,7 +391,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                     className="field"
                   />
                   {projectName && domainItem && (
-                    <p className="mt-1 text-xs text-rev">Tên miền hoàn chỉnh: {projectName}</p>
+                    <p className="mt-1 text-xs text-success">Tên miền hoàn chỉnh: {projectName}</p>
                   )}
                 </div>
                 {!domainService ? (
@@ -431,7 +432,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                       className="field"
                     />
                     {domainPackages.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-mist-400">
+                      <p className="py-4 text-center text-xs text-fg-muted">
                         Không có gói tên miền phù hợp.
                       </p>
                     ) : (
@@ -444,19 +445,19 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                               type="button"
                               aria-pressed={selected}
                               onClick={() => selectDomainPackage(pkg)}
-                              className={`rounded-lg border bg-ink-900/60 p-3 text-left text-xs transition ${
+                              className={`rounded-lg border bg-subtle/60 p-3 text-left text-xs transition ${
                                 selected
-                                  ? 'border-rev bg-rev/10 ring-1 ring-rev/40'
-                                  : 'border-ink-700 hover:border-warning/60'
+                                  ? 'border-success bg-success/10 ring-1 ring-success/40'
+                                  : 'border-line hover:border-warning/60'
                               }`}
                             >
-                              <span className="font-semibold text-rev">
+                              <span className="font-semibold text-success">
                                 {vendorOf(pkg.vendorId).name}
                               </span>
-                              <div className="mt-2 truncate text-sm font-bold text-mist-100">
+                              <div className="mt-2 truncate text-sm font-bold text-fg">
                                 {buildPreviewDomainName(domainBaseName, pkg.packageName)}
                               </div>
-                              <div className="mt-2 flex justify-between text-mist-400">
+                              <div className="mt-2 flex justify-between text-fg-muted">
                                 <span>
                                   {formatVND(pkg.sellingPrice)} / {periodLabel(pkg.unitPeriod)}
                                 </span>
@@ -477,8 +478,8 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
         {step === 3 && (
           <section className="space-y-4">
             <div>
-              <h4 className="text-sm font-semibold text-mist-100">Chọn dịch vụ bổ sung</h4>
-              <p className="mt-1 text-xs text-mist-400">
+              <h4 className="text-sm font-semibold text-fg">Chọn dịch vụ bổ sung</h4>
+              <p className="mt-1 text-xs text-fg-muted">
                 Chọn gói cần thêm cho dự án. Bạn có thể bỏ qua bước này.
               </p>
             </div>
@@ -492,9 +493,9 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
               }}
             />
             <div className="space-y-2">
-              <h5 className="text-sm font-semibold text-mist-100">
+              <h5 className="text-sm font-semibold text-fg">
                 Gói đã chọn ({items.length}) ·{' '}
-                <span className="text-rev tabular-nums">{formatVND(totals.serviceTotal)}</span>
+                <span className="text-success tabular-nums">{formatVND(totals.serviceTotal)}</span>
               </h5>
               <DraftItemsTable
                 items={items}
@@ -509,24 +510,24 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
 
         {step === LAST_STEP && (
           <section className="space-y-4">
-            <dl className="grid gap-3 rounded-xl border border-ink-700 bg-ink-900/60 p-4 sm:grid-cols-2">
+            <dl className="grid gap-3 rounded-xl border border-line bg-subtle/60 p-4 sm:grid-cols-2">
               <div>
-                <dt className="text-xs text-mist-400">Khách hàng</dt>
-                <dd className="font-medium text-mist-100">{customerName}</dd>
+                <dt className="text-xs text-fg-muted">Khách hàng</dt>
+                <dd className="font-medium text-fg">{customerName}</dd>
               </div>
               <div>
-                <dt className="text-xs text-mist-400">Tên dự án / tên miền</dt>
-                <dd className="font-medium text-mist-100">{projectName || '—'}</dd>
+                <dt className="text-xs text-fg-muted">Tên dự án / tên miền</dt>
+                <dd className="font-medium text-fg">{projectName || '—'}</dd>
               </div>
               {canAssignLead && (
                 <div>
-                  <dt className="text-xs text-mist-400">PM phụ trách</dt>
-                  <dd className="font-medium text-mist-100">{pmName}</dd>
+                  <dt className="text-xs text-fg-muted">PM phụ trách</dt>
+                  <dd className="font-medium text-fg">{pmName}</dd>
                 </div>
               )}
             </dl>
             <DraftItemsTable items={items} readOnly emptyText="Không có dịch vụ nào." />
-            <div className="grid gap-4 rounded-xl border border-ink-700 p-4 sm:grid-cols-3">
+            <div className="grid gap-4 rounded-xl border border-line p-4 sm:grid-cols-3">
               <ProjectMoneyFields
                 {...money}
                 onChange={(patch) => {
@@ -541,8 +542,8 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
               discount={money.discount}
               itemCount={items.length}
             />
-            <div className="space-y-3 rounded-xl border border-ink-700 bg-ink-900/40 p-4">
-              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-mist-100">
+            <div className="space-y-3 rounded-xl border border-line bg-subtle/40 p-4">
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-fg">
                 <input
                   type="checkbox"
                   checked={createWorkspace}
@@ -551,7 +552,7 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
                 Tạo workspace làm việc liên kết với dự án này
               </label>
               {createWorkspace && (
-                <label className="grid gap-1 text-xs font-medium text-mist-300">
+                <label className="grid gap-1 text-xs font-medium text-fg-soft">
                   Tên workspace (để trống sẽ lấy theo tên dự án)
                   <input
                     maxLength={100}
@@ -566,17 +567,19 @@ function ProjectCreateModalBody({ onClose }: { onClose: () => void }) {
           </section>
         )}
 
-        <div className="flex justify-between gap-2 border-t border-ink-700 pt-4">
-          <button type="button" onClick={goBack} className="btn btn-ghost text-sm">
-            {step === 1 ? 'Hủy' : 'Quay lại'}
+        <div className="flex justify-between gap-2 border-t border-line pt-4">
+          <button type="button" onClick={goBack} className="gap-1.5 btn btn-ghost text-sm" title={step === 1 ? 'Hủy' : 'Quay lại'}>
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{step === 1 ? 'Hủy' : 'Quay lại'}</span>
           </button>
           {step < LAST_STEP ? (
             <button key="next" type="button" onClick={goNext} className="btn btn-primary text-sm">
               Tiếp tục
             </button>
           ) : (
-            <button key="submit" type="submit" disabled={loading} className="btn btn-primary text-sm">
-              {loading ? 'Đang tạo...' : 'Xác nhận tạo dự án'}
+            <button key="submit" type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang tạo...' : 'Xác nhận tạo dự án'}>
+              <IconPlus className="size-4 shrink-0" aria-hidden />
+              <span className="max-sm:sr-only">{loading ? 'Đang tạo...' : 'Xác nhận tạo dự án'}</span>
             </button>
           )}
         </div>

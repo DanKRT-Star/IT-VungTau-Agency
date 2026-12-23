@@ -14,10 +14,10 @@ export const ROLE_LABEL: Record<WorkspaceRole, string> = {
 }
 
 export const ROLE_STYLE: Record<WorkspaceRole, string> = {
-  ADMIN: 'bg-violet-500/15 text-violet-300',
-  LEAD: 'bg-sky-500/15 text-sky-300',
-  MEMBER: 'bg-emerald-500/15 text-emerald-300',
-  VIEWER: 'bg-ink-700 text-mist-300',
+  ADMIN: 'bg-special/15 text-special',
+  LEAD: 'bg-primary/15 text-primary',
+  MEMBER: 'bg-success/15 text-success',
+  VIEWER: 'bg-hover text-fg-soft',
 }
 
 export const PROJECT_STATUS_LABEL: Record<Project['status'], string> = {

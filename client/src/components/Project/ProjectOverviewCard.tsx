@@ -9,7 +9,7 @@ interface Props {
 export function ProjectOverviewCard({ project }: Props) {
   const statusBadge = PROJECT_STATUS[project.status] || {
     label: project.status,
-    className: 'border-ink-600 bg-ink-700 text-mist-300',
+    className: 'border-line-strong bg-hover text-fg-soft',
   }
 
   const customer =
@@ -21,7 +21,7 @@ export function ProjectOverviewCard({ project }: Props) {
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold tracking-tight text-mist-100">
+            <h1 className="text-2xl font-semibold tracking-tight text-fg">
               {project.projectName}
             </h1>
             <span
@@ -31,9 +31,9 @@ export function ProjectOverviewCard({ project }: Props) {
             </span>
           </div>
           {(customer || customerFallbackName) && (
-            <p className="mt-1.5 text-sm text-mist-400">
+            <p className="mt-1.5 text-sm text-fg-muted">
               Khách hàng:{' '}
-              <span className="font-semibold text-mist-100">
+              <span className="font-semibold text-fg">
                 {customer?.fullName || customerFallbackName}
               </span>
               {customer?.phone && ` · ${customer.phone}`}
@@ -42,50 +42,50 @@ export function ProjectOverviewCard({ project }: Props) {
           )}
         </div>
 
-        <div className="text-right text-xs text-mist-400">
+        <div className="text-right text-xs text-fg-muted">
           Ngày tạo:{' '}
           {project.createdAt ? new Date(project.createdAt).toLocaleDateString('vi-VN') : '-'}
         </div>
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-4 rounded-xl border border-ink-700 bg-ink-900/60 p-4 text-xs sm:grid-cols-3 lg:grid-cols-6">
+      <div className="mt-6 grid grid-cols-2 gap-4 rounded-xl border border-line bg-subtle/60 p-4 text-xs sm:grid-cols-3 lg:grid-cols-6">
         <div>
-          <span className="block text-mist-400">Phí làm web</span>
-          <strong className="mt-1 block text-sm font-semibold text-mist-100 tabular-nums">
+          <span className="block text-fg-muted">Phí làm web</span>
+          <strong className="mt-1 block text-sm font-semibold text-fg tabular-nums">
             {formatVND(project.websiteDevFee)}
           </strong>
         </div>
         <div>
-          <span className="block text-mist-400">Chi phí làm web</span>
-          <strong className="mt-1 block text-sm font-semibold text-mist-100 tabular-nums">
+          <span className="block text-fg-muted">Chi phí làm web</span>
+          <strong className="mt-1 block text-sm font-semibold text-fg tabular-nums">
             {formatVND(project.websiteDevCost)}
           </strong>
         </div>
         <div>
-          <span className="block text-mist-400">Giảm giá hóa đơn</span>
+          <span className="block text-fg-muted">Giảm giá hóa đơn</span>
           <strong className="mt-1 block text-sm font-semibold text-warning tabular-nums">
             - {formatVND(project.discount)}
           </strong>
-          <span className="mt-0.5 block text-[10px] text-mist-400">
+          <span className="mt-0.5 block text-[10px] text-fg-muted">
             Chưa VAT: {formatVND(project.financials?.discountExVat)} · VAT:{' '}
             {formatVND(project.financials?.discountVat)}
           </span>
         </div>
         <div>
-          <span className="block text-mist-400">VAT</span>
-          <strong className="mt-1 block text-sm font-semibold text-mist-100 tabular-nums">
+          <span className="block text-fg-muted">VAT</span>
+          <strong className="mt-1 block text-sm font-semibold text-fg tabular-nums">
             {formatVND(project.financials?.vatAmount)}
           </strong>
         </div>
         <div>
-          <span className="block text-mist-400">Tổng thu (gồm VAT)</span>
-          <strong className="mt-1 block text-sm font-bold text-rev tabular-nums">
+          <span className="block text-fg-muted">Tổng thu (gồm VAT)</span>
+          <strong className="mt-1 block text-sm font-bold text-success tabular-nums">
             {formatVND(project.financials?.grandTotal)}
           </strong>
         </div>
         <div>
-          <span className="block text-mist-400">Lợi nhuận dự kiến</span>
-          <strong className="mt-1 block text-sm font-bold text-profit tabular-nums">
+          <span className="block text-fg-muted">Lợi nhuận dự kiến</span>
+          <strong className="mt-1 block text-sm font-bold text-success tabular-nums">
             {formatVND(project.financials?.estimatedProfit)}
           </strong>
         </div>

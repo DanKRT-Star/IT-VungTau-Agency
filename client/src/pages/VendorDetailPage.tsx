@@ -1,3 +1,4 @@
+import { Trash2 as IconTrash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import type { z } from 'zod'
@@ -104,11 +105,11 @@ export function VendorDetailPage() {
   if (!vendor) {
     return (
       <div className="surface p-8 text-center">
-        <p className="text-sm text-mist-300">Không tìm thấy thông tin nhà cung cấp.</p>
+        <p className="text-sm text-fg-soft">Không tìm thấy thông tin nhà cung cấp.</p>
         <button
           type="button"
           onClick={() => navigate('/vendors')}
-          className="mt-3 text-xs font-semibold text-rev hover:underline"
+          className="mt-3 text-xs font-semibold text-success hover:underline"
         >
           ← Quay lại danh sách Nhà cung cấp
         </button>
@@ -122,14 +123,15 @@ export function VendorDetailPage() {
         <button
           type="button"
           onClick={() => navigate('/vendors')}
-          className="inline-flex items-center text-xs font-medium text-mist-400 transition-colors hover:text-mist-100"
+          className="inline-flex items-center text-xs font-medium text-fg-muted transition-colors hover:text-fg"
         >
           ← Quay lại danh sách Nhà cung cấp
         </button>
 
         {canDelete && (
-          <button type="button" onClick={handleDeleteVendor} className="btn btn-danger">
-            Xóa nhà cung cấp
+          <button type="button" onClick={handleDeleteVendor} className="gap-1.5 btn btn-danger" title={'Xóa nhà cung cấp'}>
+            <IconTrash2 className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">Xóa nhà cung cấp</span>
           </button>
         )}
       </div>

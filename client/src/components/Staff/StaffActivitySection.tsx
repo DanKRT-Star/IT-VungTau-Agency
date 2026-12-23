@@ -22,8 +22,8 @@ export function StaffActivitySection({
   return (
     <section className="surface space-y-4 p-5">
       <div className="flex items-center gap-2">
-        <Clock3 className="size-4 text-rev" />
-        <h2 className="text-base font-semibold text-mist-100">Lịch sử hoạt động</h2>
+        <Clock3 className="size-4 text-success" />
+        <h2 className="text-base font-semibold text-fg">Lịch sử hoạt động</h2>
       </div>
 
       <DataTable
@@ -45,13 +45,13 @@ export function StaffActivitySection({
             return (
               <Tr key={log._id} index={idx}>
                 <Td className="whitespace-nowrap">
-                  <span className="block text-mist-300">{timestamp.date}</span>
-                  <span className="mt-1 block text-xs text-mist-400">{timestamp.time}</span>
+                  <span className="block text-fg-soft">{timestamp.date}</span>
+                  <span className="mt-1 block text-xs text-fg-muted">{timestamp.time}</span>
                 </Td>
-                <Td className="font-medium text-mist-100">
+                <Td className="font-medium text-fg">
                   {AUDIT_ACTION_LABELS[log.action] || log.action}
                 </Td>
-                <Td className="text-mist-300">
+                <Td className="text-fg-soft">
                   {log.summary || log.targetName || log.targetType}
                 </Td>
                 <Td>
@@ -66,7 +66,7 @@ export function StaffActivitySection({
       </DataTable>
 
       {pagination && pagination.totalPages > 1 && (
-        <div className="flex items-center justify-end gap-3 text-sm text-mist-400">
+        <div className="flex items-center justify-end gap-3 text-sm text-fg-muted">
           <button
             type="button"
             onClick={() => onPageChange(Math.max(1, page - 1))}

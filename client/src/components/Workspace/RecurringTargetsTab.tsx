@@ -1,3 +1,4 @@
+import { Pencil as IconPencil, Plus as IconPlus, Save as IconSave, Trash2 as IconTrash2, X as IconX } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useTargetStore } from '../../stores/useTargetStore'
 import type {
@@ -182,24 +183,24 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
               Theo tháng
             </button>
             {periodKey && (
-              <span className="rounded-full bg-ink-700 px-3 py-1 text-xs font-medium text-mist-200">
+              <span className="rounded-full bg-hover px-3 py-1 text-xs font-medium text-fg-soft">
                 Kỳ: {periodKey}
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-xs text-mist-300">
-              Tổng tiến độ: <strong className="text-mist-100">{totalCompleted}</strong> /{' '}
+            <span className="text-xs text-fg-soft">
+              Tổng tiến độ: <strong className="text-fg">{totalCompleted}</strong> /{' '}
               {totalRequired}
             </span>
             {canManage && (
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
-                className="btn btn-primary text-xs"
-              >
-                + Tạo chỉ tiêu
+                className="gap-1.5 btn btn-primary text-xs" title={'+ Tạo chỉ tiêu'}>
+                <IconPlus className="size-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">+ Tạo chỉ tiêu</span>
               </button>
             )}
           </div>
@@ -218,7 +219,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
           <div className="shimmer h-36 rounded-2xl" />
         </div>
       ) : items.length === 0 ? (
-        <div className="surface p-8 text-center text-sm text-mist-400">
+        <div className="surface p-8 text-center text-sm text-fg-muted">
           Chưa có chỉ tiêu {frequency === 'WEEKLY' ? 'tuần' : 'tháng'} nào được giao.
         </div>
       ) : (
@@ -229,25 +230,25 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="rounded bg-ink-700 px-2 py-0.5 text-[10px] font-semibold text-mist-300">
+                      <span className="rounded bg-hover px-2 py-0.5 text-[10px] font-semibold text-fg-soft">
                         {item.category}
                       </span>
-                      <h3 className="mt-1 text-sm font-semibold text-mist-100">{item.title}</h3>
+                      <h3 className="mt-1 text-sm font-semibold text-fg">{item.title}</h3>
                     </div>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                         item.isCompleted
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-300'
+                          ? 'bg-success/15 text-success'
+                          : 'bg-warning/15 text-warning'
                       }`}
                     >
                       {item.completedCount}/{item.targetCount} {item.unitLabel}
                     </span>
                   </div>
 
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-ink-700">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-hover">
                     <div
-                      className="h-full rounded-full bg-emerald-500 transition-all"
+                      className="h-full rounded-full bg-success transition-all"
                       style={{ width: `${item.percentage}%` }}
                     />
                   </div>
@@ -256,7 +257,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                     {item.assignees.map((u) => (
                       <span
                         key={u._id}
-                        className="rounded-md bg-ink-900/80 px-2 py-0.5 text-[11px] text-mist-300"
+                        className="rounded-md bg-subtle/80 px-2 py-0.5 text-[11px] text-fg-soft"
                       >
                         {u.displayName || u.username}
                       </span>
@@ -264,7 +265,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-700/80 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/80 pt-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
@@ -279,17 +280,18 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                           type="button"
                           disabled={submitting}
                           onClick={() => openEditModal(item)}
-                          className="btn btn-ghost text-xs"
+                          className="gap-1.5 btn btn-ghost text-xs"
                         >
-                          Sửa
+                          <IconPencil className="size-4 shrink-0" aria-hidden />
+                          <span>Sửa</span>
                         </button>
                         <button
                           type="button"
                           disabled={submitting}
                           onClick={() => void handleArchive(item)}
-                          className="btn btn-danger text-xs"
-                        >
-                          Lưu trữ
+                          className="gap-1.5 btn btn-danger text-xs" title={'Lưu trữ'}>
+                          <IconSave className="size-4 shrink-0" aria-hidden />
+                          <span className="max-sm:sr-only">Lưu trữ</span>
                         </button>
                       </>
                     )}
@@ -317,7 +319,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
           onClose={() => setShowCreateModal(false)}
         >
           <form onSubmit={handleCreate} className="space-y-4">
-            <label className="grid gap-1 text-xs font-medium text-mist-300">
+            <label className="grid gap-1 text-xs font-medium text-fg-soft">
               Tên đầu việc chỉ tiêu *
               <input
                 required
@@ -329,7 +331,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
             </label>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <label className="grid gap-1 text-xs font-medium text-mist-300">
+              <label className="grid gap-1 text-xs font-medium text-fg-soft">
                 Nhóm việc
                 <select
                   value={category}
@@ -344,7 +346,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                 </select>
               </label>
 
-              <label className="grid gap-1 text-xs font-medium text-mist-300">
+              <label className="grid gap-1 text-xs font-medium text-fg-soft">
                 Số lượng yêu cầu *
                 <input
                   type="number"
@@ -357,7 +359,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                 />
               </label>
 
-              <label className="grid gap-1 text-xs font-medium text-mist-300">
+              <label className="grid gap-1 text-xs font-medium text-fg-soft">
                 Đơn vị tính
                 <input
                   value={unitLabel}
@@ -368,7 +370,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
               </label>
             </div>
 
-            <label className="grid gap-1 text-xs font-medium text-mist-300">
+            <label className="grid gap-1 text-xs font-medium text-fg-soft">
               Ngày kết thúc (tùy chọn)
               <input
                 type="date"
@@ -379,10 +381,10 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
             </label>
 
             <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-mist-300">
+              <span className="block text-xs font-medium text-fg-soft">
                 Nhân sự phụ trách ({selectedAssigneeIds.length}) *
               </span>
-              <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
+              <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-line bg-subtle/60 p-2">
                 {staffOptions.map((u) => {
                   const active = selectedAssigneeIds.includes(u._id)
                   return (
@@ -392,8 +394,8 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                       onClick={() => toggleAssignee(u._id)}
                       className={`rounded-lg px-2.5 py-1 text-xs transition ${
                         active
-                          ? 'bg-rev/20 font-medium text-rev ring-1 ring-rev/50'
-                          : 'bg-ink-800 text-mist-300 hover:bg-ink-700'
+                          ? 'bg-success/20 font-medium text-success ring-1 ring-success/50'
+                          : 'bg-surface text-fg-soft hover:bg-hover'
                       }`}
                     >
                       {u.displayName || u.username}
@@ -403,20 +405,21 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-ink-700 pt-3">
+            <div className="flex justify-end gap-2 border-t border-line pt-3">
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="btn btn-ghost text-xs"
+                className="gap-1.5 btn btn-ghost text-xs"
               >
-                Hủy
+                <IconX className="size-4 shrink-0" aria-hidden />
+                <span>Hủy</span>
               </button>
               <button
                 type="submit"
                 disabled={submitting || !title.trim() || selectedAssigneeIds.length === 0}
-                className="btn btn-primary px-4 text-xs"
-              >
-                {submitting ? 'Đang tạo...' : 'Tạo chỉ tiêu'}
+                className="gap-1.5 btn btn-primary px-4 text-xs" title={submitting ? 'Đang tạo...' : 'Tạo chỉ tiêu'}>
+                <IconPlus className="size-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">{submitting ? 'Đang tạo...' : 'Tạo chỉ tiêu'}</span>
               </button>
             </div>
           </form>
@@ -432,7 +435,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
           onClose={() => setEditingTarget(null)}
         >
           <form onSubmit={handleUpdate} className="space-y-4">
-            <label className="grid gap-1 text-xs font-medium text-mist-300">
+            <label className="grid gap-1 text-xs font-medium text-fg-soft">
               Tên đầu việc chỉ tiêu *
               <input
                 required
@@ -443,7 +446,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
             </label>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <label className="grid gap-1 text-xs font-medium text-mist-300">
+              <label className="grid gap-1 text-xs font-medium text-fg-soft">
                 Nhóm việc
                 <select
                   value={editCategory}
@@ -458,7 +461,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                 </select>
               </label>
 
-              <label className="grid gap-1 text-xs font-medium text-mist-300">
+              <label className="grid gap-1 text-xs font-medium text-fg-soft">
                 Số lượng yêu cầu *
                 <input
                   type="number"
@@ -471,7 +474,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                 />
               </label>
 
-              <label className="grid gap-1 text-xs font-medium text-mist-300">
+              <label className="grid gap-1 text-xs font-medium text-fg-soft">
                 Đơn vị tính
                 <input
                   value={editUnitLabel}
@@ -481,7 +484,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
               </label>
             </div>
 
-            <label className="grid gap-1 text-xs font-medium text-mist-300">
+            <label className="grid gap-1 text-xs font-medium text-fg-soft">
               Ngày kết thúc
               <input
                 type="date"
@@ -492,10 +495,10 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
             </label>
 
             <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-mist-300">
+              <span className="block text-xs font-medium text-fg-soft">
                 Nhân sự phụ trách ({editAssigneeIds.length}) *
               </span>
-              <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-ink-700 bg-ink-900/60 p-2">
+              <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-line bg-subtle/60 p-2">
                 {staffOptions.map((u) => {
                   const active = editAssigneeIds.includes(u._id)
                   return (
@@ -505,8 +508,8 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                       onClick={() => toggleEditAssignee(u._id)}
                       className={`rounded-lg px-2.5 py-1 text-xs transition ${
                         active
-                          ? 'bg-rev/20 font-medium text-rev ring-1 ring-rev/50'
-                          : 'bg-ink-800 text-mist-300 hover:bg-ink-700'
+                          ? 'bg-success/20 font-medium text-success ring-1 ring-success/50'
+                          : 'bg-surface text-fg-soft hover:bg-hover'
                       }`}
                     >
                       {u.displayName || u.username}
@@ -516,20 +519,21 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-ink-700 pt-3">
+            <div className="flex justify-end gap-2 border-t border-line pt-3">
               <button
                 type="button"
                 onClick={() => setEditingTarget(null)}
-                className="btn btn-ghost text-xs"
+                className="gap-1.5 btn btn-ghost text-xs"
               >
-                Hủy
+                <IconX className="size-4 shrink-0" aria-hidden />
+                <span>Hủy</span>
               </button>
               <button
                 type="submit"
                 disabled={submitting || !editTitle.trim() || editAssigneeIds.length === 0}
-                className="btn btn-primary px-4 text-xs"
-              >
-                {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
+                className="gap-1.5 btn btn-primary px-4 text-xs" title={submitting ? 'Đang lưu...' : 'Lưu thay đổi'}>
+                <IconSave className="size-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">{submitting ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
               </button>
             </div>
           </form>
@@ -556,21 +560,21 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
           onClose={() => setViewingTargetId(null)}
         >
           {viewingTarget.logs.length === 0 ? (
-            <p className="text-xs text-mist-400">Chưa có lần nộp nào trong kỳ này.</p>
+            <p className="text-xs text-fg-muted">Chưa có lần nộp nào trong kỳ này.</p>
           ) : (
             <ul className="space-y-2.5">
               {viewingTarget.logs.map((log) => (
                 <li
                   key={log._id}
-                  className="rounded-xl border border-ink-700/80 bg-ink-900/60 p-3 text-xs"
+                  className="rounded-xl border border-line/80 bg-subtle/60 p-3 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-mist-100">
+                    <span className="font-semibold text-fg">
                       {log.submittedBy?.displayName || log.submittedBy?.username || 'Nhân sự'} (+
                       {log.quantity} {viewingTarget.unitLabel})
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-mist-400">
+                      <span className="text-[11px] text-fg-muted">
                         {new Date(log.createdAt).toLocaleString('vi-VN')}
                       </span>
                       {canDeleteLog(log) && (
@@ -578,9 +582,10 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                           type="button"
                           disabled={submitting}
                           onClick={() => void handleDeleteLog(viewingTarget, log)}
-                          className="btn btn-danger px-2 py-0.5 text-[11px]"
+                          className="gap-1.5 btn btn-danger px-2 py-0.5 text-[11px]"
                         >
-                          Xóa
+                          <IconTrash2 className="size-4 shrink-0" aria-hidden />
+                          <span>Xóa</span>
                         </button>
                       )}
                     </div>
@@ -591,15 +596,15 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                         href={log.proofUrl}
                         target="_blank"
                         rel="noreferrer noopener"
-                        className="mt-1 block truncate text-sky-400 hover:underline"
+                        className="mt-1 block truncate text-primary hover:underline"
                       >
                         {log.proofUrl}
                       </a>
                     ) : (
                       // Dữ liệu cũ có thể không phải http(s): chỉ hiển thị chữ, không cho bấm
-                      <span className="mt-1 block truncate text-mist-300">{log.proofUrl}</span>
+                      <span className="mt-1 block truncate text-fg-soft">{log.proofUrl}</span>
                     ))}
-                  {log.note && <p className="mt-1 text-mist-300">{log.note}</p>}
+                  {log.note && <p className="mt-1 text-fg-soft">{log.note}</p>}
                 </li>
               ))}
             </ul>

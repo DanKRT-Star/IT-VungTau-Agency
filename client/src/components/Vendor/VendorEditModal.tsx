@@ -1,3 +1,4 @@
+import { Save as IconSave, X as IconX } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -93,7 +94,7 @@ function VendorEditForm({ vendor, onClose }: EditFormProps) {
             {...register('name')}
             className="field"
           />
-          {errors.name && <p className="mt-1 text-xs text-red-400">{errors.name.message}</p>}
+          {errors.name && <p className="mt-1 text-xs text-danger">{errors.name.message}</p>}
         </div>
 
         <div>
@@ -106,7 +107,7 @@ function VendorEditForm({ vendor, onClose }: EditFormProps) {
             className="field"
           />
           {errors.taxCode && (
-            <p className="mt-1 text-xs text-red-400">{errors.taxCode.message}</p>
+            <p className="mt-1 text-xs text-danger">{errors.taxCode.message}</p>
           )}
         </div>
 
@@ -123,11 +124,13 @@ function VendorEditForm({ vendor, onClose }: EditFormProps) {
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="btn btn-ghost text-sm">
-            Hủy
+          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+            <IconX className="size-4 shrink-0" aria-hidden />
+            <span>Hủy</span>
           </button>
-          <button type="submit" disabled={loading} className="btn btn-primary text-sm">
-            {loading ? 'Đang lưu...' : 'Lưu thay đổi'}
+          <button type="submit" disabled={loading} className="gap-1.5 btn btn-primary text-sm" title={loading ? 'Đang lưu...' : 'Lưu thay đổi'}>
+            <IconSave className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">{loading ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
           </button>
         </div>
       </form>

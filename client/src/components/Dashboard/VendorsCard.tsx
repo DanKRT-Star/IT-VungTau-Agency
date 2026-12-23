@@ -21,8 +21,8 @@ export function VendorsCard({ data }: { data: StatsOverview }) {
           <tbody className="table-body">
             {data.vendors.map((v, i) => (
               <tr key={v.id} className={rowCls} style={idx(i)}>
-                <td className="w-full py-2 font-medium text-mist-100">{v.name}</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap text-mist-300 tabular-nums">
+                <td className="w-full py-2 font-medium text-fg">{v.name}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap text-fg-soft tabular-nums">
                   <Money value={v.revenue} />
                 </td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">

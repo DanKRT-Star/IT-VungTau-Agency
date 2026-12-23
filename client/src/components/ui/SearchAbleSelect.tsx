@@ -162,7 +162,7 @@ export function SearchableSelect({
             if (!isOpen) setIsOpen(true)
             if (value) onChange('')
           }}
-          className={`field pr-12 ${isOpen ? 'border-info ring-2 ring-info/25' : ''}`}
+          className={`field pr-12 ${isOpen ? 'border-primary ring-2 ring-primary/25' : ''}`}
         />
 
         <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
@@ -172,15 +172,15 @@ export function SearchableSelect({
               tabIndex={-1}
               onClick={() => handleSelect(null)}
               aria-label="Xóa lựa chọn"
-              className="rounded px-1 text-xs text-mist-400 transition-colors hover:bg-ink-700 hover:text-mist-100"
+              className="rounded px-1 text-xs text-fg-muted transition-colors hover:bg-hover hover:text-fg"
             >
               ✕
             </button>
           )}
           <span
             aria-hidden="true"
-            className={`pointer-events-none text-[10px] text-mist-400 transition-transform duration-150 ${
-              isOpen ? 'rotate-180 text-info' : ''
+            className={`pointer-events-none text-[10px] text-fg-muted transition-transform duration-150 ${
+              isOpen ? 'rotate-180 text-primary' : ''
             }`}
           >
             ▼
@@ -192,18 +192,18 @@ export function SearchableSelect({
         <ul
           ref={listRef}
           role="listbox"
-          className="scroll-dark absolute z-40 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-ink-600 bg-ink-800 p-1 text-sm shadow-2xl ring-1 ring-ink-700"
+          className="scroll-dark absolute z-40 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-line-strong bg-surface p-1 text-sm shadow-2xl ring-1 ring-line"
         >
           <li
             role="option"
             aria-selected={!value}
             onClick={() => handleSelect(null)}
-            className="cursor-pointer rounded-lg px-3 py-2 text-xs text-mist-400 transition-colors hover:bg-ink-900 hover:text-mist-100"
+            className="cursor-pointer rounded-lg px-3 py-2 text-xs text-fg-muted transition-colors hover:bg-subtle hover:text-fg"
           >
             {emptyOptionLabel}
           </li>
 
-          <div className="my-1 border-t border-ink-700" />
+          <div className="my-1 border-t border-line" />
 
           {filteredOptions.length > 0 ? (
             filteredOptions.map((opt, idx) => {
@@ -219,10 +219,10 @@ export function SearchableSelect({
                   onClick={() => handleSelect(opt)}
                   className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 transition-colors ${
                     isSelected
-                      ? 'bg-info/15 font-semibold text-info'
+                      ? 'bg-primary/15 font-semibold text-primary'
                       : isHighlighted
-                        ? 'bg-ink-900 text-rev'
-                        : 'text-mist-100'
+                        ? 'bg-subtle text-success'
+                        : 'text-fg'
                   }`}
                 >
                   <div className="min-w-0">
@@ -230,7 +230,7 @@ export function SearchableSelect({
                     {opt.subLabel && (
                       <div
                         className={`truncate text-xs ${
-                          isSelected ? 'text-info/80' : 'text-mist-400'
+                          isSelected ? 'text-primary/80' : 'text-fg-muted'
                         }`}
                       >
                         {opt.subLabel}
@@ -239,7 +239,7 @@ export function SearchableSelect({
                   </div>
 
                   {isSelected && (
-                    <span aria-hidden="true" className="shrink-0 text-xs font-bold text-info">
+                    <span aria-hidden="true" className="shrink-0 text-xs font-bold text-primary">
                       ✓
                     </span>
                   )}
@@ -247,7 +247,7 @@ export function SearchableSelect({
               )
             })
           ) : (
-            <li className="px-3 py-3 text-center text-xs text-mist-400">
+            <li className="px-3 py-3 text-center text-xs text-fg-muted">
               {noResultsText}
             </li>
           )}

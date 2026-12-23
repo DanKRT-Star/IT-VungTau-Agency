@@ -6,7 +6,7 @@ import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
 import { processExpirationReminders } from '#jobs/expirationReminderJob.js'
-import { fail, send } from '#utils/response.js'
+import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import {
@@ -48,16 +48,16 @@ import {
 // lưu trong một transaction rồi ghi audit từng gói.
 const executeRenewals = async (req, res, { project, customer, entries }) => {
   const now = new Date()
+  const reason = readReason(req.body)
+  const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
   const duplicated = entries.find(({ item, duration }) => isDuplicateRenewal(item, duration, now))
   if (duplicated) {
     return fail(
       res,
       StatusCodes.CONFLICT,
-      `Gói "${duplicated.item.packageName}" vừa được gia hạn xong, vui lòng tải lại trang trước khi thao tác tiếp`
+      `Gói "${duplicated.item.packageName}" vừa được gia hạn, vui lòng tải lại trang để kiểm tra`
     )
   }
-  const reason = readReason(req.body)
-  const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
   // Gia hạn tính theo giá hiện hành của gói trong danh mục, không dùng giá lúc mua
   const pricings = await Promise.all(entries.map(({ item }) => resolveRenewalPricing(item)))
   const results = entries.map(({ item, duration }, index) =>
@@ -362,8 +362,6 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
       event.previousEndDate &&
       new Date(event.previousEndDate).getTime() === previousEnd.getTime()
   )
-  // CHURN của kỳ vừa bị gỡ (hết hạn sau lần gia hạn) không còn đúng nữa nên phải thay bằng ADJUSTMENT rỗng
-  const staleChurnEvents = findChurnEventsOfPeriod(activeEvents, itemId, [newEnd])
   const addedTotal = Math.round(addVat(serviceCycleAmounts(renewal).revenue, renewal.vatRate))
   const packageName = item.packageName
   const duration = renewal.duration
@@ -394,6 +392,32 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
   let invoiceResult = null
   await mongoose.connection.transaction(async (session) => {
     await project.save({ session })
+
+    // Gói đã hết hạn tiếp sau lần gia hạn này: CHURN của kỳ bị hủy cũng phải bỏ, nếu không sẽ tính churn hai lần
+    const staleChurns = findChurnEventsOfPeriod(activeEvents, itemId, [newEnd])
+    if (staleChurns.length > 0) {
+      const copies = buildSupersededEventCopies(
+        staleChurns,
+        {
+          projectId: project._id,
+          projectName: project.projectName,
+          customerId: project.customerId,
+          customerName: customer.fullName,
+        },
+        new Map(staleChurns.map((event) => [String(event._id), { lines: [] }]))
+      )
+      await FinancialEvent.insertMany(
+        copies.map((copy) => ({
+          ...copy,
+          eventType: 'ADJUSTMENT',
+          isInitial: false,
+          invoiceId: null,
+          serviceItemId: null,
+          previousEndDate: null,
+        })),
+        { session }
+      )
+    }
 
     if (renewalEvent) {
       // Sổ cái bất biến: thay sự kiện gia hạn bằng một ADJUSTMENT rỗng (không còn dòng doanh thu / chi phí)
@@ -433,27 +457,6 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
           session,
         })
       }
-    }
-
-    if (staleChurnEvents.length > 0) {
-      const copies = buildSupersededEventCopies(
-        staleChurnEvents,
-        {
-          projectId: project._id,
-          projectName: project.projectName,
-          customerId: project.customerId,
-          customerName: customer.fullName,
-        },
-        new Map(staleChurnEvents.map((event) => [String(event._id), { lines: [] }]))
-      ).map((copy) => ({
-        ...copy,
-        eventType: 'ADJUSTMENT',
-        isInitial: false,
-        invoiceId: null,
-        serviceItemId: null,
-        previousEndDate: null,
-      }))
-      await FinancialEvent.insertMany(copies, { session })
     }
   })
 
@@ -672,7 +675,8 @@ const runReminderCheck = asyncHandler(async (req, res) => {
     s.autoCancelled && `${s.autoCancelled} dự án tự chuyển sang đã hủy`,
   ].filter(Boolean)
 
-  return send(res, {
+  return res.status(StatusCodes.OK).json({
+    success: true,
     message: parts.join(', '),
     data: s,
   })
