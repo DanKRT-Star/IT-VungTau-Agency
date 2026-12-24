@@ -85,6 +85,7 @@ export const buildSupersededEventCopies = (activeEvents, ctx, overridesById = ne
       customerName: ctx.customerName || '',
       invoiceId: event.invoiceId ?? null,
       supersedes: event._id,
+      voidsInvoiceId: event.voidsInvoiceId ?? null,
       eventType: event.eventType,
       isInitial: Boolean(event.isInitial),
       occurredAt: event.occurredAt,

@@ -54,6 +54,7 @@ import {
   attachRenewalPricing,
   resolveCatalogItems,
 } from '#services/projectService.js'
+import { UNCOLLECTED_STATUSES } from '#services/invoiceVoidService.js'
 import { getLinkedWorkspace } from '#services/workspaceService.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -168,10 +169,8 @@ const createProject = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Giảm giá không được lớn hơn tổng hóa đơn')
   }
 
-  // Không có phí làm web và không có gói nào ngay từ đầu: dự án nháp
-  if (Number(base.websiteDevFee ?? 0) <= 0 && normalizedItems.length === 0) {
-    base.status = 'DRAFT'
-  }
+  // Dự án mới ở trạng thái nháp, chỉ chuyển ACTIVE khi xác nhận đã thu tiền hóa đơn
+  base.status = 'DRAFT'
 
   // FE hỏi người dùng có muốn tạo workspace liên kết không; mặc định là không
   const wantWorkspace = req.body.createWorkspace === true
@@ -190,6 +189,7 @@ const createProject = asyncHandler(async (req, res) => {
   const initialSale = createInitialSaleEvent(project, soldAt)
   const invoice = new Invoice(buildSaleInvoiceData(project, customer, soldAt))
   invoice.invoiceNumber = makeInvoiceNumber(invoice._id, soldAt)
+  invoice.paymentStatus = 'DRAFT'
   let workspaceId = null
   await mongoose.connection.transaction(async (session) => {
     await project.save({ session })
@@ -686,7 +686,7 @@ const updateProject = asyncHandler(async (req, res) => {
       // Legacy non-empty adjustments may already be reflected in the project
       // snapshot. Rebuilding SALE on top of them could double-count. Do not
       // silently erase them or guess: require reconciliation first.
-      if (financialValuesChanged && activeEvents.some(ev => ev.eventType === 'ADJUSTMENT' && ev.lines?.length)) {
+      if (financialValuesChanged && activeEvents.some(ev => ev.eventType === 'ADJUSTMENT' && !ev.voidsInvoiceId && ev.lines?.length)) {
         const error = new Error('Dự án có bút toán điều chỉnh tài chính cần đối soát trước khi sửa giá trị')
         error.status = StatusCodes.CONFLICT
         throw error
@@ -933,6 +933,14 @@ const buildDeleteProjectAuditDetails = (project) => ({
   ],
 })
 
+const uncollectedInvoiceFilter = (projectId) => ({
+  projectId,
+  paymentStatus: { $in: UNCOLLECTED_STATUSES },
+  total: { $gt: 0 },
+})
+const UNCOLLECTED_DELETE_REASON =
+  'Dự án còn hóa đơn chưa thu tiền. Hãy xác nhận thu tiền hoặc hủy dự án trước khi xóa'
+
 const deleteProject = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
@@ -942,7 +950,9 @@ const deleteProject = asyncHandler(async (req, res) => {
   if (!project) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
   }
-  const blockReason = getDeleteProjectBlockReason(project)
+  const blockReason =
+    getDeleteProjectBlockReason(project) ||
+    ((await Invoice.exists(uncollectedInvoiceFilter(project._id))) ? UNCOLLECTED_DELETE_REASON : null)
   if (blockReason) {
     return fail(res, StatusCodes.CONFLICT, blockReason)
   }
@@ -986,6 +996,9 @@ const bulkDeleteProjects = asyncHandler(async (req, res) => {
   const deletable = []
   const failed = [...invalidFailures]
   const now = new Date()
+  const withDebt = new Set(
+    (await Invoice.distinct('projectId', uncollectedInvoiceFilter({ $in: objectIds }))).map(String)
+  )
 
   for (const id of validIds) {
     const project = projectMap.get(id)
@@ -993,7 +1006,9 @@ const bulkDeleteProjects = asyncHandler(async (req, res) => {
       failed.push({ id, name: id, reason: 'Không tìm thấy dự án' })
       continue
     }
-    const blockReason = getDeleteProjectBlockReason(project, now)
+    const blockReason =
+      getDeleteProjectBlockReason(project, now) ||
+      (withDebt.has(id) ? UNCOLLECTED_DELETE_REASON : null)
     if (blockReason) {
       failed.push({
         id,

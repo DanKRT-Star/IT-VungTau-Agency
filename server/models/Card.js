@@ -48,6 +48,8 @@ const cardSchema = new mongoose.Schema(
     order: { type: Number, required: true },
     assignees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     tasks: { type: [taskItemSchema], default: [] },
+    // Task đã hoàn thành bị "xóa" được chuyển vào đây: ẩn khỏi thẻ nhưng vẫn tính KPI
+    archivedTasks: { type: [taskItemSchema], default: [] },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   },
   { timestamps: true }

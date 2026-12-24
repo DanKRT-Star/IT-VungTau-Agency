@@ -1,6 +1,9 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
+import Invoice from '#models/Invoice.js'
+import Customer from '#models/Customer.js'
+import { restoreVoidedInvoices, voidUncollectedInvoices } from '#services/invoiceVoidService.js'
 import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
@@ -76,7 +79,7 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     _id: req.projectAccess.projectId,
     archivedAt: null,
   })
-    .select('projectName status completedAt leadId completedLeadId')
+    .select('projectName status completedAt leadId completedLeadId customerId')
     .lean()
   if (!current) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
 
@@ -102,6 +105,26 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập lý do')
   }
 
+  // Còn hóa đơn nháp thì chỉ được kích hoạt bằng cách xác nhận thu tiền
+  if (
+    current.status === 'DRAFT' &&
+    nextStatus === 'ACTIVE' &&
+    (await Invoice.exists({ projectId: current._id, paymentStatus: 'DRAFT', total: { $gt: 0 } }))
+  ) {
+    return fail(res, StatusCodes.CONFLICT, 'Hãy xác nhận thu tiền hóa đơn để kích hoạt dự án')
+  }
+  // Mở lại dự án đã hủy mà hóa đơn trước đó còn là nháp: về lại nháp, chờ thu tiền
+  const targetStatus =
+    current.status === 'CANCELLED' &&
+    (await Invoice.exists({
+      projectId: current._id,
+      paymentStatus: 'VOID',
+      statusBeforeVoid: 'DRAFT',
+      total: { $gt: 0 },
+    }))
+      ? 'DRAFT'
+      : nextStatus
+
   const now = new Date()
   const completedAt =
     nextStatus === 'COMPLETED'
@@ -116,7 +139,7 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
         ? null
         : (current.completedLeadId ?? null)
   const fromLabel = PROJECT_STATUS_LABELS[current.status]
-  const toLabel = PROJECT_STATUS_LABELS[nextStatus]
+  const toLabel = PROJECT_STATUS_LABELS[targetStatus]
 
   let updated
   try {
@@ -124,12 +147,12 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
   updated = await Project.findOneAndUpdate(
     { _id: current._id, status: current.status },
     {
-      $set: { status: nextStatus, completedAt, completedLeadId, autoPaused: false },
+      $set: { status: targetStatus, completedAt, completedLeadId, autoPaused: false },
       $inc: { __v: 1 },
       $push: {
         statusHistory: {
           from: current.status,
-          to: nextStatus,
+          to: targetStatus,
           at: now,
           by: req.user._id,
           byName: req.user.displayName || '',
@@ -150,10 +173,17 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     throw error
   }
 
-  if (nextStatus === 'CANCELLED') {
-    await markItemsCancelledWithProject(current._id, now, session)
-  } else if (current.status === 'CANCELLED') {
-    await restoreItemsCancelledWithProject(current._id, session)
+  let invoiceChanges = []
+  if (nextStatus === 'CANCELLED' || current.status === 'CANCELLED') {
+    const customer = await Customer.findById(current.customerId).select('fullName').session(session).lean()
+    const context = { project: current, customerName: customer?.fullName, now, session }
+    if (nextStatus === 'CANCELLED') {
+      await markItemsCancelledWithProject(current._id, now, session)
+      invoiceChanges = await voidUncollectedInvoices(context)
+    } else {
+      await restoreItemsCancelledWithProject(current._id, session)
+      invoiceChanges = await restoreVoidedInvoices(context)
+    }
   }
 
   await recordAuditLog({
@@ -164,7 +194,14 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     targetId: current._id,
     targetName: current.projectName,
     summary: `Đổi trạng thái dự án "${current.projectName}": ${fromLabel} → ${toLabel}`,
-    details: { from: current.status, to: nextStatus, reason },
+    details: {
+      from: current.status,
+      to: targetStatus,
+      reason,
+      ...(invoiceChanges.length
+        ? { [nextStatus === 'CANCELLED' ? 'voidedInvoices' : 'restoredInvoices']: invoiceChanges }
+        : {}),
+    },
   })
 
     })

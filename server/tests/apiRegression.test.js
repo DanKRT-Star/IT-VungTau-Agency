@@ -69,6 +69,8 @@ describe('Quy tắc nghiệp vụ qua API', () => {
     })
     assert.equal(res.status, 201, res.body.message)
     project = await model('Project').findOne()
+    // Coi như đã thu tiền: dự án đang hoạt động
+    await model('Project').collection.updateMany({}, { $set: { status: 'ACTIVE' } })
     const past = new Date(Date.now() - 70 * 24 * 60 * 60 * 1000)
     await model('FinancialEvent').collection.updateMany({}, { $set: { occurredAt: past } })
     await model('Invoice').collection.updateMany({}, { $set: { issuedAt: past, paymentStatus: 'PAID' } })

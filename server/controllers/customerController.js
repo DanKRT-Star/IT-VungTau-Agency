@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
+import { UNCOLLECTED_STATUSES } from '#services/invoiceVoidService.js'
 import { countOpenBalancesByCustomer } from '#services/invoiceBalanceService.js'
 import Project from '#models/Project.js'
 import User from '#models/User.js'
@@ -288,10 +289,10 @@ const updateCustomer = asyncHandler(async (req, res) => {
   if (invoiceFieldsChanged) {
     await mongoose.connection.transaction(async (session) => {
       await customer.save({ session }) // chạy đầy đủ validator có điều kiện + pre('validate')
-      // Chỉ đồng bộ sang hóa đơn UNPAID; hóa đơn PAID giữ nguyên snapshot tại thời điểm thu tiền
+      // Chỉ đồng bộ sang hóa đơn chưa thu (DRAFT, UNPAID); hóa đơn PAID giữ nguyên snapshot tại thời điểm thu tiền
       const unpaidInvoices = await Invoice.find({
         customerId: customer._id,
-        paymentStatus: 'UNPAID',
+        paymentStatus: { $in: UNCOLLECTED_STATUSES },
       }).session(session)
       for (const invoice of unpaidInvoices) {
         applyCustomerSnapshotToInvoice(invoice, customer)
@@ -343,7 +344,7 @@ const deleteCustomer = asyncHandler(async (req, res) => {
   // Chỉ cho xóa khi khách hàng không còn dự án nào (kể cả dự án đã lưu trữ) và không còn hóa đơn UNPAID
   const [projectCount, unpaidInvoiceCount, openBalances] = await Promise.all([
     Project.countDocuments({ customerId: customer._id }),
-    Invoice.countDocuments({ customerId: customer._id, paymentStatus: 'UNPAID' }),
+    Invoice.countDocuments({ customerId: customer._id, paymentStatus: { $in: UNCOLLECTED_STATUSES }, total: { $gt: 0 } }),
     countOpenBalancesByCustomer([customer._id]),
   ])
   const blockReason = getDeleteCustomerBlockReason({
@@ -387,7 +388,7 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
             { $group: { _id: '$customerId', count: { $sum: 1 } } },
           ]),
           Invoice.aggregate([
-            { $match: { customerId: { $in: objectIds }, paymentStatus: 'UNPAID' } },
+            { $match: { customerId: { $in: objectIds }, paymentStatus: { $in: UNCOLLECTED_STATUSES }, total: { $gt: 0 } } },
             { $group: { _id: '$customerId', count: { $sum: 1 } } },
           ]),
           countOpenBalancesByCustomer(objectIds),

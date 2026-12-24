@@ -23,7 +23,8 @@ describe('Project API', () => {
         service = await createService()
     })
 
-    const createProject = async (extra = {}) => {
+    // collect: xác nhận thu tiền để dự án chuyển sang đang hoạt động
+    const createProject = async (extra = {}, { collect = true } = {}) => {
         const response = await pm.post(URL, {
             customerId: String(customer._id),
             projectName: 'Website ABC',
@@ -31,7 +32,11 @@ describe('Project API', () => {
             serviceItems: [serviceItemOf(service)],
             ...extra,
         })
-        return expectStatus(response, 201).data
+        const project = expectStatus(response, 201).data
+        if (!collect) return project
+        const invoice = await Invoice.findOne({ projectId: project._id })
+        expectStatus(await pm.patch(`/api/v1/invoices/${invoice._id}/payment-status`, { paymentStatus: 'PAID' }), 200)
+        return expectStatus(await pm.get(`${URL}/${project._id}`), 200).data
     }
 
     const itemUrl = (project, action = '') =>
@@ -121,8 +126,8 @@ describe('Project API', () => {
     })
 
     it('should delete and bulk delete draft projects', async () => {
-        const first = await createProject({ websiteDevFee: 0, serviceItems: [] })
-        const second = await createProject({ websiteDevFee: 0, serviceItems: [] })
+        const first = await createProject({ websiteDevFee: 0, serviceItems: [] }, { collect: false })
+        const second = await createProject({ websiteDevFee: 0, serviceItems: [] }, { collect: false })
 
         expectStatus(await admin.delete(`${URL}/${first._id}`), 200)
         expectStatus(await admin.post(`${URL}/bulk-delete`, { ids: [second._id] }), 200)

@@ -41,6 +41,9 @@ const renewalSchema = new mongoose.Schema({
   renewedAt: { type: Date, default: Date.now },
   previousEndDate: { type: Date },
   newEndDate: { type: Date },
+  // Yêu cầu hủy bị lần gia hạn này bỏ đi, để khôi phục nếu lần gia hạn bị xóa (nhập nhầm)
+  previousCancelRequestedAt: { type: Date, default: null },
+  previousCancelReason: { type: String, default: '' },
 })
 
 const projectServiceItemSchema = new mongoose.Schema({

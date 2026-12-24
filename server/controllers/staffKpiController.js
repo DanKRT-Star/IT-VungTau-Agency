@@ -117,16 +117,18 @@ const loadDevKpi = async (userId, from, to, now) => {
       .select('workspaceId boardId columnId deadline assignees tasks')
       .lean(),
     Card.find({
-      tasks: {
-        $elemMatch: {
-          isDone: true,
-          completedAt: inRange,
-          $or: [{ assigneeId: userId }, { assigneeId: null, completedBy: userId }],
+      $or: ['tasks', 'archivedTasks'].map((field) => ({
+        [field]: {
+          $elemMatch: {
+            isDone: true,
+            completedAt: inRange,
+            $or: [{ assigneeId: userId }, { assigneeId: null, completedBy: userId }],
+          },
         },
-      },
+      })),
     })
       .setOptions({ withArchived: true })
-      .select('workspaceId tasks')
+      .select('workspaceId tasks archivedTasks')
       .lean(),
     CardComment.countDocuments({ authorId: userId, createdAt: inRange }),
     loadPresenceIntervals(userId, from, to, now),
@@ -146,7 +148,7 @@ const loadDevKpi = async (userId, from, to, now) => {
   let tasksDone = 0
   for (const card of taskCardsRaw) {
     if (!stateById.has(String(card.workspaceId))) continue
-    for (const task of card.tasks || []) {
+    for (const task of [...(card.tasks || []), ...(card.archivedTasks || [])]) {
       if (
         task.isDone &&
         task.completedAt &&
@@ -227,9 +229,12 @@ const loadPmKpi = async (userId, from, to, now) => {
     Card.countDocuments({ workspaceId: { $in: allIds }, completedAt: inRange }).setOptions({
       withArchived: true,
     }),
-    Card.find({ workspaceId: { $in: allIds }, 'tasks.completedAt': inRange })
+    Card.find({
+      workspaceId: { $in: allIds },
+      $or: [{ 'tasks.completedAt': inRange }, { 'archivedTasks.completedAt': inRange }],
+    })
       .setOptions({ withArchived: true })
-      .select('tasks.isDone tasks.completedAt')
+      .select('tasks.isDone tasks.completedAt archivedTasks.isDone archivedTasks.completedAt')
       .lean(),
     FinancialEvent.find(activeLedgerFilter)
       .select('eventType occurredAt previousEndDate serviceItemId lines.serviceItemId leadId')
@@ -243,7 +248,7 @@ const loadPmKpi = async (userId, from, to, now) => {
 
   let teamTasksDone = 0
   for (const card of teamTaskCards) {
-    for (const task of card.tasks || []) {
+    for (const task of [...(card.tasks || []), ...(card.archivedTasks || [])]) {
       if (task.isDone && task.completedAt && task.completedAt >= from && task.completedAt < to) {
         teamTasksDone += 1
       }

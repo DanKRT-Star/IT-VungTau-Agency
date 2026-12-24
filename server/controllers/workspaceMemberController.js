@@ -34,6 +34,20 @@ const validateRoleForUser = (role, user) => {
   return null
 }
 
+const LAST_LEAD_MESSAGE =
+  'Đây là Lead duy nhất của workspace, hãy chỉ định Lead khác trước (hoặc nhờ quản trị viên)'
+
+// Gọi trong transaction. Ghi vào workspace trước để hai Lead cùng rời một lúc bị xung đột ghi
+const isLastLead = async (workspaceId, row, session) => {
+  await Workspace.updateOne({ _id: workspaceId }, { $inc: { __v: 1 } }, { session })
+  if (row.role !== 'LEAD') return false
+  const others = await WorkspaceMember.find({ workspaceId, role: 'LEAD', _id: { $ne: row._id } })
+    .populate('userId', 'isActive')
+    .session(session)
+    .lean()
+  return !others.some((other) => other.userId && other.userId.isActive !== false)
+}
+
 // GET /workspace/:id/members
 // Chỉ admin / lead thấy email thành viên
 const listMembers = asyncHandler(async (req, res) => {
@@ -119,8 +133,15 @@ const updateMemberRole = asyncHandler(async (req, res) => {
 
   if (row.role !== nextRole) {
     const previousRole = row.role
-    row.role = nextRole
-    await row.save()
+    let blocked = false
+    await mongoose.connection.transaction(async (session) => {
+      const current = await WorkspaceMember.findById(row._id).session(session)
+      blocked = req.workspaceAccess.role !== 'ADMIN' && (await isLastLead(workspaceId, current, session))
+      if (blocked) return
+      current.role = nextRole
+      await current.save({ session })
+    })
+    if (blocked) return fail(res, StatusCodes.CONFLICT, LAST_LEAD_MESSAGE)
     await logMemberAction(
       req,
       'WORKSPACE_MEMBER_ROLE_UPDATE',
@@ -139,10 +160,15 @@ const removeMember = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thành viên trong workspace')
   }
 
-  const removed = await WorkspaceMember.findOneAndDelete({
-    _id: req.params.memberId,
-    workspaceId,
+  let removed = null
+  let blocked = false
+  await mongoose.connection.transaction(async (session) => {
+    removed = await WorkspaceMember.findOne({ _id: req.params.memberId, workspaceId }).session(session)
+    if (!removed) return
+    blocked = req.workspaceAccess.role !== 'ADMIN' && (await isLastLead(workspaceId, removed, session))
+    if (!blocked) await removed.deleteOne({ session })
   })
+  if (blocked) return fail(res, StatusCodes.CONFLICT, LAST_LEAD_MESSAGE)
   if (!removed) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thành viên trong workspace')
 
   // Gỡ người này khỏi các thẻ / task trong bảng. completedAssignees giữ nguyên để KPI cũ không đổi.
@@ -150,7 +176,7 @@ const removeMember = asyncHandler(async (req, res) => {
   await Card.updateMany(
     { workspaceId, 'tasks.assigneeId': removed.userId },
     { $set: { 'tasks.$[t].assigneeId': null } },
-    { arrayFilters: [{ 't.assigneeId': removed.userId }] }
+    { arrayFilters: [{ 't.assigneeId': removed.userId, 't.isDone': { $ne: true } }] }
   )
 
   // Tra tên riêng (không populate) để vẫn ghi log được nếu tài khoản không còn tồn tại

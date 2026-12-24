@@ -1,4 +1,5 @@
 import Workspace from '#models/Workspace.js'
+import User from '#models/User.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
 import Card from '#models/Card.js'
@@ -80,6 +81,16 @@ export const getWorkspaceMembersList = async (workspaceId, { includeEmail = true
   }))
 }
 
+// PM phụ trách dự án phải vào được workspace liên kết: thêm (hoặc nâng) thành Lead
+export const ensureProjectLeadMember = async (workspaceId, leadId, actorId = null) => {
+  if (!leadId || !(await User.exists({ _id: leadId, isActive: true, permissions: 'project.lead' }))) return
+  await WorkspaceMember.updateOne(
+    { workspaceId, userId: leadId },
+    { $set: { role: 'LEAD' }, $setOnInsert: { addedBy: actorId } },
+    { upsert: true }
+  )
+}
+
 // Workspace đang liên kết với dự án (null nếu chưa có). Dùng cho GET /projects/:id
 export const getLinkedWorkspace = (projectId) =>
   Workspace.findOne({ projectId, archivedAt: null }).select('name').lean()
@@ -95,6 +106,7 @@ export const completedWorkFilter = (workspaceId) => ({
   $or: [
     { completedAt: { $ne: null } },
     { tasks: { $elemMatch: { completedAt: { $ne: null } } } },
+    { 'archivedTasks.0': { $exists: true } },
   ],
 })
 

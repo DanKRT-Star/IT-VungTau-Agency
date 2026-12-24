@@ -120,6 +120,8 @@ const executeRenewals = async (req, res, { project, customer, entries }) => {
   return respondWithProject(res, project._id)
 }
 
+const DUPLICATE_ADD_WINDOW_MS = 10 * 1000
+
 // POST /projects/:id/items   body: { items: [...], reason? }
 const addServiceItems = asyncHandler(async (req, res) => {
   const project = await Project.findOne({ _id: req.params.id, archivedAt: null })
@@ -169,6 +171,25 @@ const addServiceItems = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, refError)
   }
 
+  // Bấm đúp / gửi lại: cùng gói, cùng tên, cùng thời lượng vừa được thêm vài giây trước
+  const duplicated = normalizedItems.find((next) =>
+    project.serviceItems.some(
+      (item) =>
+        item.isInitial === false &&
+        now - item._id.getTimestamp() < DUPLICATE_ADD_WINDOW_MS &&
+        String(item.packageId) === String(next.packageId) &&
+        item.packageName === next.packageName &&
+        Number(item.duration) === Number(next.duration)
+    )
+  )
+  if (duplicated) {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      `Gói "${duplicated.packageName}" vừa được thêm, vui lòng tải lại trang để kiểm tra`
+    )
+  }
+
   const startIndex = project.serviceItems.length
   project.serviceItems.push(...normalizedItems)
   const addedItems = project.serviceItems.slice(startIndex)
@@ -194,6 +215,8 @@ const addServiceItems = asyncHandler(async (req, res) => {
 
   const invoice = new Invoice(buildAddedItemsInvoiceData(project, customer, addedItems, now))
   invoice.invoiceNumber = makeInvoiceNumber(invoice._id, now)
+  // Dự án còn chờ thu tiền thì hóa đơn gói thêm cũng là nháp
+  if (project.status === 'DRAFT') invoice.paymentStatus = 'DRAFT'
   const saleEvents = addedItems.map((item) => {
     const event = createServiceSaleEvent(item, project.customerId, now)
     event.invoiceId = invoice._id
@@ -388,6 +411,13 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
   item.status = previousEnd <= now && churnRecorded ? 'EXPIRED' : 'ACTIVE'
   item.reminders = []
   item.reminder30SentAt = null
+  if (removedRenewal.previousCancelRequestedAt && !item.cancelAtEnd) {
+    item.cancelRequestedAt = removedRenewal.previousCancelRequestedAt
+    item.cancelReason = removedRenewal.previousCancelReason
+    // Kỳ cũ đã hết hạn và đã ghi churn thì hủy luôn, còn lại chạy đến hạn rồi hủy
+    if (item.status === 'EXPIRED') item.status = 'CANCELLED'
+    else item.cancelAtEnd = true
+  }
 
   project.history.push({
     updatedBy,
