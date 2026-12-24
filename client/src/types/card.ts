@@ -16,6 +16,7 @@ export interface CardTaskItem {
   assignee: CardUserSummary | null
   createdBy: CardUserSummary | null
   completedAt: string | null
+  completedBy?: string | null
   createdAt?: string
 }
 

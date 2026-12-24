@@ -1,4 +1,4 @@
-import type { Invoice } from '../../types/invoice'
+import { INVOICE_STATUS_LABELS, type Invoice } from '../../types/invoice'
 import { formatTimestamp } from '../../utils/format'
 import { Badge } from '../ui/Badge'
 import {
@@ -63,7 +63,7 @@ export function InvoiceTable({
                   </div>
                   <div className="flex flex-col items-end gap-1">
                   <Badge tone={invoice.paymentStatus === 'PAID' ? 'success' : 'warning'}>
-                    {invoice.paymentStatus === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán'}
+                    {INVOICE_STATUS_LABELS[invoice.paymentStatus]}
                   </Badge>
                   {balanceLabel(invoice.balance) && (
                     <Badge tone="warning">{balanceLabel(invoice.balance)}</Badge>
@@ -118,7 +118,7 @@ export function InvoiceTable({
                   </Td>
                   <Td>
                     <Badge tone={invoice.paymentStatus === 'PAID' ? 'success' : 'warning'}>
-                      {invoice.paymentStatus === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán'}
+                    {INVOICE_STATUS_LABELS[invoice.paymentStatus]}
                     </Badge>
                     {balanceLabel(invoice.balance) && (
                       <Badge tone="warning">{balanceLabel(invoice.balance)}</Badge>

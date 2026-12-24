@@ -68,6 +68,9 @@ export function CardDetailModal({
     card.assignees.some((u) => u._id === m.userId)
   )
 
+  // Thẻ đã hoàn thành: chỉ quản trị viên được đổi deadline và ước lượng (giữ KPI quá khứ)
+  const planLocked = Boolean(card.completedAt) && projectRole !== 'ADMIN'
+
   const [title, setTitle] = useState(card.title)
   const [description, setDescription] = useState(card.description || '')
   const [deadline, setDeadline] = useState(toDateInputValue(card.deadline))
@@ -189,7 +192,7 @@ export function CardDetailModal({
                   <input
                     type="date"
                     value={deadline}
-                    disabled={!canManageCard}
+                    disabled={!canManageCard || planLocked}
                     onChange={(e) => setDeadline(e.target.value)}
                     className="field h-10 text-xs disabled:opacity-75"
                   />
@@ -203,7 +206,7 @@ export function CardDetailModal({
                     max={1000}
                     step={0.5}
                     value={estimate}
-                    disabled={!canManageCard}
+                    disabled={!canManageCard || planLocked}
                     onChange={(e) => setEstimate(e.target.value)}
                     placeholder={canManageCard ? 'Ví dụ: 8' : '—'}
                     className="field h-10 text-xs disabled:opacity-75"
@@ -284,6 +287,10 @@ export function CardDetailModal({
                       (canManageCard ||
                         isAssignedToCard ||
                         (!!currentUserId && task.assignee?._id === currentUserId))
+                    // Bỏ tick: chỉ người được tính công, PM hoặc quản trị viên
+                    const creditedId = task.assignee?._id ?? task.completedBy
+                    const lockedDone =
+                      task.isDone && !canManageCard && !!creditedId && creditedId !== currentUserId
                     return (
                       <li
                         key={task._id}
@@ -293,7 +300,7 @@ export function CardDetailModal({
                           <input
                             type="checkbox"
                             checked={task.isDone}
-                            disabled={!canToggleThisTask || submitting}
+                            disabled={!canToggleThisTask || lockedDone || submitting}
                             onChange={(e) =>
                               void toggleTaskDone(workspaceId, card._id, task._id, e.target.checked)
                             }

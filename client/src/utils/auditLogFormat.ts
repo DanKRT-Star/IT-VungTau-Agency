@@ -3,7 +3,9 @@ import type { AuditLog, AuditLogFilters } from '../types/auditLog'
 export const AUDIT_PAGE_SIZE = 25
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Nháp',
   UNPAID: 'Chưa thanh toán',
+  VOID: 'Đã hủy',
   PAID: 'Đã thanh toán',
 }
 
