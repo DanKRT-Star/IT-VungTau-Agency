@@ -145,7 +145,7 @@ const addServiceItems = asyncHandler(async (req, res) => {
     const item = pick(rawItem, SERVICE_ITEM_FIELDS)
     const packageName = typeof item.packageName === 'string' ? item.packageName.trim() : ''
     const start = item.startDate ? new Date(item.startDate) : now
-    if (!packageName || Number.isNaN(start.getTime())) {
+    if (Number.isNaN(start.getTime())) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Thông tin gói dịch vụ thêm mới không hợp lệ')
     }
     picked.push({ ...item, packageName, startDate: start })
