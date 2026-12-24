@@ -471,6 +471,8 @@ export const applyRenewal = (project, item, duration, now, reason, updatedBy, pr
     renewedAt: now,
     previousEndDate: previousEnd,
     newEndDate: newEnd,
+    previousCancelRequestedAt: item.cancelAtEnd ? (item.cancelRequestedAt ?? now) : null,
+    previousCancelReason: item.cancelAtEnd ? item.cancelReason : '',
   })
   const renewal = item.renewals[item.renewals.length - 1]
   // Sự kiện tài chính do người gọi ghi vào sổ cái (cùng transaction với việc lưu dự án và hóa đơn)

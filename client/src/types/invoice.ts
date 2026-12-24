@@ -1,3 +1,10 @@
+export const INVOICE_STATUS_LABELS = {
+  DRAFT: 'Nháp',
+  UNPAID: 'Chưa thanh toán',
+  PAID: 'Đã thanh toán',
+  VOID: 'Đã hủy',
+} as const
+
 export interface InvoiceItem {
   description: string
   quantity: number
@@ -30,7 +37,7 @@ export interface Invoice {
   discountAmount: number
   vatAmount: number
   total: number
-  paymentStatus: 'UNPAID' | 'PAID'
+  paymentStatus: 'DRAFT' | 'UNPAID' | 'PAID' | 'VOID'
   paidAt?: string | null
   createdAt: string
   // Chênh lệch sau phiếu điều chỉnh: > 0 còn phải thu, < 0 phải hoàn khách

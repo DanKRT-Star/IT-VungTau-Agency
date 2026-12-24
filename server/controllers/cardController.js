@@ -273,6 +273,9 @@ const updateCard = handle(async (req, res) => {
 
   const body = req.body || {}
   const changes = []
+  // Thẻ đã hoàn thành: đổi ước lượng / deadline sẽ làm đổi KPI quá khứ
+  const locked = Boolean(card.completedAt) && req.workspaceAccess.role !== 'ADMIN'
+  const lockedMessage = 'Thẻ đã hoàn thành, chỉ quản trị viên được đổi deadline và ước lượng'
 
   if (Object.hasOwn(body, 'title')) {
     const title = normalizeLine(body.title)
@@ -309,6 +312,7 @@ const updateCard = handle(async (req, res) => {
     const previousTime = card.deadline ? card.deadline.getTime() : null
     const nextTime = parsed.value ? parsed.value.getTime() : null
     if (previousTime !== nextTime) {
+      if (locked) return fail(res, StatusCodes.FORBIDDEN, lockedMessage)
       changes.push(parsed.value ? 'Cập nhật deadline' : 'Xóa deadline')
       card.deadline = parsed.value
     }
@@ -320,6 +324,7 @@ const updateCard = handle(async (req, res) => {
       return fail(res, StatusCodes.BAD_REQUEST, `Ước lượng phải là số từ 0 đến ${MAX_ESTIMATE} giờ`)
     }
     if (estimate.value !== (card.estimate ?? null)) {
+      if (locked) return fail(res, StatusCodes.FORBIDDEN, lockedMessage)
       changes.push(`Ước lượng: ${card.estimate ?? '-'} → ${estimate.value ?? '-'} giờ`)
       card.estimate = estimate.value
     }
@@ -483,7 +488,7 @@ const deleteCard = handle(async (req, res) => {
   const card = await Card.findOne({ _id: cardId, workspaceId })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
-  if (card.completedAt || card.tasks.some((task) => task.completedAt)) {
+  if (card.completedAt || card.archivedTasks.length > 0 || card.tasks.some((task) => task.completedAt)) {
     // Đã có công việc hoàn thành: chỉ ẩn thẻ, KPI quá khứ giữ nguyên
     await Card.updateOne({ _id: card._id }, { $set: { archivedAt: new Date() } }, { timestamps: false })
   } else {
@@ -608,6 +613,11 @@ const updateCardTask = handle(async (req, res) => {
     if (typeof body.isDone !== 'boolean') {
       return fail(res, StatusCodes.BAD_REQUEST, 'Trạng thái hoàn thành không hợp lệ')
     }
+    // Bỏ tick làm mất công của người được tính KPI: chỉ chính người đó, Lead hoặc admin
+    const creditedId = task.assigneeId ?? task.completedBy
+    if (task.isDone && !body.isDone && !isManager && creditedId && !sameId(creditedId, req.user._id)) {
+      return fail(res, StatusCodes.FORBIDDEN, 'Chỉ người làm task, PM hoặc quản trị viên được bỏ hoàn thành')
+    }
     // Chỉ ghi mốc khi trạng thái thực sự đổi (gửi lại cùng giá trị không làm mất mốc cũ)
     if (task.isDone !== body.isDone) {
       task.isDone = body.isDone
@@ -686,6 +696,7 @@ const deleteCardTask = handle(async (req, res) => {
   }
 
   const removedTitle = task.title
+  if (task.isDone) card.archivedTasks.push(task.toObject())
   card.tasks.pull(taskId)
   await card.save()
   await logCardAction(req, 'BOARD_TASK_DELETE', `Xóa task "${removedTitle}" của thẻ "${card.title}"`, {

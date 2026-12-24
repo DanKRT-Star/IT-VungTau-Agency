@@ -1,5 +1,9 @@
+import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
+import Invoice from '#models/Invoice.js'
+import Customer from '#models/Customer.js'
+import { restoreVoidedInvoices, voidUncollectedInvoices } from '#services/invoiceVoidService.js'
 import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
@@ -19,7 +23,7 @@ const REASON_REQUIRED_STATUSES = ['PAUSED', 'CANCELLED']
 const PROJECT_CANCEL_ITEM_REASON = 'Dự án bị hủy'
 const LIVE_ITEM_STATUSES = ['ACTIVE', 'EXPIRING_SOON']
 
-const markItemsCancelledWithProject = (projectId, now) =>
+const markItemsCancelledWithProject = (projectId, now, session) =>
   Project.updateOne(
     { _id: projectId },
     {
@@ -31,13 +35,14 @@ const markItemsCancelledWithProject = (projectId, now) =>
       $inc: { __v: 1 }, // optimisticConcurrency: để save() đang giữ bản cũ bị từ chối thay vì ghi đè
     },
     {
+      session,
       arrayFilters: [
         { 'item.status': { $in: LIVE_ITEM_STATUSES }, 'item.cancelAtEnd': { $ne: true } },
       ],
     }
   )
 
-const restoreItemsCancelledWithProject = (projectId) =>
+const restoreItemsCancelledWithProject = (projectId, session) =>
   Project.updateOne(
     { _id: projectId },
     {
@@ -49,6 +54,7 @@ const restoreItemsCancelledWithProject = (projectId) =>
       $inc: { __v: 1 },
     },
     {
+      session,
       arrayFilters: [
         {
           'item.status': { $in: LIVE_ITEM_STATUSES },
@@ -73,7 +79,7 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     _id: req.projectAccess.projectId,
     archivedAt: null,
   })
-    .select('projectName status completedAt leadId completedLeadId')
+    .select('projectName status completedAt leadId completedLeadId customerId')
     .lean()
   if (!current) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
 
@@ -99,6 +105,26 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập lý do')
   }
 
+  // Còn hóa đơn nháp thì chỉ được kích hoạt bằng cách xác nhận thu tiền
+  if (
+    current.status === 'DRAFT' &&
+    nextStatus === 'ACTIVE' &&
+    (await Invoice.exists({ projectId: current._id, paymentStatus: 'DRAFT', total: { $gt: 0 } }))
+  ) {
+    return fail(res, StatusCodes.CONFLICT, 'Hãy xác nhận thu tiền hóa đơn để kích hoạt dự án')
+  }
+  // Mở lại dự án đã hủy mà hóa đơn trước đó còn là nháp: về lại nháp, chờ thu tiền
+  const targetStatus =
+    current.status === 'CANCELLED' &&
+    (await Invoice.exists({
+      projectId: current._id,
+      paymentStatus: 'VOID',
+      statusBeforeVoid: 'DRAFT',
+      total: { $gt: 0 },
+    }))
+      ? 'DRAFT'
+      : nextStatus
+
   const now = new Date()
   const completedAt =
     nextStatus === 'COMPLETED'
@@ -113,17 +139,20 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
         ? null
         : (current.completedLeadId ?? null)
   const fromLabel = PROJECT_STATUS_LABELS[current.status]
-  const toLabel = PROJECT_STATUS_LABELS[nextStatus]
+  const toLabel = PROJECT_STATUS_LABELS[targetStatus]
 
-  const updated = await Project.findOneAndUpdate(
+  let updated
+  try {
+    await mongoose.connection.transaction(async (session) => {
+  updated = await Project.findOneAndUpdate(
     { _id: current._id, status: current.status },
     {
-      $set: { status: nextStatus, completedAt, completedLeadId, autoPaused: false },
+      $set: { status: targetStatus, completedAt, completedLeadId, autoPaused: false },
       $inc: { __v: 1 },
       $push: {
         statusHistory: {
           from: current.status,
-          to: nextStatus,
+          to: targetStatus,
           at: now,
           by: req.user._id,
           byName: req.user.displayName || '',
@@ -136,32 +165,50 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
         },
       },
     },
-    { returnDocument: 'after' }
+    { returnDocument: 'after', session }
   ).select('status completedAt')
   if (!updated) {
-    return fail(
-      res,
-      StatusCodes.CONFLICT,
-      'Trạng thái dự án vừa được người khác thay đổi, vui lòng tải lại'
-    )
+    const error = new Error('Trạng thái dự án vừa được người khác thay đổi, vui lòng tải lại')
+    error.status = StatusCodes.CONFLICT
+    throw error
   }
 
-  if (nextStatus === 'CANCELLED') {
-    await markItemsCancelledWithProject(current._id, now)
-  } else if (current.status === 'CANCELLED') {
-    await restoreItemsCancelledWithProject(current._id)
+  let invoiceChanges = []
+  if (nextStatus === 'CANCELLED' || current.status === 'CANCELLED') {
+    const customer = await Customer.findById(current.customerId).select('fullName').session(session).lean()
+    const context = { project: current, customerName: customer?.fullName, now, session }
+    if (nextStatus === 'CANCELLED') {
+      await markItemsCancelledWithProject(current._id, now, session)
+      invoiceChanges = await voidUncollectedInvoices(context)
+    } else {
+      await restoreItemsCancelledWithProject(current._id, session)
+      invoiceChanges = await restoreVoidedInvoices(context)
+    }
   }
 
   await recordAuditLog({
     req,
+    session,
     action: 'PROJECT_STATUS_CHANGE',
     targetType: 'Project',
     targetId: current._id,
     targetName: current.projectName,
     summary: `Đổi trạng thái dự án "${current.projectName}": ${fromLabel} → ${toLabel}`,
-    details: { from: current.status, to: nextStatus, reason },
+    details: {
+      from: current.status,
+      to: targetStatus,
+      reason,
+      ...(invoiceChanges.length
+        ? { [nextStatus === 'CANCELLED' ? 'voidedInvoices' : 'restoredInvoices']: invoiceChanges }
+        : {}),
+    },
   })
 
+    })
+  } catch (error) {
+    if (error.status === StatusCodes.CONFLICT) return fail(res, error.status, error.message)
+    throw error
+  }
   return ok(res, {
     projectId: String(current._id),
     status: updated.status,

@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 
 const invoiceItemSchema = new mongoose.Schema(
   {
+    lineId: { type: String, default: null },
     description: { type: String, required: true, trim: true },
     quantity: { type: Number, required: true, min: 0 },
     unit: { type: String, default: 'gói' },
@@ -36,7 +37,10 @@ const invoiceSchema = new mongoose.Schema(
     discountAmount: { type: Number, default: 0, min: 0 },
     vatAmount: { type: Number, default: 0, min: 0 },
     total: { type: Number, required: true, min: 0 },
-    paymentStatus: { type: String, enum: ['UNPAID', 'PAID'], default: 'UNPAID', index: true },
+    // DRAFT: hóa đơn nháp của dự án chờ thu tiền. VOID: đã hủy cùng dự án khi chưa thu.
+    paymentStatus: { type: String, enum: ['DRAFT', 'UNPAID', 'PAID', 'VOID'], default: 'UNPAID', index: true },
+    voidedAt: { type: Date, default: null },
+    statusBeforeVoid: { type: String, enum: ['DRAFT', 'UNPAID', null], default: null },
     paidAt: { type: Date, default: null },
     // Tăng mỗi lần thu / hoàn chênh lệch để hai thao tác đồng thời không cùng ghi
     settlementSeq: { type: Number, default: 0 },
@@ -49,7 +53,7 @@ const invoiceSchema = new mongoose.Schema(
 // Hóa đơn ĐÃ thanh toán (PAID) không bao giờ được sửa nội dung: phải lập phiếu điều chỉnh (InvoiceAdjustment).
 invoiceSchema.pre('save', function () {
   if (this.isNew) return
-  const allowed = new Set(['paymentStatus', 'paidAt', 'updatedAt'])
+  const allowed = new Set(['paymentStatus', 'paidAt', 'voidedAt', 'statusBeforeVoid', 'updatedAt'])
   const illegal = this.modifiedPaths().filter((p) => !allowed.has(p))
   if (illegal.length === 0) return
 

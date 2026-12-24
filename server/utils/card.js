@@ -14,6 +14,7 @@ export const serializeCard = (card, commentCount = undefined) => {
     assignee: task.assigneeId || null,
     createdBy: task.createdBy || null,
     completedAt: task.completedAt || null,
+    completedBy: task.completedBy || null,
     createdAt: task.createdAt,
   }))
 

@@ -69,8 +69,10 @@ export function InvoicesPage() {
               className="field h-10 min-w-44"
             >
               <option value="">Tất cả</option>
+              <option value="DRAFT">Nháp</option>
               <option value="UNPAID">Chưa thanh toán</option>
               <option value="PAID">Đã thanh toán</option>
+              <option value="VOID">Đã hủy</option>
             </select>
           </label>
         </ListToolbar>

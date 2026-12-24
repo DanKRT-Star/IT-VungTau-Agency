@@ -14,6 +14,9 @@ const totalsSchema = new mongoose.Schema(
 
 const adjustmentItemSchema = new mongoose.Schema(
   {
+    lineId: { type: String, default: null },
+    periodStart: { type: Date, default: null },
+    periodEnd: { type: Date, default: null },
     description: { type: String, default: '' },
     quantity: { type: Number, default: 0 },
     unit: { type: String, default: '' },

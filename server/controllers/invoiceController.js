@@ -3,9 +3,13 @@ import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
+import Project from '#models/Project.js'
+import { applyAutoStatus } from '#utils/projectAutoStatus.js'
+import { PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
 import { findReversibleSettlement } from '#utils/invoiceBalance.js'
 import { fail, ok, okPaged } from '#utils/response.js'
+import { lockInvoice } from '#utils/invoiceLock.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
@@ -34,7 +38,7 @@ const getInvoices = asyncHandler(async (req, res) => {
 
   const paymentStatus = getAsString(req.query.paymentStatus)
   if (paymentStatus && paymentStatus !== 'all') {
-    if (!['UNPAID', 'PAID'].includes(paymentStatus)) {
+    if (!['DRAFT', 'UNPAID', 'PAID', 'VOID'].includes(paymentStatus)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Trạng thái thanh toán không hợp lệ')
     }
     filter.paymentStatus = paymentStatus
@@ -112,8 +116,9 @@ const withLockedInvoice = async (req, res, work) => {
   try {
     let result
     await mongoose.connection.transaction(async (session) => {
-      await Invoice.updateOne({ _id: found._id }, { $inc: { settlementSeq: 1 } }, { session })
-      const invoice = await Invoice.findById(found._id).session(session).lean()
+      const locked = await lockInvoice(found._id, session, scope)
+      if (!locked) throw new SettlementError(StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
+      const invoice = locked.toObject()
       result = await work(invoice, session)
     })
     return ok(res, result)
@@ -202,6 +207,76 @@ const reverseSettlement = asyncHandler(async (req, res) => {
   })
 })
 
+// PATCH /invoices/adjustments/:id/payment-status   (phần khách phải trả thêm trên phiếu DC)
+const updateAdjustmentPayment = asyncHandler(async (req, res) => {
+  const { paymentStatus } = req.body || {}
+  if (!mongoose.isValidObjectId(req.params.id) || !['UNPAID', 'PAID'].includes(paymentStatus)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Yêu cầu không hợp lệ')
+  }
+  const scope = await getInvoiceScope(req.user)
+  const adjustment = await InvoiceAdjustment.findOne({ _id: req.params.id, ...scope }).lean()
+  if (!adjustment) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy phiếu điều chỉnh')
+  if (!(adjustment.delta.total > 0)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Phiếu này không có khoản phải thu thêm')
+  }
+  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
+  if (adjustment.paymentStatus === 'PAID' && paymentStatus === 'UNPAID') {
+    const error = await getUnpayError(req.user, reason)
+    if (error) return fail(res, error.status, error.message)
+  }
+  const paidAt = paymentStatus === 'PAID' ? adjustment.paidAt || new Date() : null
+  await mongoose.connection.transaction(async (session) => {
+    await InvoiceAdjustment.updateOne(
+      { _id: adjustment._id },
+      { $set: { paymentStatus, paidAt } },
+      { session }
+    )
+    await recordAuditLog({
+      req,
+      session,
+      action: 'ADJUSTMENT_PAYMENT_STATUS_UPDATE',
+      targetType: 'InvoiceAdjustment',
+      targetId: adjustment._id,
+      targetName: adjustment.adjustmentNumber,
+      summary: `Cập nhật thanh toán phiếu ${adjustment.adjustmentNumber}`,
+      reason: reason || null,
+      details: { before: adjustment.paymentStatus || 'UNPAID', after: paymentStatus },
+    })
+  })
+  return ok(res, { ...adjustment, paymentStatus, paidAt })
+})
+
+// Thu đủ các hóa đơn nháp thì dự án nháp chuyển sang đang hoạt động
+const activateDraftProject = async (invoice, user, session) => {
+  const project = await Project.findOne({ _id: invoice.projectId, status: 'DRAFT', archivedAt: null }).session(session)
+  if (!project) return
+  const waiting = await Invoice.exists({
+    projectId: project._id,
+    paymentStatus: 'DRAFT',
+    total: { $gt: 0 },
+  }).session(session)
+  if (waiting) return
+
+  const now = new Date()
+  const reason = `Đã thu tiền hóa đơn ${invoice.invoiceNumber}`
+  project.status = 'ACTIVE'
+  project.statusHistory.push({
+    from: 'DRAFT',
+    to: 'ACTIVE',
+    at: now,
+    by: user._id,
+    byName: user.displayName || '',
+    reason,
+  })
+  project.history.push({
+    updatedBy: user.displayName || SYSTEM_ACTOR_NAME,
+    summary: 'Đổi trạng thái dự án',
+    changes: [{ detail: `Trạng thái: ${PROJECT_STATUS_LABELS.DRAFT} → ${PROJECT_STATUS_LABELS.ACTIVE}`, reason }],
+  })
+  applyAutoStatus(project, now) // gói đã hết hạn trong lúc chờ thu thì tạm dừng
+  await project.save({ session })
+}
+
 const updatePaymentStatus = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
@@ -212,35 +287,45 @@ const updatePaymentStatus = asyncHandler(async (req, res) => {
   }
 
   const scope = await getInvoiceScope(req.user)
-  const invoice = await Invoice.findOne({ _id: req.params.id, ...scope })
-  if (!invoice) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
-
-  const previousStatus = invoice.paymentStatus
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
-  if (previousStatus === 'PAID' && paymentStatus === 'UNPAID') {
-    const error = await getUnpayError(req.user, reason)
-    if (error) return fail(res, error.status, error.message)
-    if (await InvoiceAdjustment.exists({ invoiceId: invoice._id })) {
-      return fail(res, StatusCodes.CONFLICT, 'Hóa đơn đã có phiếu điều chỉnh, không thể chuyển về chưa thanh toán')
-    }
-  }
-  invoice.paymentStatus = paymentStatus
-  invoice.paidAt = paymentStatus === 'PAID' ? invoice.paidAt || new Date() : null
-  await mongoose.connection.transaction(async (session) => {
-    await invoice.save({ session })
-    if (previousStatus === paymentStatus) return
-    await recordAuditLog({
-      req,
-      session,
-      action: 'INVOICE_PAYMENT_STATUS_UPDATE',
-      targetType: 'Invoice',
-      targetId: invoice._id,
-      targetName: invoice.invoiceNumber,
-      summary: `Cập nhật thanh toán hóa đơn ${invoice.invoiceNumber}`,
-      reason: reason || null,
-      details: { before: previousStatus, after: paymentStatus },
+  let invoice
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      invoice = await lockInvoice(req.params.id, session, scope)
+      if (!invoice) throw new SettlementError(StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
+      const previousStatus = invoice.paymentStatus
+      if (previousStatus === paymentStatus) return
+      if (previousStatus === 'VOID') {
+        throw new SettlementError(StatusCodes.CONFLICT, 'Hóa đơn đã hủy, hãy mở lại dự án nếu cần thu tiền')
+      }
+      if (previousStatus === 'DRAFT' && paymentStatus !== 'PAID') {
+        throw new SettlementError(StatusCodes.BAD_REQUEST, 'Hóa đơn nháp chỉ có thể xác nhận đã thu tiền')
+      }
+      if (previousStatus === 'PAID' && paymentStatus === 'UNPAID') {
+        const error = await getUnpayError(req.user, reason)
+        if (error) throw new SettlementError(error.status, error.message)
+        if (await Project.exists({ _id: invoice.projectId, status: 'CANCELLED' }).session(session)) {
+          throw new SettlementError(StatusCodes.CONFLICT, 'Dự án đã hủy, hãy mở lại dự án trước')
+        }
+        if (await InvoiceAdjustment.exists({ invoiceId: invoice._id }).session(session)) {
+          throw new SettlementError(StatusCodes.CONFLICT, 'Hóa đơn đã có phiếu điều chỉnh, không thể chuyển về chưa thanh toán')
+        }
+      }
+      invoice.paymentStatus = paymentStatus
+      invoice.paidAt = paymentStatus === 'PAID' ? new Date() : null
+      await invoice.save({ session })
+      if (paymentStatus === 'PAID' && invoice.sourceType === 'SALE') {
+        await activateDraftProject(invoice, req.user, session)
+      }
+      await recordAuditLog({ req, session, action: 'INVOICE_PAYMENT_STATUS_UPDATE',
+        targetType: 'Invoice', targetId: invoice._id, targetName: invoice.invoiceNumber,
+        summary: `Cập nhật thanh toán hóa đơn ${invoice.invoiceNumber}`, reason: reason || null,
+        details: { before: previousStatus, after: paymentStatus } })
     })
-  })
+  } catch (error) {
+    if (error instanceof SettlementError) return fail(res, error.status, error.message)
+    throw error
+  }
 
   return ok(res, invoice)
 })

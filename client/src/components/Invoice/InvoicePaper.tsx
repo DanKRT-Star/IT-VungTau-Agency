@@ -1,4 +1,4 @@
-import type { Invoice } from '../../types/invoice'
+import { INVOICE_STATUS_LABELS, type Invoice } from '../../types/invoice'
 import { formatDate, formatVND } from '../../utils/format'
 import Logo from '../../assets/Logo.png'
 
@@ -58,7 +58,7 @@ export function InvoicePaper({
                 : 'border-warning text-warning'
             }`}
           >
-            {isPaid ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}
+            {INVOICE_STATUS_LABELS[invoice.paymentStatus].toLocaleUpperCase('vi-VN')}
           </p>
         </div>
       </header>
@@ -160,7 +160,7 @@ export function InvoicePaper({
         >
           Xuất file PDF
         </button>
-        {canUpdatePayment && (
+        {canUpdatePayment && invoice.paymentStatus !== 'VOID' && (
           <button
             type="button"
             disabled={updatingPayment}
@@ -175,7 +175,9 @@ export function InvoicePaper({
               ? 'Đang cập nhật...'
               : isPaid
                 ? 'Đánh dấu chưa thanh toán'
-                : 'Đánh dấu đã thanh toán'}
+                : invoice.paymentStatus === 'DRAFT'
+                  ? 'Xác nhận đã thu tiền'
+                  : 'Đánh dấu đã thanh toán'}
           </button>
         )}
         <button

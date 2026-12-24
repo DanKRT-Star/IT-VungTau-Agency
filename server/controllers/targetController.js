@@ -423,6 +423,10 @@ const deleteTargetLog = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.FORBIDDEN, 'Bạn chỉ được xóa lượt nộp của chính mình')
   }
 
+  if (!canManageTargets(req.user) && log.periodKey < previousPeriodKey(target.frequency)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Chỉ được xóa lượt nộp của kỳ này hoặc kỳ liền trước')
+  }
+
   await log.deleteOne()
   await logTargetAction(
     req,

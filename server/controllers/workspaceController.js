@@ -33,6 +33,7 @@ import {
   linkedProjectPopulate,
   serializeLinkedProject,
   loadWorkspaceMeta,
+  ensureProjectLeadMember,
 } from '#services/workspaceService.js'
 
 const MAX_NAME_LENGTH = 100
@@ -326,6 +327,7 @@ const createWorkspace = handle(async (req, res) => {
   }
 
   if (project) {
+    await ensureProjectLeadMember(workspace._id, project.leadId, req.user._id)
     await pushProjectHistory(
       req,
       project._id,
@@ -519,6 +521,7 @@ const linkProject = handle(async (req, res) => {
   if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
 
   if (sameId(workspace.projectId, check.project._id)) {
+    await ensureProjectLeadMember(workspace._id, check.project.leadId, req.user._id)
     return respondWithMeta(req, res, workspaceId, role)
   }
 
@@ -533,6 +536,7 @@ const linkProject = handle(async (req, res) => {
     throw error
   }
 
+  await ensureProjectLeadMember(workspace._id, check.project.leadId, req.user._id)
   if (previousProjectId) {
     await pushProjectHistory(
       req,
