@@ -57,6 +57,7 @@ import {
 import { getLinkedWorkspace } from '#services/workspaceService.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import { getFinancialEditBlock } from '#utils/financeRules.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import {
   buildPaginationMeta,
@@ -126,7 +127,11 @@ const createProject = asyncHandler(async (req, res) => {
     (!mongoose.isValidObjectId(leadId) ||
       !(await User.exists({ _id: leadId, permissions: 'project.lead', isActive: true })))
   ) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Người phụ trách phải đang hoạt động và có quyền làm Lead')
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      'Người phụ trách phải đang hoạt động và có quyền làm Lead'
+    )
   }
 
   // Giá, nhà cung cấp và kỳ tính lấy từ danh mục, không nhận từ client
@@ -313,10 +318,7 @@ const getProjects = asyncHandler(async (req, res) => {
   ).sort({ createdAt: -1, _id: -1 })
   if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
 
-  const [projects, total] = await Promise.all([
-    listQuery,
-    Project.countDocuments(finalFilter),
-  ])
+  const [projects, total] = await Promise.all([listQuery, Project.countDocuments(finalFilter)])
 
   const ledgerByProject = await loadActiveLedgerByProject(projects.map((p) => p._id))
   const plainProjects = projects.map((p) => withFinancials(p, ledgerByProject.get(String(p._id))))
@@ -463,7 +465,9 @@ const updateProject = asyncHandler(async (req, res) => {
     // (DELETE /projects/:id/items/:itemId/renewals/:renewalId), để hạn, giá và hóa đơn không bị lệch nhau.
     const lockedItem = current.serviceItems.find((existing) => {
       if ((existing.renewals?.length || 0) === 0) return false
-      const raw = req.body.serviceItems.find((r) => r?._id && String(r._id) === String(existing._id))
+      const raw = req.body.serviceItems.find(
+        (r) => r?._id && String(r._id) === String(existing._id)
+      )
       if (!raw) return false
       return RENEWED_ITEM_LOCKED_FIELDS.some((field) => {
         if (raw[field] === undefined) return false
@@ -510,7 +514,6 @@ const updateProject = asyncHandler(async (req, res) => {
         start,
         duration,
         durationUnit,
-        requestedEndDate: rawItem.endDate,
       })
 
       if (kept.status === 'EXPIRED' && end > now) {
@@ -548,7 +551,11 @@ const updateProject = asyncHandler(async (req, res) => {
       (!mongoose.isValidObjectId(nextLeadId) ||
         !(await User.exists({ _id: nextLeadId, permissions: 'project.lead', isActive: true })))
     ) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Người phụ trách phải đang hoạt động và có quyền làm Lead')
+      return fail(
+        res,
+        StatusCodes.BAD_REQUEST,
+        'Người phụ trách phải đang hoạt động và có quyền làm Lead'
+      )
     }
     if (String(nextLeadId ?? '') !== String(current.leadId ?? '')) {
       const ids = [current.leadId, nextLeadId].filter(Boolean)
@@ -598,6 +605,38 @@ const updateProject = asyncHandler(async (req, res) => {
     Number(previousFinancialState.websiteDevCost || 0) !== Number(current.websiteDevCost || 0) ||
     Number(previousFinancialState.discount || 0) !== Number(current.discount || 0) ||
     hasServiceItemsChanged(previousFinancialState.serviceItems, current.serviceItems)
+
+  const termChanged = current.serviceItems.some((item) => {
+    const old = previousFinancialState.serviceItems.find((o) => String(o._id) === String(item._id))
+    return (
+      old &&
+      (!valuesMatch(old.startDate, item.startDate) ||
+        Number(old.duration) !== Number(item.duration))
+    )
+  })
+  if (termChanged && !reason) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Đổi ngày bắt đầu / thời lượng gói phải nhập lý do')
+  }
+
+  const projectInvoices = await Invoice.find({ projectId: current._id })
+    .select('paymentStatus')
+    .lean()
+  const adjustedInvoiceIds = new Set(
+    (await InvoiceAdjustment.distinct('invoiceId', { projectId: current._id })).map(String)
+  )
+  const previousIds = new Set(previousFinancialState.serviceItems.map((o) => String(o._id)))
+  const block = getFinancialEditBlock({
+    user: req.user,
+    events: await getActiveProjectEvents(current._id),
+    invoices: projectInvoices,
+    adjustedInvoiceIds,
+    removedItemIds,
+    addsItems: current.serviceItems.some((item) => !previousIds.has(String(item._id))),
+    customerChanged: Boolean(customerChange),
+    financialChanged: financialValuesChanged,
+    now,
+  })
+  if (block) return fail(res, block.status, block.message)
 
   // Kiểm tra giảm giá không vượt tổng hóa đơn (tính trên gói thuộc hóa đơn gốc nếu đã có gói thêm sau)
   const preCheckEvents = await getActiveProjectEvents(current._id)
@@ -674,11 +713,30 @@ const updateProject = asyncHandler(async (req, res) => {
         // Keep existing adjustment lines (including empty reversal markers).
       }
 
+      // Gói được tính lại hạn và còn hiệu lực: CHURN của kỳ cũ không còn đúng
+      const revivedPeriods = new Set(
+        current.serviceItems
+          .filter((item) => item.endDate > now)
+          .flatMap((item) => {
+            const old = previousFinancialState.serviceItems.find(
+              (o) => String(o._id) === String(item._id)
+            )
+            return old && !valuesMatch(old.endDate, item.endDate)
+              ? [`${item._id}|${new Date(old.endDate).getTime()}`]
+              : []
+          })
+      )
+      const isStaleChurn = (doc) =>
+        doc.eventType === 'CHURN' &&
+        (removedItemIds.has(String(doc.serviceItemId)) ||
+          revivedPeriods.has(`${doc.serviceItemId}|${new Date(doc.previousEndDate).getTime()}`))
+
       await current.save({ session })
       if (leadChange) await syncLinkedWorkspaceLead(current._id, leadChange, req.user._id, session)
 
       // Sao chép toàn bộ sự kiện đang có hiệu lực sang bản ghi mới với supersedes trỏ về bản gốc
-      if (activeEvents.length > 0) {
+      // Chỉ sửa tên / hạn bàn giao thì không nhân bản sổ cái
+      if (activeEvents.length > 0 && (financialValuesChanged || customerChange)) {
         const copiedDocs = buildSupersededEventCopies(
           activeEvents,
           {
@@ -689,7 +747,7 @@ const updateProject = asyncHandler(async (req, res) => {
           },
           overridesById
         ).map((doc) =>
-          doc.eventType === 'CHURN' && removedItemIds.has(String(doc.serviceItemId))
+          isStaleChurn(doc)
             ? {
                 ...doc,
                 eventType: 'ADJUSTMENT',
@@ -725,10 +783,11 @@ const updateProject = asyncHandler(async (req, res) => {
 
       // Mốc so sánh của hóa đơn đã thanh toán = phiếu điều chỉnh gần nhất (nếu có), không phải hóa đơn gốc,
       // để các lần sửa liên tiếp không bị cộng dồn chênh lệch.
-      const paidIds = invoices.filter((inv) => inv.paymentStatus === 'PAID').map((inv) => inv._id)
       const latestAdjustmentByInvoice = new Map()
-      if (financialValuesChanged && paidIds.length > 0) {
-        const previous = await InvoiceAdjustment.find({ invoiceId: { $in: paidIds } })
+      if (invoices.length > 0) {
+        const previous = await InvoiceAdjustment.find({
+          invoiceId: { $in: invoices.map((i) => i._id) },
+        })
           .sort({ issuedAt: -1, _id: -1 })
           .session(session)
           .lean()
@@ -762,7 +821,11 @@ const updateProject = asyncHandler(async (req, res) => {
         }
 
         // Hóa đơn ĐÃ THANH TOÁN: giữ nguyên, chỉ lập phiếu điều chỉnh cho phần chênh lệch
-        if (invoice.paymentStatus === 'PAID') {
+        // Hóa đơn đã từng có phiếu DC cũng giữ nguyên, dù trạng thái đang là UNPAID
+        if (
+          invoice.paymentStatus === 'PAID' ||
+          latestAdjustmentByInvoice.has(String(invoice._id))
+        ) {
           const last = latestAdjustmentByInvoice.get(String(invoice._id))
           const baseline = last ? { ...last.after, items: last.afterItems } : invoice
           const adjustment = buildInvoiceAdjustment(baseline, rebuilt)
@@ -827,7 +890,21 @@ const updateProject = asyncHandler(async (req, res) => {
     })
     })
   } else {
-    await current.save()
+    await mongoose.connection.transaction(async (session) => {
+      await current.save({ session })
+      if (!reason) return
+      await recordAuditLog({
+        req,
+        session,
+        action: 'PROJECT_UPDATE',
+        targetType: 'Project',
+        targetId: current._id,
+        targetName: current.projectName,
+        summary: `Cập nhật dự án "${current.projectName}"`,
+        reason,
+        details: { projectName: current.projectName },
+      })
+    })
   }
 
 
@@ -871,7 +948,11 @@ const deleteProject = asyncHandler(async (req, res) => {
   }
   await mongoose.connection.transaction(async (session) => {
     // Workspace là thực thể độc lập: giữ nguyên bảng, thẻ, thành viên và chỉ gỡ liên kết với dự án
-    await Workspace.updateMany({ projectId: project._id }, { $set: { projectId: null } }, { session })
+    await Workspace.updateMany(
+      { projectId: project._id },
+      { $set: { projectId: null } },
+      { session }
+    )
     await Project.deleteOne({ _id: project._id }, { session })
   await recordAuditLog({
     req,
@@ -914,7 +995,11 @@ const bulkDeleteProjects = asyncHandler(async (req, res) => {
     }
     const blockReason = getDeleteProjectBlockReason(project, now)
     if (blockReason) {
-      failed.push({ id, name: project.projectName, reason: `${project.projectName}: ${blockReason}` })
+      failed.push({
+        id,
+        name: project.projectName,
+        reason: `${project.projectName}: ${blockReason}`,
+      })
       continue
     }
     deletable.push(project)

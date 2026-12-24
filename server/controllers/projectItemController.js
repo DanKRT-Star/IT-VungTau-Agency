@@ -5,7 +5,8 @@ import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
-import { processExpirationReminders } from '#jobs/expirationReminderJob.js'
+import { isAdminUser, isPastMonth } from '#utils/financeRules.js'
+import { runExpirationReminders } from '#jobs/expirationReminderJob.js'
 import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { lockInvoice } from '#utils/invoiceLock.js'
@@ -254,11 +255,11 @@ const removeRenewalFromInvoice = async ({
   const invoice = await lockInvoice(invoiceId, session, { projectId: project._id, sourceType: 'RENEWAL' })
   if (!invoice) throw Object.assign(new Error('Không tìm thấy hóa đơn gia hạn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
 
-  if (invoice.paymentStatus === 'PAID') {
-    const last = await InvoiceAdjustment.findOne({ invoiceId: invoice._id })
-      .sort({ issuedAt: -1, _id: -1 })
-      .session(session)
-      .lean()
+  const last = await InvoiceAdjustment.findOne({ invoiceId: invoice._id })
+    .sort({ issuedAt: -1, _id: -1 })
+    .session(session)
+    .lean()
+  if (invoice.paymentStatus === 'PAID' || last) {
     const baseline = last ? { ...last.after, items: last.afterItems } : invoice
     const matches = baseline.items.map((line, i) => isRenewalInvoiceLine(line, item, renewal) ? i : -1).filter(i => i >= 0)
     if (matches.length > 1) throw Object.assign(new Error('Dòng hóa đơn gia hạn không xác định duy nhất; cần đối soát'), { status: StatusCodes.CONFLICT })
@@ -372,6 +373,14 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
   const packageName = item.packageName
   const duration = renewal.duration
   const unit = item.durationUnit
+
+  if (renewalEvent && isPastMonth(renewalEvent.occurredAt, now) && !isAdminUser(req.user)) {
+    return fail(
+      res,
+      StatusCodes.FORBIDDEN,
+      'Số liệu tháng trước đã khóa, chỉ quản trị viên được sửa.'
+    )
+  }
 
   const removedRenewal = renewal.toObject()
   item.renewals.pull(renewal._id)
@@ -671,10 +680,15 @@ const undoCancelServiceItem = asyncHandler(async (req, res) => {
 })
 
 const runReminderCheck = asyncHandler(async (req, res) => {
-  const s = await processExpirationReminders()
+  const run = await runExpirationReminders()
+  if (run.locked) {
+    return fail(res, StatusCodes.CONFLICT, 'Đang có một lượt quét hạn chạy, vui lòng thử lại sau')
+  }
+  const s = run.result
   const parts = [
     `Đã gửi ${s.sent} email (nhắc ${s.sentItems} gói)`,
     s.failed && `${s.failed} gói gửi lỗi`,
+    s.projectFailed && `${s.projectFailed} dự án xử lý lỗi (xem log)`,
     s.alreadySent && `${s.alreadySent} gói đã nhắc mốc này rồi`,
     s.notYet && `${s.notYet} gói chưa đến hạn nhắc (còn hơn 30 ngày)`,
     s.noEmail && `${s.noEmail} gói bỏ qua vì khách chưa có email`,

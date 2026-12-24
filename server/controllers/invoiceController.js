@@ -204,6 +204,45 @@ const reverseSettlement = asyncHandler(async (req, res) => {
   })
 })
 
+// PATCH /invoices/adjustments/:id/payment-status   (phần khách phải trả thêm trên phiếu DC)
+const updateAdjustmentPayment = asyncHandler(async (req, res) => {
+  const { paymentStatus } = req.body || {}
+  if (!mongoose.isValidObjectId(req.params.id) || !['UNPAID', 'PAID'].includes(paymentStatus)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Yêu cầu không hợp lệ')
+  }
+  const scope = await getInvoiceScope(req.user)
+  const adjustment = await InvoiceAdjustment.findOne({ _id: req.params.id, ...scope }).lean()
+  if (!adjustment) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy phiếu điều chỉnh')
+  if (!(adjustment.delta.total > 0)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Phiếu này không có khoản phải thu thêm')
+  }
+  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
+  if (adjustment.paymentStatus === 'PAID' && paymentStatus === 'UNPAID') {
+    const error = await getUnpayError(req.user, reason)
+    if (error) return fail(res, error.status, error.message)
+  }
+  const paidAt = paymentStatus === 'PAID' ? adjustment.paidAt || new Date() : null
+  await mongoose.connection.transaction(async (session) => {
+    await InvoiceAdjustment.updateOne(
+      { _id: adjustment._id },
+      { $set: { paymentStatus, paidAt } },
+      { session }
+    )
+    await recordAuditLog({
+      req,
+      session,
+      action: 'ADJUSTMENT_PAYMENT_STATUS_UPDATE',
+      targetType: 'InvoiceAdjustment',
+      targetId: adjustment._id,
+      targetName: adjustment.adjustmentNumber,
+      summary: `Cập nhật thanh toán phiếu ${adjustment.adjustmentNumber}`,
+      reason: reason || null,
+      details: { before: adjustment.paymentStatus || 'UNPAID', after: paymentStatus },
+    })
+  })
+  return ok(res, { ...adjustment, paymentStatus, paidAt })
+})
+
 const updatePaymentStatus = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
