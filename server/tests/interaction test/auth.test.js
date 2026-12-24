@@ -9,21 +9,21 @@ import {
 import {
     REFRESH_GRACE_MS,
     hashRefreshToken,
-} from '../utils/refreshToken.js'
+} from '../../utils/refreshToken.js'
 
 import assert from 'node:assert/strict'
 import request from 'supertest'
 import bcrypt from 'bcrypt'
 
-import app from '../app.js'
-import User from '../models/User.js'
-import Session from '../models/Session.js'
+import app from '../../app.js'
+import User from '../../models/User.js'
+import Session from '../../models/Session.js'
 
 import {
     connectTestDB,
     clearTestDB,
     disconnectTestDB,
-} from './setup/testDatabase.js'
+} from '../setup/testDatabase.js'
 
 describe('Authentication API', () => {
 
