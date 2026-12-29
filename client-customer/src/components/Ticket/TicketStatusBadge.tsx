@@ -20,7 +20,9 @@ export function TicketTypeBadge({ type }: { type: TicketType }) {
   const cls =
     type === 'PROFILE_CHANGE'
       ? 'border-warning/30 bg-warning/10 text-warning'
-      : 'border-line bg-subtle text-fg-soft'
+      : type === 'INVOICE_PAYMENT'
+        ? 'border-primary/30 bg-primary/10 text-primary'
+        : 'border-line bg-subtle text-fg-soft'
   return (
     <span
       className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${cls}`}

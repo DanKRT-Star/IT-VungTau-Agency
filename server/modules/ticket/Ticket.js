@@ -7,6 +7,7 @@ export const TICKET_TYPES = [
   'SERVICE_ADD',
   'SERVICE_RENEW',
   'SERVICE_CANCEL',
+  'INVOICE_PAYMENT',
   'OTHER',
 ]
 

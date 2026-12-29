@@ -10,7 +10,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ServiceTicketRequestModal,
   type ServiceTicketRequestType,
@@ -190,14 +190,20 @@ function ServiceItemRow({
 }
 
 export function ServicesPage() {
+  const [searchParams] = useSearchParams()
+  const urlQuery = searchParams.get('q') ?? ''
+  return <ServicesPageContent key={urlQuery} initialQuery={urlQuery} />
+}
+
+function ServicesPageContent({ initialQuery }: { initialQuery: string }) {
   const navigate = useNavigate()
   const customer = usePortalAuthStore((s) => s.customer)
   const [projects, setProjects] = useState<PortalProject[]>([])
   const [summary, setSummary] = useState<PortalServicesSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  const [submittedQuery, setSubmittedQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
+  const [submittedQuery, setSubmittedQuery] = useState(initialQuery.trim())
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [ticketModal, setTicketModal] = useState<{
     type: ServiceTicketRequestType

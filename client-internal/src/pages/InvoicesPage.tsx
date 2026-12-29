@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { InvoiceDetailModal } from '../components/Invoice/InvoiceDetailModal'
 import { InvoiceTable } from '../components/Invoice/InvoiceTable'
 import { ListToolbar } from '../components/ui/ListToolbar'
@@ -11,6 +12,12 @@ import type { Invoice } from '../types/invoice'
 import { Reveal } from '../components/Animation/Reveal'
 
 export function InvoicesPage() {
+  const [searchParams] = useSearchParams()
+  const urlQuery = searchParams.get('q') ?? ''
+  return <InvoicesPageContent key={urlQuery} initialQuery={urlQuery} />
+}
+
+function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
   const { canUpdatePayment } = usePermissions()
   const {
     invoices,
@@ -23,7 +30,10 @@ export function InvoicesPage() {
     clearError,
   } = useInvoiceStore()
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
-  const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
+  const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState(
+    300,
+    initialQuery
+  )
   const [statusFilter, setStatusFilter] = useState('')
 
   useEffect(() => {

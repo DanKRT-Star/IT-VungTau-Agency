@@ -97,6 +97,8 @@ export const findTicketStaffRecipients = async ({
   customer = null,
   project = null,
   includeProfileApprovers = false,
+  includeInvoiceApprovers = false,
+  invoiceLeadId = null,
   excludeUserId = null,
 }) => {
   const ids = new Set()
@@ -133,6 +135,20 @@ export const findTicketStaffRecipients = async ({
       .select('_id')
       .lean()
     for (const user of approvers) ids.add(String(user._id))
+  }
+
+  if (includeInvoiceApprovers) {
+    if (invoiceLeadId) ids.add(String(invoiceLeadId?._id ?? invoiceLeadId))
+    const invoiceApprovers = await User.find({
+      isActive: true,
+      $or: [
+        { role: 'admin' },
+        { permissions: { $all: ['invoice.update_payment', 'project.view_all'] } },
+      ],
+    })
+      .select('_id')
+      .lean()
+    for (const user of invoiceApprovers) ids.add(String(user._id))
   }
 
   if (excludeUserId) ids.delete(String(excludeUserId))

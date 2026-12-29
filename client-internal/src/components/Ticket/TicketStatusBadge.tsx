@@ -9,7 +9,12 @@ export function TicketStatusBadge({ status }: { status: TicketStatus }) {
 
 export function TicketTypeBadge({ type }: { type: TicketType }) {
   const label = TICKET_TYPE_LABELS[type] ?? type
-  const tone: BadgeTone = type === 'PROFILE_CHANGE' ? 'warning' : 'neutral'
+  const tone: BadgeTone =
+    type === 'PROFILE_CHANGE'
+      ? 'warning'
+      : type === 'INVOICE_PAYMENT'
+        ? 'info'
+        : 'neutral'
   return (
     <Badge tone={tone} rounded="md" size="sm">
       {label}

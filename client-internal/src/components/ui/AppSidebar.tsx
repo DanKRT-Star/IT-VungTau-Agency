@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Menu, Plus } from 'lucide-react'
+import { LayoutDashboard, Menu, Plus, Search } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -25,6 +25,8 @@ import { useServiceStore } from '../../stores/useServiceStore'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useMobileCreateStore } from '../../stores/useMobileCreateStore'
 import { useMobileComposerStore } from '../../stores/useMobileComposerStore'
+import { useMobileSearchStore } from '../../stores/useMobileSearchStore'
+import { GlobalSearchPanel } from './GlobalSearch'
 import { hasAnyPermission, hasPermission, PERM } from '../../utils/permissions'
 
 // Mục đang chọn: nền cam nhạt + vạch cam bên trái + icon/chữ đổi màu cam
@@ -46,6 +48,9 @@ export function AppSidebar() {
   const user = useAuthStore((state) => state.user)
   const mobileCreateAction = useMobileCreateStore((state) => state.action)
   const mobileComposer = useMobileComposerStore((state) => state.composer)
+  const mobileSearchOpen = useMobileSearchStore((state) => state.open)
+  const openMobileSearch = useMobileSearchStore((state) => state.openSearch)
+  const closeMobileSearch = useMobileSearchStore((state) => state.closeSearch)
   const canViewServices = hasPermission(user, PERM.serviceView)
 
   const isServicesRoute = pathname.startsWith('/services')
@@ -125,6 +130,17 @@ export function AppSidebar() {
           },
         ]
       : []),
+    {
+      id: '__search__',
+      label: 'Tìm kiếm nhanh',
+      icon: Search,
+      isActive: mobileSearchOpen,
+      ariaExpanded: mobileSearchOpen,
+      onClick: () => {
+        if (openMobile) setOpenMobile(false)
+        openMobileSearch()
+      },
+    },
     {
       id: '__menu__',
       label: 'Mở menu điều hướng',
@@ -324,7 +340,15 @@ export function AppSidebar() {
         )}
       </Sidebar>
 
-      {isMobile && <LiquidBottomBar items={bottomItems} composer={mobileComposer} />}
+      {isMobile && (
+        <LiquidBottomBar
+          items={bottomItems}
+          composer={mobileComposer}
+          searchOpen={mobileSearchOpen}
+          onSearchClose={closeMobileSearch}
+          renderSearch={(close) => <GlobalSearchPanel onClose={close} liquid />}
+        />
+      )}
     </>
   )
 }

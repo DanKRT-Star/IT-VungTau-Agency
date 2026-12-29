@@ -1,18 +1,21 @@
-import { Layers, MessageCircle, Moon, Sun, TicketCheck, User } from 'lucide-react'
+import { Layers, MessageCircle, Moon, ReceiptText, Search, Sun, TicketCheck, User } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import Logo from './assets/Logo.png'
 import { LiquidSidebar, type LiquidNavItem } from './components/LiquidNav/LiquidSidebar'
-import { LiquidBottomBar } from './components/LiquidNav/LiquidBottomBar'
+import { LiquidBottomBar, type LiquidBottomBarItem } from './components/LiquidNav/LiquidBottomBar'
 import { NotificationBell } from './components/Notification/NotificationBell'
 import { FullscreenButton } from './components/FullscreenButton'
+import { GlobalSearch, GlobalSearchPanel } from './components/GlobalSearch'
 import { connectPortalSocket, disconnectPortalSocket } from './services/socketClient'
 import { useMobileComposerStore } from './stores/useMobileComposerStore'
+import { useMobileSearchStore } from './stores/useMobileSearchStore'
 import { usePortalAuthStore } from './stores/usePortalAuthStore'
 import { applyTheme, getSavedTheme, type Theme } from './utils/theme'
 
 const CUSTOMER_NAV = [
   { to: '/services', label: 'Dịch vụ của tôi', icon: Layers },
+  { to: '/invoices', label: 'Hóa đơn', icon: ReceiptText },
   { to: '/tickets', label: 'Yêu cầu & Ticket', icon: TicketCheck },
   { to: '/chat', label: 'Chat hỗ trợ', icon: MessageCircle },
   { to: '/change-password', label: 'Tài khoản & Mật khẩu', icon: User },
@@ -23,6 +26,9 @@ export function App() {
   const customer = usePortalAuthStore((s) => s.customer)
   const accessToken = usePortalAuthStore((s) => s.accessToken)
   const mobileComposer = useMobileComposerStore((s) => s.composer)
+  const mobileSearchOpen = useMobileSearchStore((s) => s.open)
+  const openMobileSearch = useMobileSearchStore((s) => s.openSearch)
+  const closeMobileSearch = useMobileSearchStore((s) => s.closeSearch)
   const [theme, setTheme] = useState<Theme>(() => getSavedTheme())
 
   useEffect(() => {
@@ -51,16 +57,36 @@ export function App() {
     isActive: pathname.startsWith(item.to),
   }))
 
+  const bottomItems: LiquidBottomBarItem[] = [
+    ...navItems.slice(0, 4),
+    {
+      id: '__search__',
+      label: 'Tìm kiếm nhanh',
+      icon: Search,
+      isActive: mobileSearchOpen,
+      ariaExpanded: mobileSearchOpen,
+      onClick: openMobileSearch,
+    },
+    navItems[4],
+  ]
+
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-fg">
       <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4">
-          <div className="flex items-center gap-2.5">
-            <img src={Logo} alt="IT VungTau Agency" className="h-8 w-auto" />
-            <div className="hidden sm:block">
-              <p className="text-xs font-semibold text-fg">IT VungTau Agency</p>
-              <p className="text-[11px] text-fg-muted">Cổng khách hàng</p>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2.5">
+              <img src={Logo} alt="IT VungTau Agency" className="h-8 w-auto" />
+              <div className="hidden sm:block">
+                <p className="text-xs font-semibold text-fg">IT VungTau Agency</p>
+                <p className="text-[11px] text-fg-muted">Cổng khách hàng</p>
+              </div>
             </div>
+            {showNav && (
+              <div className="hidden md:ml-2 md:block md:flex-1">
+                <GlobalSearch />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -101,7 +127,13 @@ export function App() {
 
       {showNav && (
         <div className="md:hidden">
-          <LiquidBottomBar items={navItems} composer={mobileComposer} />
+          <LiquidBottomBar
+            items={bottomItems}
+            composer={mobileComposer}
+            searchOpen={mobileSearchOpen}
+            onSearchClose={closeMobileSearch}
+            renderSearch={(close) => <GlobalSearchPanel onClose={close} liquid />}
+          />
         </div>
       )}
     </div>

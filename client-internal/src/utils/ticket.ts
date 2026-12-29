@@ -1,4 +1,4 @@
-import type { TicketStatus, TicketType } from '../types/ticket'
+import type { InvoicePaymentMethod, TicketStatus, TicketType } from '../types/ticket'
 import type { BadgeTone } from '../components/ui/Badge'
 
 export const TICKET_TYPE_LABELS: Record<TicketType, string> = {
@@ -7,7 +7,14 @@ export const TICKET_TYPE_LABELS: Record<TicketType, string> = {
   SERVICE_ADD: 'Thêm gói dịch vụ',
   SERVICE_RENEW: 'Gia hạn gói dịch vụ',
   SERVICE_CANCEL: 'Hủy gói dịch vụ',
+  INVOICE_PAYMENT: 'Thanh toán hóa đơn',
   OTHER: 'Hỗ trợ khác',
+}
+
+export const INVOICE_PAYMENT_METHOD_LABELS: Record<InvoicePaymentMethod, string> = {
+  BANK_TRANSFER: 'Chuyển khoản ngân hàng',
+  CASH: 'Tiền mặt',
+  OTHER: 'Hình thức khác',
 }
 
 export const TICKET_STATUS_META: Record<TicketStatus, { label: string; tone: BadgeTone }> = {

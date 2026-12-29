@@ -19,6 +19,7 @@ import { toStaffTicketDto, toStaffTicketMessageDto } from './ticketDto.js'
 import {
   buildStaffTicketScopeFilter,
   createTicketRecord,
+  findInvoiceForTicket,
   isTicketInStaffScope,
   loadTicketMessagesForStaff,
   populateStaffTicketQuery,
@@ -167,12 +168,17 @@ export const createTicketOnBehalf = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng.')
   }
 
+  let invoice = null
+  if (type === 'INVOICE_PAYMENT') {
+    invoice = await findInvoiceForTicket({ customerId: customer._id, rawPayload: payload })
+  }
+
   const isAssignedToCustomer = (customer.supportStaffIds || []).some(
     (id) => String(id) === String(req.user._id)
   )
   const hasTicketViewAll = hasPermission(req.user, 'ticket.view_all')
   if (!hasTicketViewAll && !isAssignedToCustomer) {
-    // Chỉ cho phép tiếp tục nếu user là leadId của đúng dự án truyền kèm; tránh lộ thông tin khách ngoài phạm vi
+    // Chỉ cho phép tiếp tục nếu user là leadId của đúng dự án/hóa đơn truyền kèm; tránh lộ thông tin khách ngoài phạm vi
     const isLeadOfProject =
       projectId &&
       mongoose.isValidObjectId(projectId) &&
@@ -182,19 +188,24 @@ export const createTicketOnBehalf = asyncHandler(async (req, res) => {
         leadId: req.user._id,
         archivedAt: null,
       }))
-    if (!isLeadOfProject) {
+    const isLeadOfInvoice =
+      Boolean(invoice?.leadId) && String(invoice.leadId) === String(req.user._id)
+    if (!isLeadOfProject && !isLeadOfInvoice) {
       return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng.')
     }
   }
 
   let project = null
-  if (type === 'PROJECT_CREATE' && projectId) {
+  if (type === 'INVOICE_PAYMENT') {
+    if (projectId && String(projectId) !== String(invoice.projectId)) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Dự án không khớp với hóa đơn đã chọn.')
+    }
+    project = await Project.findOne({ _id: invoice.projectId, customerId: customer._id }).lean()
+  } else if (type === 'PROJECT_CREATE' && projectId) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Ticket tạo dự án mới không được gắn sẵn dự án cũ.')
-  }
-  if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(type) && !projectId) {
+  } else if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(type) && !projectId) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng chọn dự án liên quan cho yêu cầu dịch vụ.')
-  }
-  if (projectId) {
+  } else if (projectId) {
     if (!mongoose.isValidObjectId(projectId)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Dự án không hợp lệ.')
     }
@@ -213,6 +224,7 @@ export const createTicketOnBehalf = asyncHandler(async (req, res) => {
     type,
     customer,
     project,
+    invoice,
     title,
     description,
     rawChanges: changes,

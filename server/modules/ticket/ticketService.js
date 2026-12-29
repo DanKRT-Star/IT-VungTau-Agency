@@ -1,6 +1,8 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
+import Invoice from '#models/Invoice.js'
+import InvoiceSettlement from '#models/InvoiceSettlement.js'
 import Project from '#models/Project.js'
 import Service from '#models/Service.js'
 import {
@@ -8,6 +10,9 @@ import {
   applyCustomerProfileUpdate,
   findDuplicateCustomerMessage,
 } from '#services/customerProfileService.js'
+import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
+import { activateDraftProject } from '#services/invoicePaymentService.js'
+import { lockInvoice } from '#utils/invoiceLock.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { hasPermission } from '#utils/permissions.js'
 import { toIdString } from '#utils/ids.js'
@@ -49,6 +54,8 @@ const EXECUTION_TICKET_TYPES = new Set([
   'SERVICE_RENEW',
   'SERVICE_CANCEL',
 ])
+const INVOICE_PAYMENT_METHODS = new Set(['BANK_TRANSFER', 'CASH', 'OTHER'])
+const ACTIVE_PAYMENT_TICKET_STATUSES = ['OPEN', 'IN_REVIEW', 'NEEDS_INFO', 'APPROVED']
 const PROFILE_FIELD_SET = new Set(CUSTOMER_PROFILE_FIELDS)
 const FORBIDDEN_PROFILE_KEYS = new Set([
   'supportStaffIds',
@@ -220,12 +227,157 @@ export const validateProfileChangePayload = async ({
   }
 }
 
+const isValidHttpUrl = (value) => {
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export const findInvoiceForTicket = async ({ customerId, rawPayload, session = null }) => {
+  const invoiceId = safeTrimmedString(rawPayload?.invoiceId)
+  if (!invoiceId || !mongoose.isValidObjectId(invoiceId)) {
+    throw httpError(StatusCodes.BAD_REQUEST, 'Mã hóa đơn không hợp lệ.')
+  }
+  const query = Invoice.findOne({ _id: invoiceId, customerId })
+  if (session) query.session(session)
+  const invoice = await query.lean()
+  if (!invoice) {
+    throw httpError(StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn.')
+  }
+  return invoice
+}
+
+// Kiểm tra yêu cầu xác nhận thanh toán hóa đơn (dùng các trường đối soát tạm thời khi chưa có upload ảnh)
+export const validateInvoicePaymentPayload = async ({
+  invoice,
+  rawPayload,
+  excludeTicketId = null,
+  session = null,
+  requireNoDuplicate = true,
+}) => {
+  if (!invoice) {
+    throw httpError(StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn.')
+  }
+  if (invoice.paymentStatus === 'VOID') {
+    throw httpError(StatusCodes.CONFLICT, 'Hóa đơn đã bị hủy, không thể gửi yêu cầu thanh toán.')
+  }
+
+  let paymentKind = 'INVOICE'
+  let expectedAmount = Math.round(Number(invoice.total ?? 0))
+
+  if (invoice.paymentStatus === 'PAID') {
+    const balance = (await loadInvoiceBalances([invoice], session)).get(String(invoice._id)) ?? 0
+    if (balance <= 0) {
+      throw httpError(StatusCodes.CONFLICT, 'Hóa đơn này đã được thanh toán đầy đủ.')
+    }
+    paymentKind = 'BALANCE'
+    expectedAmount = Math.round(balance)
+  }
+
+  if (requireNoDuplicate) {
+    const dupFilter = {
+      type: 'INVOICE_PAYMENT',
+      'payload.invoiceId': String(invoice._id),
+      status: { $in: ACTIVE_PAYMENT_TICKET_STATUSES },
+      ...(excludeTicketId ? { _id: { $ne: excludeTicketId } } : {}),
+    }
+    const existing = await Ticket.exists(dupFilter).session(session)
+    if (existing) {
+      throw httpError(
+        StatusCodes.CONFLICT,
+        'Hóa đơn này đã có yêu cầu thanh toán đang chờ xử lý.'
+      )
+    }
+  }
+
+  const input =
+    rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload) ? rawPayload : {}
+
+  const paymentMethod = safeTrimmedString(input.paymentMethod) || 'BANK_TRANSFER'
+  if (!INVOICE_PAYMENT_METHODS.has(paymentMethod)) {
+    throw httpError(StatusCodes.BAD_REQUEST, 'Hình thức thanh toán không hợp lệ.')
+  }
+
+  const rawAmount =
+    input.amount === undefined || input.amount === null || input.amount === ''
+      ? expectedAmount
+      : Number(input.amount)
+  if (
+    !Number.isFinite(rawAmount) ||
+    rawAmount <= 0 ||
+    rawAmount > MAX_WEBSITE_DEV_FEE ||
+    !Number.isInteger(Math.round(rawAmount))
+  ) {
+    throw httpError(StatusCodes.BAD_REQUEST, 'Số tiền thanh toán không hợp lệ.')
+  }
+  const amount = Math.round(rawAmount)
+
+  const paidAtRaw = safeTrimmedString(input.paidAt)
+  const paidAtDate = paidAtRaw ? new Date(paidAtRaw) : new Date()
+  if (
+    Number.isNaN(paidAtDate.getTime()) ||
+    paidAtDate.getUTCFullYear() < 2000 ||
+    paidAtDate.getTime() > Date.now() + 24 * 60 * 60 * 1000
+  ) {
+    throw httpError(StatusCodes.BAD_REQUEST, 'Thời gian thanh toán không hợp lệ.')
+  }
+
+  const bankName = safeTrimmedString(input.bankName).slice(0, 120)
+  const senderName = safeTrimmedString(input.senderName).slice(0, 120)
+  const senderAccountLast4 = safeTrimmedString(input.senderAccountLast4).slice(0, 30)
+  const transactionRef = safeTrimmedString(input.transactionRef).slice(0, 100)
+  const transferNote = safeTrimmedString(input.transferNote).slice(0, 300)
+  const proofUrl = safeTrimmedString(input.proofUrl).slice(0, 500)
+
+  if (proofUrl && !isValidHttpUrl(proofUrl)) {
+    throw httpError(
+      StatusCodes.BAD_REQUEST,
+      'Link biên lai chỉ chấp nhận địa chỉ http:// hoặc https:// hợp lệ.'
+    )
+  }
+
+  if (
+    paymentMethod === 'BANK_TRANSFER' &&
+    !transactionRef &&
+    !transferNote &&
+    !senderName &&
+    !proofUrl
+  ) {
+    throw httpError(
+      StatusCodes.BAD_REQUEST,
+      'Vui lòng nhập ít nhất một thông tin đối soát (mã giao dịch, nội dung chuyển khoản, tên người chuyển hoặc link biên lai).'
+    )
+  }
+
+  return {
+    invoiceId: String(invoice._id),
+    invoiceNumber: invoice.invoiceNumber,
+    projectName: invoice.projectName,
+    sourceType: invoice.sourceType,
+    paymentKind,
+    expectedAmount,
+    amount,
+    paymentMethod,
+    paidAt: paidAtDate.toISOString(),
+    bankName,
+    senderName,
+    senderAccountLast4,
+    transactionRef,
+    transferNote,
+    proofUrl,
+  }
+}
+
 export const buildStaffTicketScopeFilter = async (user) => {
   if (hasPermission(user, 'ticket.view_all')) return {}
 
-  const [customers, projects] = await Promise.all([
+  const [customers, projects, invoices] = await Promise.all([
     Customer.find({ supportStaffIds: user._id }).select('_id').lean(),
     Project.find({ leadId: user._id, archivedAt: null }).select('_id').lean(),
+    Invoice.find({ leadId: user._id }).select('_id').lean(),
   ])
 
   const or = []
@@ -234,6 +386,12 @@ export const buildStaffTicketScopeFilter = async (user) => {
   }
   if (projects.length > 0) {
     or.push({ projectId: { $in: projects.map((p) => p._id) } })
+  }
+  if (invoices.length > 0) {
+    or.push({
+      type: 'INVOICE_PAYMENT',
+      'payload.invoiceId': { $in: invoices.map((inv) => String(inv._id)) },
+    })
   }
 
   return or.length > 0 ? { $or: or } : { _id: { $in: [] } }
@@ -257,6 +415,10 @@ export const isTicketInStaffScope = async (user, ticket) => {
             .lean()
     if (project?.leadId && String(project.leadId) === userId) return true
   }
+  if (ticket.type === 'INVOICE_PAYMENT' && mongoose.isValidObjectId(ticket.payload?.invoiceId)) {
+    const invoice = await Invoice.findById(ticket.payload.invoiceId).select('leadId').lean()
+    if (invoice?.leadId && String(invoice.leadId) === userId) return true
+  }
   return false
 }
 
@@ -275,6 +437,29 @@ export const canApproveOrRejectTicket = async (user, ticket) => {
         ok: false,
         status: StatusCodes.FORBIDDEN,
         message: 'Chỉ quản trị viên (hoặc người có quyền duyệt thông tin) mới được duyệt loại ticket này.',
+      }
+    }
+    return { ok: true }
+  }
+
+  if (ticket.type === 'INVOICE_PAYMENT') {
+    if (!hasPermission(user, 'invoice.update_payment')) {
+      return {
+        ok: false,
+        status: StatusCodes.FORBIDDEN,
+        message: 'Bạn không có quyền xác nhận thanh toán hóa đơn.',
+      }
+    }
+    if (hasPermission(user, 'project.view_all')) return { ok: true }
+    const invoiceId = safeTrimmedString(ticket.payload?.invoiceId)
+    const invoice = mongoose.isValidObjectId(invoiceId)
+      ? await Invoice.findById(invoiceId).select('leadId').lean()
+      : null
+    if (!invoice || !invoice.leadId || String(invoice.leadId) !== String(user._id)) {
+      return {
+        ok: false,
+        status: StatusCodes.FORBIDDEN,
+        message: 'Chỉ Kĩ thuật phụ trách hóa đơn hoặc quản trị viên mới được duyệt yêu cầu thanh toán này.',
       }
     }
     return { ok: true }
@@ -644,6 +829,7 @@ export const createTicketRecord = async ({
   type,
   customer,
   project = null,
+  invoice = null,
   title,
   description = '',
   rawChanges = null,
@@ -655,6 +841,9 @@ export const createTicketRecord = async ({
   let payload = null
   if (type === 'PROFILE_CHANGE') {
     payload = await validateProfileChangePayload({ customer, rawChanges })
+  } else if (type === 'INVOICE_PAYMENT') {
+    const targetInvoice = invoice || (await findInvoiceForTicket({ customerId: customer._id, rawPayload }))
+    payload = await validateInvoicePaymentPayload({ invoice: targetInvoice, rawPayload })
   } else if (
     type === 'PROJECT_CREATE' ||
     type === 'SERVICE_ADD' ||
@@ -708,11 +897,14 @@ export const createTicketRecord = async ({
 
   const needsProfileApprover =
     ticket.type === 'PROFILE_CHANGE' || ticket.type === 'PROJECT_CREATE'
+  const needsInvoiceApprover = ticket.type === 'INVOICE_PAYMENT'
   const staffRecipients = await findTicketStaffRecipients({
     ticket,
     customer,
     project,
     includeProfileApprovers: needsProfileApprover,
+    includeInvoiceApprovers: needsInvoiceApprover,
+    invoiceLeadId: invoice?.leadId ?? null,
     excludeUserId: createdByType === 'user' ? actorUser?._id : null,
   })
   await notifyUsers(staffRecipients, {
@@ -782,10 +974,12 @@ export const transitionStaffTicketStatus = async ({
     throw httpError(StatusCodes.FORBIDDEN, 'Bạn không có quyền xử lý ticket này.')
   }
 
-  if (nextStatus === 'DONE' && EXECUTION_TICKET_TYPES.has(ticket.type)) {
+  if (nextStatus === 'DONE' && (EXECUTION_TICKET_TYPES.has(ticket.type) || ticket.type === 'INVOICE_PAYMENT')) {
     throw httpError(
       StatusCodes.BAD_REQUEST,
-      'Ticket dự án / dịch vụ chỉ tự động hoàn thành khi thực thi thao tác tương ứng.'
+      ticket.type === 'INVOICE_PAYMENT'
+        ? 'Ticket thanh toán hóa đơn sẽ tự động hoàn thành khi được duyệt xác nhận thanh toán.'
+        : 'Ticket dự án / dịch vụ chỉ tự động hoàn thành khi thực thi thao tác tương ứng.'
     )
   }
 
@@ -794,6 +988,184 @@ export const transitionStaffTicketStatus = async ({
   }
 
   const now = new Date()
+
+  // Duyệt ticket thanh toán hóa đơn: khóa hóa đơn, xác nhận PAID (hoặc thu chênh lệch) + kích hoạt dự án trong cùng transaction
+  if (nextStatus === 'APPROVED' && ticket.type === 'INVOICE_PAYMENT') {
+    await mongoose.connection.transaction(async (session) => {
+      const freshTicket = await Ticket.findOne({
+        _id: ticket._id,
+        __v: ticket.__v,
+        usedAt: null,
+        status: { $in: ['OPEN', 'IN_REVIEW', 'NEEDS_INFO'] },
+      }).session(session)
+
+      if (!freshTicket) {
+        throw httpError(
+          StatusCodes.CONFLICT,
+          'Ticket vừa được người khác xử lý, vui lòng tải lại trang.'
+        )
+      }
+
+      const invoiceId = safeTrimmedString(freshTicket.payload?.invoiceId)
+      if (!mongoose.isValidObjectId(invoiceId)) {
+        throw httpError(StatusCodes.BAD_REQUEST, 'Ticket thiếu mã hóa đơn hợp lệ.')
+      }
+
+      const invoice = await lockInvoice(invoiceId, session, { customerId: freshTicket.customerId })
+      if (!invoice) {
+        throw httpError(StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn của ticket.')
+      }
+      if (invoice.paymentStatus === 'VOID') {
+        throw httpError(StatusCodes.CONFLICT, 'Hóa đơn đã bị hủy, không thể xác nhận thanh toán.')
+      }
+
+      const paymentKind = freshTicket.payload?.paymentKind === 'BALANCE' ? 'BALANCE' : 'INVOICE'
+
+      if (paymentKind === 'BALANCE') {
+        if (invoice.paymentStatus !== 'PAID') {
+          throw httpError(
+            StatusCodes.CONFLICT,
+            'Trạng thái hóa đơn đã thay đổi, vui lòng đối chiếu lại trước khi duyệt.'
+          )
+        }
+        const balance = (await loadInvoiceBalances([invoice], session)).get(String(invoice._id)) ?? 0
+        if (balance <= 0) {
+          throw httpError(StatusCodes.CONFLICT, 'Hóa đơn không còn khoản chênh lệch phải thu.')
+        }
+        const expected = Number(freshTicket.payload?.expectedAmount)
+        if (Number.isFinite(expected) && expected !== balance) {
+          throw httpError(
+            StatusCodes.CONFLICT,
+            'Số dư hóa đơn đã thay đổi, vui lòng đối chiếu lại trước khi duyệt.'
+          )
+        }
+        await InvoiceSettlement.create(
+          [
+            {
+              invoiceId: invoice._id,
+              invoiceNumber: invoice.invoiceNumber,
+              customerId: invoice.customerId,
+              createdBy: req.user._id,
+              amount: balance,
+              note: trimmedNote || `Thu chênh lệch qua ticket ${freshTicket.ticketNumber}`,
+            },
+          ],
+          { session }
+        )
+        await recordAuditLog({
+          req,
+          session,
+          action: 'INVOICE_SETTLEMENT',
+          targetType: 'Invoice',
+          targetId: invoice._id,
+          targetName: invoice.invoiceNumber,
+          summary: `Thu thêm hóa đơn ${invoice.invoiceNumber} qua ticket ${freshTicket.ticketNumber}`,
+          reason: trimmedNote || null,
+          details: { amount: balance, ticketId: freshTicket._id, ticketNumber: freshTicket.ticketNumber },
+        })
+      } else {
+        const previousStatus = invoice.paymentStatus
+        if (previousStatus === 'PAID') {
+          throw httpError(
+            StatusCodes.CONFLICT,
+            'Hóa đơn đã được xác nhận thanh toán trước đó. Vui lòng đóng hoặc hủy ticket này.'
+          )
+        }
+        invoice.paymentStatus = 'PAID'
+        invoice.paidAt = now
+        await invoice.save({ session })
+        if (invoice.sourceType === 'SALE') {
+          await activateDraftProject(invoice, req.user, session)
+        }
+        await recordAuditLog({
+          req,
+          session,
+          action: 'INVOICE_PAYMENT_STATUS_UPDATE',
+          targetType: 'Invoice',
+          targetId: invoice._id,
+          targetName: invoice.invoiceNumber,
+          summary: `Cập nhật thanh toán hóa đơn ${invoice.invoiceNumber} qua ticket ${freshTicket.ticketNumber}`,
+          reason: trimmedNote || null,
+          details: {
+            before: previousStatus,
+            after: 'PAID',
+            ticketId: freshTicket._id,
+            ticketNumber: freshTicket.ticketNumber,
+          },
+        })
+      }
+
+      freshTicket.status = 'DONE'
+      freshTicket.reviewedBy = req.user._id
+      freshTicket.reviewedAt = now
+      freshTicket.reviewNote = trimmedNote || effectiveReason
+      freshTicket.completedBy = req.user._id
+      freshTicket.completedAt = now
+      freshTicket.usedAt = now
+      freshTicket.usedForType = 'Invoice'
+      freshTicket.usedForId = invoice._id
+      freshTicket.lastActivityAt = now
+      await freshTicket.save({ session })
+
+      await TicketMessage.create(
+        [
+          {
+            ticketId: freshTicket._id,
+            authorType: 'system',
+            authorName: 'Hệ thống',
+            body:
+              paymentKind === 'BALANCE'
+                ? trimmedNote
+                  ? `Đã xác nhận thu chênh lệch cho hóa đơn ${invoice.invoiceNumber}. Ghi chú: ${trimmedNote}`
+                  : `Đã xác nhận thu chênh lệch cho hóa đơn ${invoice.invoiceNumber}.`
+                : trimmedNote
+                  ? `Đã xác nhận thanh toán hóa đơn ${invoice.invoiceNumber}. Ghi chú: ${trimmedNote}`
+                  : `Đã xác nhận thanh toán hóa đơn ${invoice.invoiceNumber}.`,
+            isInternalNote: false,
+          },
+        ],
+        { session }
+      )
+
+      await recordAuditLog({
+        session,
+        req,
+        action: 'TICKET_APPROVE',
+        targetType: 'Ticket',
+        targetId: freshTicket._id,
+        targetName: `${freshTicket.ticketNumber} - ${freshTicket.title}`,
+        summary: `Duyệt & xác nhận thanh toán ticket ${freshTicket.ticketNumber}`,
+        details: {
+          ticketNumber: freshTicket.ticketNumber,
+          type: freshTicket.type,
+          invoiceNumber: invoice.invoiceNumber,
+          paymentKind,
+          status: 'DONE',
+        },
+      })
+    })
+
+    await notifyCustomer(ticket.customerId, {
+      type: 'TICKET_STATUS',
+      title: `Yêu cầu ${ticket.ticketNumber} đã được xác nhận thanh toán`,
+      body: trimmedNote || ticket.title,
+      link: `/tickets/${ticket._id}`,
+    })
+    if (ticket.createdByType === 'user' && ticket.createdByUserId) {
+      await notifyUsers(
+        [ticket.createdByUserId],
+        {
+          type: 'TICKET_STATUS',
+          title: `Ticket ${ticket.ticketNumber} đã được xác nhận thanh toán`,
+          body: trimmedNote || ticket.title,
+          link: `/tickets/${ticket._id}`,
+        },
+        { excludeUserId: req.user._id }
+      )
+    }
+
+    return ticket._id
+  }
 
   // Duyệt ticket đổi thông tin khách hàng: cập nhật Customer + đồng bộ hóa đơn chưa thu trong cùng transaction
   if (nextStatus === 'APPROVED' && ticket.type === 'PROFILE_CHANGE') {

@@ -9,6 +9,7 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { resetAllStores } from '../../stores/resetAllStores'
 import { NotificationBell } from '../Notification/NotificationBell'
 import { FullscreenButton } from './FullscreenButton'
+import { GlobalSearch } from './GlobalSearch'
 
 export function AppNavbar() {
   const { pathname } = useLocation()
@@ -29,7 +30,12 @@ export function AppNavbar() {
     <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface/85 px-3 backdrop-blur-md sm:px-4">
       <SidebarTrigger className="hidden text-fg-soft hover:bg-hover hover:text-fg md:inline-flex" />
       <Separator orientation="vertical" className="mr-1 hidden h-full bg-hover sm:mr-2 md:block" />
-      <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{title}</h1>
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg md:max-w-52 md:flex-none md:shrink-0">
+          {title}
+        </h1>
+        <GlobalSearch />
+      </div>
       {/* Một hàng cố định, không xuống dòng; nút icon vuông cho gọn trên điện thoại */}
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <NotificationBell />

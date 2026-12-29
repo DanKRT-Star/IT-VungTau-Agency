@@ -1,13 +1,19 @@
-import { AlertTriangle, Pencil, Send, XCircle } from 'lucide-react'
+import { AlertTriangle, ExternalLink, Pencil, Send, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { InvoicePaymentTicketModal } from '../components/Invoice/InvoicePaymentTicketModal'
 import { ProfileChangeModal } from '../components/Ticket/ProfileChangeModal'
 import { TicketStatusBadge, TicketTypeBadge } from '../components/Ticket/TicketStatusBadge'
-import { PROFILE_FIELD_LABELS, formatProfileFieldValue } from '../utils/ticket'
+import {
+  INVOICE_PAYMENT_METHOD_LABELS,
+  PROFILE_FIELD_LABELS,
+  formatProfileFieldValue,
+} from '../utils/ticket'
 import { portalTicketService } from '../services/portalTicketService'
 import { usePortalAuthStore } from '../stores/usePortalAuthStore'
 import type {
+  InvoicePaymentPayload,
   PortalTicket,
   ProfileChangePayload,
   ServiceTicketPayload,
@@ -30,6 +36,7 @@ export function TicketDetailPage() {
   const [messageBody, setMessageBody] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [showEditProfile, setShowEditProfile] = useState(false)
+  const [showEditPayment, setShowEditPayment] = useState(false)
 
   const loadTicket = useCallback(async () => {
     if (!ticketId) return
@@ -130,10 +137,17 @@ export function TicketDetailPage() {
     ticket.type === 'PROFILE_CHANGE' &&
     Boolean(customer) &&
     (ticket.status === 'OPEN' || ticket.status === 'NEEDS_INFO')
+  const canEditPaymentRequest =
+    ticket.type === 'INVOICE_PAYMENT' &&
+    (ticket.status === 'OPEN' || ticket.status === 'NEEDS_INFO')
 
   const profilePayload =
     ticket.type === 'PROFILE_CHANGE'
       ? (ticket.payload as ProfileChangePayload | null)
+      : null
+  const paymentPayload =
+    ticket.type === 'INVOICE_PAYMENT'
+      ? (ticket.payload as InvoicePaymentPayload | null)
       : null
   const isServicePayloadType = [
     'PROJECT_CREATE',
@@ -167,6 +181,16 @@ export function TicketDetailPage() {
             >
               <Pencil className="size-4 shrink-0" aria-hidden />
               <span>Chỉnh sửa thông tin đề xuất</span>
+            </button>
+          )}
+          {canEditPaymentRequest && (
+            <button
+              type="button"
+              onClick={() => setShowEditPayment(true)}
+              className="btn btn-ghost"
+            >
+              <Pencil className="size-4 shrink-0" aria-hidden />
+              <span>Cập nhật thông tin thanh toán</span>
             </button>
           )}
           {canWithdraw && (
@@ -341,6 +365,84 @@ export function TicketDetailPage() {
         </div>
       )}
 
+      {ticket.type === 'INVOICE_PAYMENT' && paymentPayload && (
+        <div className="surface space-y-4 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-fg">Thông tin thanh toán hóa đơn</h2>
+            <span className="rounded-md border border-primary/25 bg-primary/8 px-2.5 py-0.5 font-mono text-xs font-semibold text-primary">
+              {paymentPayload.invoiceNumber}
+            </span>
+          </div>
+
+          <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <dt className="text-xs text-fg-muted">Số tiền cần thanh toán</dt>
+              <dd className="mt-0.5 font-semibold text-fg tabular-nums">
+                {formatVND(Number(paymentPayload.expectedAmount ?? 0))}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-fg-muted">Số tiền khách báo đã chuyển</dt>
+              <dd className="mt-0.5 font-semibold text-primary tabular-nums">
+                {formatVND(Number(paymentPayload.amount ?? 0))}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-fg-muted">Hình thức</dt>
+              <dd className="mt-0.5 font-medium text-fg">
+                {INVOICE_PAYMENT_METHOD_LABELS[paymentPayload.paymentMethod] ||
+                  paymentPayload.paymentMethod}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-fg-muted">Thời gian thanh toán</dt>
+              <dd className="mt-0.5 text-fg-soft">
+                {paymentPayload.paidAt
+                  ? new Date(paymentPayload.paidAt).toLocaleString('vi-VN')
+                  : '-'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-fg-muted">Ngân hàng / ví</dt>
+              <dd className="mt-0.5 text-fg-soft">{paymentPayload.bankName || '-'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-fg-muted">Người chuyển / chủ TK</dt>
+              <dd className="mt-0.5 text-fg-soft">
+                {paymentPayload.senderName || '-'}
+                {paymentPayload.senderAccountLast4
+                  ? ` (${paymentPayload.senderAccountLast4})`
+                  : ''}
+              </dd>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <dt className="text-xs text-fg-muted">Mã giao dịch / tham chiếu</dt>
+              <dd className="mt-0.5 font-mono text-fg">{paymentPayload.transactionRef || '-'}</dd>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <dt className="text-xs text-fg-muted">Nội dung chuyển khoản</dt>
+              <dd className="mt-0.5 text-fg-soft">{paymentPayload.transferNote || '-'}</dd>
+            </div>
+            {paymentPayload.proofUrl && (
+              <div className="sm:col-span-2 lg:col-span-3">
+                <dt className="text-xs text-fg-muted">Link biên lai</dt>
+                <dd className="mt-0.5">
+                  <a
+                    href={paymentPayload.proofUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 break-all text-xs font-medium text-primary hover:underline"
+                  >
+                    <span>{paymentPayload.proofUrl}</span>
+                    <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+                  </a>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
+      )}
+
       {ticket.type === 'PROFILE_CHANGE' && changedEntries.length > 0 && (
         <div className="surface space-y-3 p-6">
           <h2 className="text-base font-semibold text-fg">Thông tin đề xuất thay đổi</h2>
@@ -437,6 +539,17 @@ export function TicketDetailPage() {
           onClose={() => setShowEditProfile(false)}
           onSaved={(updated) => {
             setShowEditProfile(false)
+            setTicket(updated)
+          }}
+        />
+      )}
+      {showEditPayment && paymentPayload && (
+        <InvoicePaymentTicketModal
+          editingTicket={ticket}
+          initialPayload={paymentPayload}
+          onClose={() => setShowEditPayment(false)}
+          onSaved={(updated) => {
+            setShowEditPayment(false)
             setTicket(updated)
           }}
         />
