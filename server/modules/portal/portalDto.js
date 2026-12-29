@@ -133,3 +133,61 @@ export const toPortalProjectDto = (projectWithFinancials, packagesByService = ne
     ),
   }
 }
+
+export const toPortalInvoiceAdjustmentDto = (adj) => ({
+  _id: adj._id,
+  adjustmentNumber: adj.adjustmentNumber,
+  issuedAt: adj.issuedAt,
+  reason: adj.reason || '',
+  delta: { total: Number(adj.delta?.total ?? 0) },
+})
+
+// Không trả createdBy (ID / tên nhân sự nội bộ) hay reversalOf ra cổng khách hàng
+export const toPortalInvoiceSettlementDto = (settlement) => ({
+  _id: settlement._id,
+  amount: Number(settlement.amount ?? 0),
+  note: settlement.note || '',
+  createdAt: settlement.createdAt,
+})
+
+// Tuyệt đối không trả leadId, settlementSeq, statusBeforeVoid ra cổng khách hàng
+export const toPortalInvoiceDto = (invoice, { balance = 0, pendingPaymentTicket = null } = {}) => ({
+  _id: invoice._id,
+  invoiceNumber: invoice.invoiceNumber,
+  projectId: invoice.projectId,
+  projectName: invoice.projectName,
+  sourceType: invoice.sourceType,
+  issuedAt: invoice.issuedAt,
+  customerName: invoice.customerName,
+  customerPhone: invoice.customerPhone || '',
+  customerEmail: invoice.customerEmail || '',
+  customerAddress: invoice.customerAddress || '',
+  items: (invoice.items || []).map((item) => ({
+    description: item.description,
+    quantity: Number(item.quantity ?? 0),
+    unit: item.unit || 'gói',
+    unitPrice: Number(item.unitPrice ?? 0),
+    vatRate: Number(item.vatRate ?? 0),
+    subtotal: Number(item.subtotal ?? 0),
+    discountAmount: Number(item.discountAmount ?? 0),
+    vatAmount: Number(item.vatAmount ?? 0),
+    total: Number(item.total ?? 0),
+    periodStart: item.periodStart ?? null,
+    periodEnd: item.periodEnd ?? null,
+  })),
+  subtotal: Number(invoice.subtotal ?? 0),
+  discountAmount: Number(invoice.discountAmount ?? 0),
+  vatAmount: Number(invoice.vatAmount ?? 0),
+  total: Number(invoice.total ?? 0),
+  paymentStatus: invoice.paymentStatus,
+  paidAt: invoice.paidAt ?? null,
+  createdAt: invoice.createdAt,
+  balance: Number(balance ?? 0),
+  pendingPaymentTicket: pendingPaymentTicket
+    ? {
+        _id: pendingPaymentTicket._id,
+        ticketNumber: pendingPaymentTicket.ticketNumber,
+        status: pendingPaymentTicket.status,
+      }
+    : null,
+})

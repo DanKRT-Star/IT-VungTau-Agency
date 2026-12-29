@@ -16,8 +16,10 @@ import TicketMessage from './TicketMessage.js'
 import { toPortalTicketDto, toPortalTicketMessageDto } from './ticketDto.js'
 import {
   createTicketRecord,
+  findInvoiceForTicket,
   loadTicketMessagesForPortal,
   populatePortalTicketQuery,
+  validateInvoicePaymentPayload,
   validateProfileChangePayload,
 } from './ticketService.js'
 import {
@@ -31,6 +33,7 @@ const CUSTOMER_CREATABLE_TYPES = new Set([
   'SERVICE_ADD',
   'SERVICE_RENEW',
   'SERVICE_CANCEL',
+  'INVOICE_PAYMENT',
   'OTHER',
 ])
 
@@ -108,13 +111,18 @@ export const createPortalTicket = asyncHandler(async (req, res) => {
   }
 
   let project = null
-  if (type === 'PROJECT_CREATE' && projectId) {
+  let invoice = null
+  if (type === 'INVOICE_PAYMENT') {
+    invoice = await findInvoiceForTicket({ customerId: req.customer._id, rawPayload: payload })
+    if (projectId && String(projectId) !== String(invoice.projectId)) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Dự án không khớp với hóa đơn đã chọn.')
+    }
+    project = await Project.findOne({ _id: invoice.projectId, customerId: req.customer._id }).lean()
+  } else if (type === 'PROJECT_CREATE' && projectId) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Yêu cầu tạo dự án mới không gắn với dự án cũ.')
-  }
-  if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(type) && !projectId) {
+  } else if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(type) && !projectId) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng chọn dự án cần thay đổi gói dịch vụ.')
-  }
-  if (projectId) {
+  } else if (projectId) {
     if (!mongoose.isValidObjectId(projectId)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Dự án không hợp lệ.')
     }
@@ -133,6 +141,7 @@ export const createPortalTicket = asyncHandler(async (req, res) => {
     type,
     customer: req.customer,
     project,
+    invoice,
     title,
     description,
     rawChanges: changes,
@@ -164,7 +173,7 @@ export const updatePortalTicket = asyncHandler(async (req, res) => {
     )
   }
 
-  const { title, description, changes } = req.body ?? {}
+  const { title, description, changes, payload } = req.body ?? {}
   if (title !== undefined) {
     if (typeof title !== 'string' || !title.trim()) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Tiêu đề không được để trống.')
@@ -181,6 +190,17 @@ export const updatePortalTicket = asyncHandler(async (req, res) => {
     ticket.payload = await validateProfileChangePayload({
       customer: req.customer,
       rawChanges: changes,
+    })
+  }
+  if (ticket.type === 'INVOICE_PAYMENT' && payload !== undefined) {
+    const invoice = await findInvoiceForTicket({
+      customerId: req.customer._id,
+      rawPayload: { invoiceId: ticket.payload?.invoiceId },
+    })
+    ticket.payload = await validateInvoicePaymentPayload({
+      invoice,
+      rawPayload: { ...payload, invoiceId: String(invoice._id) },
+      excludeTicketId: ticket._id,
     })
   }
 
