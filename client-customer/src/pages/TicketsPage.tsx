@@ -156,6 +156,7 @@ export function TicketsPage() {
             <option value="SERVICE_ADD">Thêm gói dịch vụ</option>
             <option value="SERVICE_RENEW">Gia hạn gói dịch vụ</option>
             <option value="SERVICE_CANCEL">Hủy gói dịch vụ</option>
+            <option value="INVOICE_PAYMENT">Thanh toán hóa đơn</option>
             <option value="OTHER">Yêu cầu hỗ trợ</option>
           </select>
           <button type="submit" className="btn btn-primary">

@@ -8,6 +8,7 @@ import { ProtectedCustomerRoute } from './components/ProtectedCustomerRoute'
 import { RouteError } from './components/RouteError'
 import { LoginPage } from './pages/LoginPage'
 import { ServicesPage } from './pages/ServicesPage'
+import { InvoicesPage } from './pages/InvoicesPage'
 import { TicketsPage } from './pages/TicketsPage'
 import { TicketDetailPage } from './pages/TicketDetailPage'
 import { ChatPage } from './pages/ChatPage'
@@ -28,6 +29,7 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/services" replace /> },
           { path: 'services', element: <ServicesPage /> },
+          { path: 'invoices', element: <InvoicesPage /> },
           { path: 'tickets', element: <TicketsPage /> },
           { path: 'tickets/:id', element: <TicketDetailPage /> },
           { path: 'chat', element: <ChatPage /> },

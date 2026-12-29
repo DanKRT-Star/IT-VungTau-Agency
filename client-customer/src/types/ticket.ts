@@ -4,7 +4,28 @@ export type TicketType =
   | 'SERVICE_ADD'
   | 'SERVICE_RENEW'
   | 'SERVICE_CANCEL'
+  | 'INVOICE_PAYMENT'
   | 'OTHER'
+
+export type InvoicePaymentMethod = 'BANK_TRANSFER' | 'CASH' | 'OTHER'
+
+export interface InvoicePaymentPayload {
+  invoiceId: string
+  invoiceNumber: string
+  projectName?: string
+  sourceType?: 'SALE' | 'RENEWAL'
+  paymentKind?: 'INVOICE' | 'BALANCE'
+  expectedAmount?: number
+  amount: number
+  paymentMethod: InvoicePaymentMethod
+  paidAt: string
+  bankName?: string
+  senderName?: string
+  senderAccountLast4?: string
+  transactionRef?: string
+  transferNote?: string
+  proofUrl?: string
+}
 
 export type TicketStatus =
   | 'OPEN'
@@ -59,7 +80,12 @@ export interface PortalTicket {
   status: TicketStatus
   title: string
   description: string
-  payload: ProfileChangePayload | ServiceTicketPayload | Record<string, unknown> | null
+  payload:
+    | ProfileChangePayload
+    | ServiceTicketPayload
+    | InvoicePaymentPayload
+    | Record<string, unknown>
+    | null
   project: {
     _id: string
     projectName: string
@@ -111,4 +137,5 @@ export interface UpdatePortalTicketPayload {
   title?: string
   description?: string
   changes?: Record<string, string>
+  payload?: Record<string, unknown>
 }

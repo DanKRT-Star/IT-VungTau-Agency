@@ -98,6 +98,7 @@ export function TicketsPage() {
                   <option value="SERVICE_ADD">Thêm gói dịch vụ</option>
                   <option value="SERVICE_RENEW">Gia hạn gói</option>
                   <option value="SERVICE_CANCEL">Hủy gói</option>
+                  <option value="INVOICE_PAYMENT">Thanh toán hóa đơn</option>
                 </select>
               </label>
               <label className="grid gap-1.5 text-xs font-medium text-fg-soft">

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export function usePagedListState(delayMs = 300) {
+export function usePagedListState(delayMs = 300, initialQuery = '') {
   const [page, setPage] = useState(1)
-  const [query, setQuery] = useState('')
-  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim())
 
   useEffect(() => {
     const trimmed = query.trim()

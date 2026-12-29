@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Send, type LucideIcon } from 'lucide-react'
 import type { MobileComposerConfig } from '../../stores/useMobileComposerStore'
@@ -17,7 +17,7 @@ const BUBBLE_SIZE = 46
 const ICON_SIZE = 22
 // Độ đẩy bubble + icon active lên trên so với các icon còn lại
 const ACTIVE_OFFSET_Y = 20
-const MAX_WIDTH = 380
+const MAX_WIDTH = 400
 const MAX_GAP = 92
 
 // Kích thước ô input & nút bên trong thanh composer sau khi morph
@@ -39,12 +39,6 @@ const MORPH_DAMPING = 26
 
 const TOP_EDGE = STROKE_INSET
 const ACTIVE_CENTER_Y = CENTER_Y - ACTIVE_OFFSET_Y
-const MAX_NOTCH_BULGE = ACTIVE_CENTER_Y + RADIUS - TOP_EDGE // 43.5
-const FILLET_CENTER_DIST = RADIUS + FILLET_R
-const FILLET_OFFSET_X_FULL = Math.sqrt(
-  Math.max(0, FILLET_CENTER_DIST * FILLET_CENTER_DIST - (ACTIVE_CENTER_Y - (TOP_EDGE + FILLET_R)) ** 2)
-)
-const MIN_CURVE_X = STROKE_INSET + CORNER_R + FILLET_OFFSET_X_FULL
 
 export interface LiquidBottomBarItem {
   id: string
@@ -60,15 +54,50 @@ export interface LiquidBottomBarItem {
 interface LiquidBottomBarProps {
   items: LiquidBottomBarItem[]
   composer?: MobileComposerConfig | null
+  searchOpen?: boolean
+  onSearchClose?: () => void
+  renderSearch?: (close: () => void) => ReactNode
   ariaLabel?: string
 }
 
-function getItemCenterX(index: number, count: number, width: number): number {
+function getBarMetrics(count: number) {
+  const isDense = count >= 6
+  const cornerR = isDense ? 14 : CORNER_R
+  const filletR = isDense ? 5 : FILLET_R
+  const radius = isDense ? 24 : RADIUS
+  const bubbleSize = isDense ? 42 : BUBBLE_SIZE
+  const iconSize = isDense ? 20 : ICON_SIZE
+  const maxNotchBulge = ACTIVE_CENTER_Y + radius - TOP_EDGE
+  const filletCenterDist = radius + filletR
+  const filletDy = ACTIVE_CENTER_Y - (TOP_EDGE + filletR)
+  const filletOffsetX = Math.sqrt(
+    Math.max(0, filletCenterDist * filletCenterDist - filletDy * filletDy)
+  )
+  const minCurveX = STROKE_INSET + cornerR + filletOffsetX
+  const bubbleTop = Math.round(ACTIVE_CENTER_Y - bubbleSize / 2)
+  return {
+    cornerR,
+    filletR,
+    radius,
+    bubbleSize,
+    iconSize,
+    maxNotchBulge,
+    filletCenterDist,
+    minCurveX,
+    bubbleTop,
+  }
+}
+
+type BarMetrics = ReturnType<typeof getBarMetrics>
+
+function getItemCenterX(index: number, count: number, width: number, metrics: BarMetrics): number {
   if (count <= 1) return width / 2
-  const minPad = MIN_CURVE_X + 4
+  const minPad = metrics.minCurveX
+  const maxSpan = Math.max(0, width - minPad * 2)
   const pad = Math.max(minPad, (width - MAX_GAP * (count - 1)) / 2)
-  const span = Math.max(0, width - pad * 2)
-  return pad + (span * index) / (count - 1)
+  const span = Math.min(maxSpan, Math.max(0, width - pad * 2))
+  const startX = (width - span) / 2
+  return startX + (span * index) / (count - 1)
 }
 
 // Tạo đường cong lõm ở cạnh trên ôm đồng tâm quanh bubble (nối tiếp tuyến G1),
@@ -79,6 +108,7 @@ function createMorphPath(
   barHeight: number,
   cornerR: number,
   notchFactor: number,
+  metrics: BarMetrics,
   totalHeight = HEIGHT
 ): string {
   const leftEdge = STROKE_INSET
@@ -104,15 +134,18 @@ function createMorphPath(
   }
 
   // Di chuyển tâm vòng tròn lõm lên trên theo notchFactor -> luôn giữ tiếp tuyến G1 liên tục
-  const bulge = MAX_NOTCH_BULGE * t
-  const activeCenterY = topEdge - RADIUS + bulge
-  const filletCenterY = topEdge + FILLET_R
+  const bulge = metrics.maxNotchBulge * t
+  const activeCenterY = topEdge - metrics.radius + bulge
+  const filletCenterY = topEdge + metrics.filletR
   const filletDy = activeCenterY - filletCenterY
   const filletOffsetX = Math.sqrt(
-    Math.max(0, FILLET_CENTER_DIST * FILLET_CENTER_DIST - filletDy * filletDy)
+    Math.max(
+      0,
+      metrics.filletCenterDist * metrics.filletCenterDist - filletDy * filletDy
+    )
   )
-  const tangentOffsetX = (RADIUS / FILLET_CENTER_DIST) * filletOffsetX
-  const tangentY = filletCenterY + (FILLET_R / FILLET_CENTER_DIST) * filletDy
+  const tangentOffsetX = (metrics.radius / metrics.filletCenterDist) * filletOffsetX
+  const tangentY = filletCenterY + (metrics.filletR / metrics.filletCenterDist) * filletDy
   const largeArcFlag = tangentY > activeCenterY ? 0 : 1
 
   const minCurveX = STROKE_INSET + safeCorner + filletOffsetX
@@ -128,11 +161,11 @@ function createMorphPath(
     M${leftEdge + safeCorner} ${topEdge}
 
     H${filletLeftX}
-    A${FILLET_R} ${FILLET_R} 0 0 1 ${tangentLeftX} ${tangentY}
+    A${metrics.filletR} ${metrics.filletR} 0 0 1 ${tangentLeftX} ${tangentY}
 
-    A${RADIUS} ${RADIUS} 0 ${largeArcFlag} 0 ${tangentRightX} ${tangentY}
+    A${metrics.radius} ${metrics.radius} 0 ${largeArcFlag} 0 ${tangentRightX} ${tangentY}
 
-    A${FILLET_R} ${FILLET_R} 0 0 1 ${filletRightX} ${topEdge}
+    A${metrics.filletR} ${metrics.filletR} 0 0 1 ${filletRightX} ${topEdge}
 
     H${rightEdge - safeCorner}
     Q${rightEdge} ${topEdge} ${rightEdge} ${topEdge + safeCorner}
@@ -158,6 +191,9 @@ function toCssPath(d: string): string {
 export default function LiquidBottomBar({
   items,
   composer = null,
+  searchOpen = false,
+  onSearchClose,
+  renderSearch,
   ariaLabel = 'Điều hướng nhanh',
 }: LiquidBottomBarProps) {
   const rimId = useId()
@@ -174,6 +210,7 @@ export default function LiquidBottomBar({
   const [draftState, setDraftState] = useState({ convId: '', text: '' })
   const [composerExtra, setComposerExtra] = useState(0)
   const isComposer = Boolean(composer)
+  const isSearch = Boolean(searchOpen && !isComposer)
   const activeConvId = composer?.conversationId ?? ''
   const draft = draftState.convId === activeConvId ? draftState.text : ''
   const setDraft = (text: string) => setDraftState({ convId: activeConvId, text })
@@ -181,9 +218,11 @@ export default function LiquidBottomBar({
   const totalHeight = HEIGHT + extraHeight
   const extraRef = useRef(extraHeight)
 
+  const metrics = useMemo(() => getBarMetrics(items.length), [items.length])
+  const metricsRef = useRef<BarMetrics>(metrics)
   const activeIndex = items.findIndex((item) => item.isActive)
   const hasActive = activeIndex >= 0
-  const initialX = hasActive ? getItemCenterX(activeIndex, items.length, barWidth) : null
+  const initialX = hasActive ? getItemCenterX(activeIndex, items.length, barWidth, metrics) : null
 
   const [mountWidth] = useState(barWidth)
   const [mountX] = useState(initialX)
@@ -224,7 +263,20 @@ export default function LiquidBottomBar({
     hasActiveRef.current = hasActive
     targetMorphRef.current = isComposer ? 1 : 0
     extraRef.current = extraHeight
-  }, [barWidth, hasActive, isComposer, extraHeight])
+    metricsRef.current = metrics
+  }, [barWidth, hasActive, isComposer, extraHeight, metrics])
+
+  useEffect(() => {
+    if (!isSearch) return
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onSearchClose?.()
+      }
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [isSearch, onSearchClose])
 
   useEffect(() => {
     const syncShape = (d: string) => {
@@ -241,13 +293,14 @@ export default function LiquidBottomBar({
 
     const applyVisuals = (pos: number, scaleX: number, scaleY: number, morphRaw: number) => {
       const currentWidth = widthRef.current
+      const m = metricsRef.current
       const clampedMorph = Math.max(0, Math.min(1, morphRaw))
       const notchFactor = Math.max(0, 1 - clampedMorph)
       const extra = extraRef.current * clampedMorph
       const curTotalH = HEIGHT + extra
 
       const curHeight = HEIGHT + (COMPOSER_HEIGHT + extra - HEIGHT) * clampedMorph
-      const curCornerR = CORNER_R + (COMPOSER_CORNER_R - CORNER_R) * clampedMorph
+      const curCornerR = m.cornerR + (COMPOSER_CORNER_R - m.cornerR) * clampedMorph
       const showNotch = hasActiveRef.current || clampedMorph > 0.002
 
       const d = createMorphPath(
@@ -256,16 +309,17 @@ export default function LiquidBottomBar({
         curHeight,
         curCornerR,
         hasActiveRef.current ? notchFactor : 0,
+        m,
         curTotalH
       )
       syncShape(d)
 
       if (bubbleRef.current) {
-        const startW = BUBBLE_SIZE
-        const startH = BUBBLE_SIZE
+        const startW = m.bubbleSize
+        const startH = m.bubbleSize
         const startLeft = pos - startW / 2
-        const startTop = 13 - ACTIVE_OFFSET_Y + extra
-        const startR = BUBBLE_SIZE / 2
+        const startTop = m.bubbleTop + extra
+        const startR = m.bubbleSize / 2
 
         const endLeft = COMPOSER_INPUT_LEFT
         const endTop = COMPOSER_INPUT_TOP
@@ -305,7 +359,7 @@ export default function LiquidBottomBar({
     prevWidthRef.current = barWidth
 
     const nextTarget = hasActive
-      ? getItemCenterX(activeIndex, items.length, barWidth)
+      ? getItemCenterX(activeIndex, items.length, barWidth, metrics)
       : targetRef.current
     targetRef.current = nextTarget
 
@@ -408,7 +462,7 @@ export default function LiquidBottomBar({
       }
       lastTimeRef.current = 0
     }
-  }, [activeIndex, barWidth, hasActive, isComposer, items.length, extraHeight])
+  }, [activeIndex, barWidth, hasActive, isComposer, items.length, extraHeight, metrics])
 
   if (items.length === 0) return null
 
@@ -416,8 +470,9 @@ export default function LiquidBottomBar({
     mountWidth,
     mountX,
     isComposer ? COMPOSER_HEIGHT + extraHeight : HEIGHT,
-    isComposer ? COMPOSER_CORNER_R : CORNER_R,
+    isComposer ? COMPOSER_CORNER_R : metrics.cornerR,
     isComposer ? 0 : 1,
+    metrics,
     totalHeight
   )
 
@@ -453,15 +508,23 @@ export default function LiquidBottomBar({
 
   return (
     <div className="liquid-bottom-bar-shell">
+      <div
+        className={`liquid-bottom-bar__backdrop ${isSearch ? 'is-open' : ''}`}
+        onClick={() => onSearchClose?.()}
+        aria-hidden="true"
+      />
       <aside
         ref={barRef}
-        className={`liquid-bottom-bar ${isComposer ? 'is-composer' : ''}`}
+        className={`liquid-bottom-bar ${isComposer ? 'is-composer' : ''} ${
+          isSearch ? 'is-search' : ''
+        }`}
         style={
           {
             '--active-offset-y': `${ACTIVE_OFFSET_Y}px`,
-            height: `${totalHeight}px`,
+            ...(isSearch ? {} : { height: `${totalHeight}px` }),
           } as CSSProperties
         }
+        aria-label={isSearch ? 'Tìm kiếm nhanh' : undefined}
       >
         <svg
           className="liquid-bottom-bar__shadow"
@@ -508,13 +571,15 @@ export default function LiquidBottomBar({
           className="liquid-bottom-bar__bubble"
           style={{
             opacity: hasActive || isComposer ? 1 : 0,
-            left: isComposer ? COMPOSER_INPUT_LEFT : (mountX ?? mountWidth / 2) - BUBBLE_SIZE / 2,
-            top: isComposer ? COMPOSER_INPUT_TOP : 13 - ACTIVE_OFFSET_Y,
+            left: isComposer
+              ? COMPOSER_INPUT_LEFT
+              : (mountX ?? mountWidth / 2) - metrics.bubbleSize / 2,
+            top: isComposer ? COMPOSER_INPUT_TOP : metrics.bubbleTop,
             width: isComposer
               ? Math.max(120, mountWidth - COMPOSER_INPUT_LEFT - COMPOSER_INPUT_RIGHT_PAD)
-              : BUBBLE_SIZE,
-            height: isComposer ? COMPOSER_INPUT_HEIGHT + extraHeight : BUBBLE_SIZE,
-            borderRadius: isComposer ? COMPOSER_INPUT_HEIGHT / 2 : BUBBLE_SIZE / 2,
+              : metrics.bubbleSize,
+            height: isComposer ? COMPOSER_INPUT_HEIGHT + extraHeight : metrics.bubbleSize,
+            borderRadius: isComposer ? COMPOSER_INPUT_HEIGHT / 2 : metrics.bubbleSize / 2,
           }}
         >
           <span
@@ -535,11 +600,12 @@ export default function LiquidBottomBar({
         <nav
           className="liquid-bottom-bar__nav"
           aria-label={ariaLabel}
-          aria-hidden={isComposer}
+          aria-hidden={isComposer || isSearch}
         >
           {items.map((item, index) => {
             const Icon = item.icon
-            const left = getItemCenterX(index, items.length, barWidth) - BUBBLE_SIZE / 2
+            const left =
+              getItemCenterX(index, items.length, barWidth, metrics) - metrics.bubbleSize / 2
             const className = `liquid-bottom-bar__item ${item.isActive ? 'is-active' : ''}`
 
             if (item.to) {
@@ -547,13 +613,13 @@ export default function LiquidBottomBar({
                 <Link
                   key={item.id}
                   to={item.to}
-                  tabIndex={isComposer ? -1 : 0}
+                  tabIndex={isComposer || isSearch ? -1 : 0}
                   className={className}
-                  style={{ left }}
+                  style={{ left, width: metrics.bubbleSize }}
                   aria-label={item.label}
                   aria-current={item.isActive ? 'page' : undefined}
                 >
-                  <Icon size={ICON_SIZE} strokeWidth={1.8} />
+                  <Icon size={metrics.iconSize} strokeWidth={1.8} />
                 </Link>
               )
             }
@@ -562,9 +628,9 @@ export default function LiquidBottomBar({
               <button
                 key={item.id}
                 type="button"
-                tabIndex={isComposer ? -1 : 0}
+                tabIndex={isComposer || isSearch ? -1 : 0}
                 className={className}
-                style={{ left }}
+                style={{ left, width: metrics.bubbleSize }}
                 disabled={item.disabled}
                 onClick={item.onClick}
                 aria-label={item.label}
@@ -572,7 +638,7 @@ export default function LiquidBottomBar({
                 aria-expanded={item.ariaExpanded}
                 aria-pressed={item.ariaExpanded === undefined ? item.isActive : undefined}
               >
-                <Icon size={ICON_SIZE} strokeWidth={1.8} />
+                <Icon size={metrics.iconSize} strokeWidth={1.8} />
               </button>
             )
           })}
@@ -632,6 +698,16 @@ export default function LiquidBottomBar({
             <Send className="size-4.25" aria-hidden />
           </button>
         </form>
+
+        {/* Lớp modal tìm kiếm morph mở rộng trực tiếp từ bottom bar */}
+        <div
+          className="liquid-bottom-bar__search-surface"
+          role={isSearch ? 'dialog' : undefined}
+          aria-modal={isSearch ? 'true' : undefined}
+          aria-hidden={!isSearch}
+        >
+          {isSearch && renderSearch ? renderSearch(() => onSearchClose?.()) : null}
+        </div>
       </aside>
     </div>
   )

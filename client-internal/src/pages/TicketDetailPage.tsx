@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   CheckCircle2,
+  ExternalLink,
   EyeOff,
   HelpCircle,
   PlayCircle,
@@ -12,13 +13,22 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Reveal } from '../components/Animation/Reveal'
 import { TicketStatusBadge, TicketTypeBadge } from '../components/Ticket/TicketStatusBadge'
-import { PROFILE_FIELD_LABELS, formatProfileFieldValue } from '../utils/ticket'
+import {
+  INVOICE_PAYMENT_METHOD_LABELS,
+  PROFILE_FIELD_LABELS,
+  formatProfileFieldValue,
+} from '../utils/ticket'
 import { Badge } from '../components/ui/Badge'
 import { FormModal } from '../components/ui/FormModal'
 import { usePermissions } from '../hooks/usePermissions'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useTicketStore } from '../stores/useTicketStore'
-import type { ProfileChangePayload, ServiceTicketPayload, TicketStatus } from '../types/ticket'
+import type {
+  InvoicePaymentPayload,
+  ProfileChangePayload,
+  ServiceTicketPayload,
+  TicketStatus,
+} from '../types/ticket'
 import { formatTimestamp, formatVND } from '../utils/format'
 import { periodLabel } from '../utils/projectDraft'
 import { getRoleLabel } from '../utils/roleLabel'
@@ -43,6 +53,8 @@ export function TicketDetailPage() {
     canApproveProfileTickets,
     canApproveServiceTickets,
     canViewAllTickets,
+    canUpdatePayment,
+    canViewAllProjects,
   } = usePermissions()
 
   const {
@@ -99,6 +111,12 @@ export function TicketDetailPage() {
     if (ticket.type === 'PROFILE_CHANGE' || ticket.type === 'PROJECT_CREATE') {
       return canApproveProfileTickets
     }
+    if (ticket.type === 'INVOICE_PAYMENT') {
+      return (
+        canUpdatePayment &&
+        (canViewAllProjects || ticket.project?.leadId === currentUser?._id)
+      )
+    }
     if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(ticket.type)) {
       return (
         canApproveServiceTickets &&
@@ -149,6 +167,14 @@ export function TicketDetailPage() {
     ticket.type === 'PROFILE_CHANGE'
       ? (ticket.payload as ProfileChangePayload | null)
       : null
+  const paymentPayload =
+    ticket.type === 'INVOICE_PAYMENT'
+      ? (ticket.payload as InvoicePaymentPayload | null)
+      : null
+  const paymentAmountMismatch =
+    paymentPayload !== null &&
+    typeof paymentPayload.expectedAmount === 'number' &&
+    Math.round(Number(paymentPayload.amount ?? 0)) !== Math.round(paymentPayload.expectedAmount)
   const isServicePayloadType = [
     'PROJECT_CREATE',
     'SERVICE_ADD',
@@ -218,21 +244,37 @@ export function TicketDetailPage() {
                     title:
                       ticket.type === 'PROFILE_CHANGE'
                         ? 'Duyệt & cập nhật thông tin khách hàng'
-                        : 'Duyệt ticket',
+                        : ticket.type === 'INVOICE_PAYMENT'
+                          ? 'Duyệt & xác nhận thanh toán hóa đơn'
+                          : 'Duyệt ticket',
                     description:
                       ticket.type === 'PROFILE_CHANGE'
                         ? 'Khi duyệt, thông tin mới sẽ được áp dụng ngay cho khách hàng và đồng bộ các hóa đơn chưa thu (DRAFT/UNPAID).'
-                        : 'Xác nhận duyệt yêu cầu này.',
+                        : ticket.type === 'INVOICE_PAYMENT'
+                          ? paymentPayload?.paymentKind === 'BALANCE'
+                            ? 'Khi duyệt, hệ thống sẽ ghi nhận thu đủ khoản chênh lệch của hóa đơn này và hoàn thành ticket.'
+                            : 'Khi duyệt, hóa đơn sẽ được đánh dấu Đã thanh toán ngay (và tự kích hoạt dự án chờ thanh toán nếu đủ điều kiện).'
+                          : 'Xác nhận duyệt yêu cầu này.',
                     requireReason: false,
                     confirmLabel:
-                      ticket.type === 'PROFILE_CHANGE' ? 'Duyệt & Áp dụng' : 'Duyệt ticket',
+                      ticket.type === 'PROFILE_CHANGE'
+                        ? 'Duyệt & Áp dụng'
+                        : ticket.type === 'INVOICE_PAYMENT'
+                          ? 'Duyệt & Xác nhận đã thu'
+                          : 'Duyệt ticket',
                     toneClass: 'btn-primary',
                   })
                 }
                 className="gap-1.5 btn btn-primary"
               >
                 <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                <span>{ticket.type === 'PROFILE_CHANGE' ? 'Duyệt & Áp dụng' : 'Duyệt'}</span>
+                <span>
+                  {ticket.type === 'PROFILE_CHANGE'
+                    ? 'Duyệt & Áp dụng'
+                    : ticket.type === 'INVOICE_PAYMENT'
+                      ? 'Duyệt & Xác nhận đã thu'
+                      : 'Duyệt'}
+                </span>
               </button>
 
               <button
@@ -351,9 +393,11 @@ export function TicketDetailPage() {
         <div className="rounded-xl border border-line bg-subtle/60 px-4 py-3 text-xs text-fg-soft">
           {ticket.type === 'PROFILE_CHANGE' || ticket.type === 'PROJECT_CREATE'
             ? 'Loại ticket này chỉ Admin (hoặc người có quyền duyệt thông tin / dự án) mới được duyệt hoặc từ chối.'
-            : isServicePayloadType
-              ? 'Ticket dịch vụ chỉ Kĩ thuật phụ trách dự án hoặc quản trị viên mới được duyệt hoặc từ chối.'
-              : 'Bạn không có quyền duyệt loại ticket này.'}
+            : ticket.type === 'INVOICE_PAYMENT'
+              ? 'Chỉ Kĩ thuật phụ trách hóa đơn hoặc quản trị viên có quyền cập nhật thanh toán mới được duyệt yêu cầu này.'
+              : isServicePayloadType
+                ? 'Ticket dịch vụ chỉ Kĩ thuật phụ trách dự án hoặc quản trị viên mới được duyệt hoặc từ chối.'
+                : 'Bạn không có quyền duyệt loại ticket này.'}
         </div>
       )}
 
@@ -574,6 +618,122 @@ export function TicketDetailPage() {
             {servicePayload.priceDisclaimer && (
               <p className="text-xs text-fg-muted">{servicePayload.priceDisclaimer}</p>
             )}
+          </div>
+        </Reveal>
+      )}
+
+      {ticket.type === 'INVOICE_PAYMENT' && paymentPayload && (
+        <Reveal delay={40}>
+          <div className="surface space-y-4 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold text-fg">
+                  Thông tin thanh toán hóa đơn
+                </h2>
+                <Badge tone="info" rounded="md" size="sm">
+                  {paymentPayload.invoiceNumber}
+                </Badge>
+                {paymentPayload.paymentKind === 'BALANCE' && (
+                  <Badge tone="warning" rounded="md" size="sm">
+                    Thanh toán chênh lệch
+                  </Badge>
+                )}
+              </div>
+              <Link
+                to="/invoices"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+              >
+                <span>Mở trang Hóa đơn</span>
+                <ArrowRight className="size-3.5" aria-hidden />
+              </Link>
+            </div>
+
+            {paymentAmountMismatch && (
+              <div className="alert-warning text-xs">
+                Lưu ý: Số tiền khách báo đã chuyển (
+                <strong className="tabular-nums">
+                  {formatVND(Number(paymentPayload.amount ?? 0))}
+                </strong>
+                ) khác số tiền hóa đơn cần thu (
+                <strong className="tabular-nums">
+                  {formatVND(Number(paymentPayload.expectedAmount ?? 0))}
+                </strong>
+                ). Vui lòng đối soát kỹ trước khi xác nhận.
+              </div>
+            )}
+
+            <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <dt className="text-xs text-fg-muted">Số tiền cần thu</dt>
+                <dd className="mt-0.5 font-semibold text-fg tabular-nums">
+                  {formatVND(Number(paymentPayload.expectedAmount ?? 0))}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-fg-muted">Số tiền khách báo đã chuyển</dt>
+                <dd
+                  className={`mt-0.5 font-semibold tabular-nums ${
+                    paymentAmountMismatch ? 'text-warning' : 'text-success'
+                  }`}
+                >
+                  {formatVND(Number(paymentPayload.amount ?? 0))}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-fg-muted">Hình thức</dt>
+                <dd className="mt-0.5 font-medium text-fg">
+                  {INVOICE_PAYMENT_METHOD_LABELS[paymentPayload.paymentMethod] ||
+                    paymentPayload.paymentMethod}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-fg-muted">Thời gian thanh toán</dt>
+                <dd className="mt-0.5 text-fg-soft">
+                  {paymentPayload.paidAt
+                    ? new Date(paymentPayload.paidAt).toLocaleString('vi-VN')
+                    : '-'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-fg-muted">Ngân hàng / ví</dt>
+                <dd className="mt-0.5 text-fg-soft">{paymentPayload.bankName || '-'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-fg-muted">Người chuyển / chủ TK</dt>
+                <dd className="mt-0.5 text-fg-soft">
+                  {paymentPayload.senderName || '-'}
+                  {paymentPayload.senderAccountLast4
+                    ? ` (${paymentPayload.senderAccountLast4})`
+                    : ''}
+                </dd>
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <dt className="text-xs text-fg-muted">Mã giao dịch / tham chiếu</dt>
+                <dd className="mt-0.5 font-mono text-fg">
+                  {paymentPayload.transactionRef || '-'}
+                </dd>
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <dt className="text-xs text-fg-muted">Nội dung chuyển khoản</dt>
+                <dd className="mt-0.5 text-fg-soft">{paymentPayload.transferNote || '-'}</dd>
+              </div>
+              {paymentPayload.proofUrl && (
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <dt className="text-xs text-fg-muted">Link biên lai</dt>
+                  <dd className="mt-0.5">
+                    <a
+                      href={paymentPayload.proofUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 break-all text-xs font-medium text-primary hover:underline"
+                    >
+                      <span>{paymentPayload.proofUrl}</span>
+                      <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+                    </a>
+                  </dd>
+                </div>
+              )}
+            </dl>
           </div>
         </Reveal>
       )}
