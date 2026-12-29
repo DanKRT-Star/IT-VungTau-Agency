@@ -9,7 +9,7 @@ const staffPresenceSchema = new mongoose.Schema(
     endedAt: { type: Date, default: null },
     endReason: { type: String, enum: ['logout', 'timeout'], default: null },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 )
 
 staffPresenceSchema.index({ userId: 1, startedAt: -1 })

@@ -5,6 +5,7 @@ export const getVnMonthRange = (month) => {
   const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(month ?? ''))
   if (!match) return null
   const year = Number(match[1])
+  if (year < 1000) return null
   const index = Number(match[2]) - 1
   return {
     from: new Date(Date.UTC(year, index, 1) - VN_OFFSET_MS),

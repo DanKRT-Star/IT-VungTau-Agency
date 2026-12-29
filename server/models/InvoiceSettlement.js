@@ -8,7 +8,14 @@ const schema = new mongoose.Schema(
     invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', required: true, index: true },
     invoiceNumber: { type: String, required: true },
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
-    amount: { type: Number, required: true },
+    amount: {
+      type: Number,
+      required: true,
+      validate: {
+        validator: (v) => Number.isFinite(v) && v !== 0,
+        message: 'Số tiền thu / hoàn chênh lệch phải khác 0',
+      },
+    },
     note: { type: String, default: '', trim: true, maxlength: 500 },
     reversalOf: { type: mongoose.Schema.Types.ObjectId, ref: 'InvoiceSettlement', default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
@@ -19,5 +26,11 @@ const schema = new mongoose.Schema(
 schema.pre('save', function () {
   if (!this.isNew) throw new Error('Lần thu / hoàn tiền là bất biến, không được sửa.')
 })
+schema.pre(
+  ['updateOne', 'updateMany', 'findOneAndUpdate', 'deleteOne', 'deleteMany', 'findOneAndDelete'],
+  function () {
+    throw new Error('Lần thu / hoàn tiền là bất biến, không được sửa hoặc xóa.')
+  }
+)
 
 export default mongoose.model('InvoiceSettlement', schema)

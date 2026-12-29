@@ -28,11 +28,23 @@ const styleHeader = (sheet) => {
   sheet.views = [{ state: 'frozen', ySplit: 1 }]
 }
 
+// Phòng ngừa formula injection khi dữ liệu được xuất/mở lại qua CSV hoặc bảng tính cũ
+const neutralizeCell = (value) =>
+  typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+
+const sanitizeRow = (row) => {
+  if (Array.isArray(row)) return row.map(neutralizeCell)
+  if (row && typeof row === 'object') {
+    return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, neutralizeCell(v)]))
+  }
+  return neutralizeCell(row)
+}
+
 // Cột: { header, key, width, format? }
 const addTable = (workbook, name, columns, rows) => {
   const sheet = workbook.addWorksheet(name)
   sheet.columns = columns.map((c) => ({ header: c.header, key: c.key, width: c.width ?? 14 }))
-  for (const row of rows) sheet.addRow(row)
+  for (const row of rows) sheet.addRow(sanitizeRow(row))
   columns.forEach((c, index) => {
     if (c.format) sheet.getColumn(index + 1).numFmt = c.format
   })

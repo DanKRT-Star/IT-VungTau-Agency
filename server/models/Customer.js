@@ -30,6 +30,23 @@ const customerSchema = new mongoose.Schema(
     },
     address: { type: String, default: '', trim: true, maxlength: 500 },
 
+    // Tài khoản cổng khách hàng (chỉ có khi được quản trị viên cấp)
+    username: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      minlength: [3, 'Tên đăng nhập phải có ít nhất 3 ký tự'],
+      maxlength: [60, 'Tên đăng nhập tối đa 60 ký tự'],
+      match: [
+        /^[a-z0-9._-]+$/,
+        'Tên đăng nhập chỉ được gồm chữ thường, số, dấu chấm, gạch dưới hoặc gạch ngang',
+      ],
+    },
+    hashedPassword: { type: String, select: false },
+    portalEnabled: { type: Boolean, default: false },
+    mustChangePassword: { type: Boolean, default: false },
+    lastLoginAt: { type: Date, default: null },
+
     // Nhân viên của công ty phụ trách khách hàng: đúng 1 PM + 1 nhân viên kinh doanh.
     // Kiểm tra vai trò ở controller (validateSupportStaff) vì cần truy vấn User; khách hàng cũ có thể đang để trống.
     supportStaffIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
@@ -63,8 +80,11 @@ const customerSchema = new mongoose.Schema(
   { timestamps: true }
 )
 
-// Dọn các trường không thuộc loại khách hàng hiện tại
+// Dọn các trường không thuộc loại khách hàng hiện tại và bỏ username rỗng để partial unique index không trùng
 customerSchema.pre('validate', function () {
+  if (this.username === '' || this.username === null) {
+    this.username = undefined
+  }
   if (this.customerType === 'individual') {
     this.taxCode = undefined
     this.representativeName = undefined
@@ -74,6 +94,22 @@ customerSchema.pre('validate', function () {
   }
 })
 
+// Bảo vệ hai lớp (cùng với select: false): khi serialize JSON không bao giờ trả hashedPassword
+customerSchema.set('toJSON', {
+  transform: (_doc, ret) => {
+    delete ret.hashedPassword
+    return ret
+  },
+})
+
+customerSchema.index(
+  { username: 1 },
+  {
+    name: 'username_unique_string',
+    unique: true,
+    partialFilterExpression: { username: { $type: 'string' } },
+  }
+)
 customerSchema.index({ createdAt: -1, _id: -1 })
 customerSchema.index({ customerType: 1, createdAt: -1, _id: -1 })
 customerSchema.index({ supportStaffIds: 1, createdAt: -1, _id: -1 })

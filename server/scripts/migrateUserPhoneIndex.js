@@ -4,12 +4,27 @@ import User from '#models/User.js'
 
 const args = new Set(process.argv.slice(2))
 
+const isLocalMongoUri = (uri) => {
+  const withoutScheme = String(uri).replace(/^mongodb(\+srv)?:\/\//i, '')
+  const authority = withoutScheme.split(/[/?]/, 1)[0]
+  const hostList = authority.includes('@') ? authority.slice(authority.lastIndexOf('@') + 1) : authority
+  if (!hostList || /^mongodb\+srv:\/\//i.test(uri)) return false
+  const hosts = hostList.split(',').map((entry) => {
+    const trimmed = entry.trim()
+    if (trimmed.startsWith('[')) {
+      const end = trimmed.indexOf(']')
+      return end > 1 ? trimmed.slice(1, end).toLowerCase() : trimmed.toLowerCase()
+    }
+    return trimmed.split(':')[0].toLowerCase()
+  })
+  return hosts.length > 0 && hosts.every((h) => ['localhost', '127.0.0.1', '::1'].includes(h))
+}
+
 const main = async () => {
   const mongoUri = process.env.MONGO_URI
   if (!mongoUri) throw new Error('Thiếu biến môi trường MONGO_URI.')
 
-  const mongoHost = new URL(mongoUri).hostname
-  const isRemoteDatabase = !['localhost', '127.0.0.1', '::1'].includes(mongoHost)
+  const isRemoteDatabase = !isLocalMongoUri(mongoUri)
   if (args.has('--apply') && isRemoteDatabase && !args.has('--confirm-production')) {
     throw new Error('Database từ xa cần cờ --confirm-production trước khi thay đổi index.')
   }

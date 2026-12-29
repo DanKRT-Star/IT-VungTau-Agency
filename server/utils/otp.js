@@ -10,9 +10,15 @@ export const OTP_MAX_RESENDS = 3
 export const isOtpEnabled = () => process.env.OTP_ENABLED !== 'false'
 
 const getSecret = () => {
-  const secret = process.env.OTP_SECRET || process.env.ACCESS_TOKEN_SECRET
-  if (!secret) throw new Error('Thiếu OTP_SECRET hoặc ACCESS_TOKEN_SECRET')
-  return secret
+  if (process.env.OTP_SECRET) return process.env.OTP_SECRET
+  if (!process.env.ACCESS_TOKEN_SECRET) {
+    throw new Error('Thiếu OTP_SECRET hoặc ACCESS_TOKEN_SECRET')
+  }
+  // Tách khóa riêng bằng HMAC để không dùng trực tiếp nguyên bản ACCESS_TOKEN_SECRET khi chưa đặt OTP_SECRET
+  return crypto
+    .createHmac('sha256', process.env.ACCESS_TOKEN_SECRET)
+    .update('otp-hmac-key')
+    .digest()
 }
 
 // randomInt dùng CSPRNG, không dùng Math.random

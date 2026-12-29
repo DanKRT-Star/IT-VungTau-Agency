@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt'
 import User from '#models/User.js'
+import { BCRYPT_COST } from '#utils/constants.js'
 import logger from '#utils/logger.js'
 
 export const ensureInitialAdmin = async () => {
@@ -30,7 +31,7 @@ export const ensureInitialAdmin = async () => {
       return
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10)
+    const hashedPassword = await bcrypt.hash(password, BCRYPT_COST)
     await User.create({
       username,
       email,

@@ -66,6 +66,11 @@ export const voidUncollectedInvoices = async ({ project, customerName, now, sess
   const numbers = []
   for (const { _id } of found) {
     const invoice = await lockInvoice(_id, session, { projectId: project._id })
+    if (!invoice) {
+      const error = new Error('Hóa đơn vừa bị thay đổi hoặc xóa, vui lòng thử lại')
+      error.status = StatusCodes.CONFLICT
+      throw error
+    }
     const sales = events.filter((event) => String(event.invoiceId) === String(_id))
     if (sales.length === 0 && invoice.total > 0) {
       const error = new Error(
@@ -97,6 +102,15 @@ export const restoreVoidedInvoices = async ({ project, customerName, now, sessio
   const numbers = []
   for (const { _id } of found) {
     const invoice = await lockInvoice(_id, session, { projectId: project._id })
+    if (!invoice) {
+      const error = new Error('Hóa đơn vừa bị thay đổi hoặc xóa, vui lòng thử lại')
+      error.status = StatusCodes.CONFLICT
+      throw error
+    }
+    // Bỏ qua hóa đơn bổ sung rỗng đã bị hủy vĩnh viễn khi xóa hết gói trên dự án nháp
+    if (!invoice.statusBeforeVoid && invoice.total === 0 && (!invoice.items || invoice.items.length === 0)) {
+      continue
+    }
     const reversals = events.filter((event) => String(event.voidsInvoiceId) === String(_id))
     invoice.paymentStatus = invoice.statusBeforeVoid || 'UNPAID'
     invoice.statusBeforeVoid = null

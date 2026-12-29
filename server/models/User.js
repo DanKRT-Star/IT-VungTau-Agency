@@ -3,8 +3,17 @@ import { PERMISSIONS, ROLES } from '#utils/permissions.js'
 
 const userSchema = new mongoose.Schema(
   {
-    username: { type: String, required: true, unique: true, trim: true, lowercase: true },
-    hashedPassword: { type: String, required: true },
+    username: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      lowercase: true,
+      minlength: 3,
+      maxlength: 50,
+      match: [/^[a-z0-9._-]+$/, 'Tên đăng nhập chỉ được gồm chữ thường không dấu, số và . _ -'],
+    },
+    hashedPassword: { type: String, required: true, select: false },
     email: { type: String, required: true, unique: true, trim: true, lowercase: true },
     phone: { type: String, trim: true, maxlength: 30 },
     displayName: { type: String, required: true, trim: true, maxlength: 150 },
@@ -15,7 +24,7 @@ const userSchema = new mongoose.Schema(
       type: [String],
       default: undefined,
       validate: {
-        validator: (list) => list.every((key) => PERMISSIONS.includes(key)),
+        validator: (list) => Array.isArray(list) && list.every((key) => PERMISSIONS.includes(key)),
         message: 'Danh sách quyền chứa khóa không hợp lệ',
       },
     },
@@ -35,6 +44,14 @@ userSchema.index(
 userSchema.index({ role: 1, createdAt: -1, _id: -1 })
 userSchema.index({ permissions: 1, isActive: 1 })
 userSchema.index({ role: 1, isActive: 1, createdAt: -1, _id: -1 })
+
+// Bảo vệ hai lớp (cùng với select: false): khi serialize JSON không bao giờ trả hashedPassword
+userSchema.set('toJSON', {
+  transform: (_doc, ret) => {
+    delete ret.hashedPassword
+    return ret
+  },
+})
 
 const User = mongoose.model('User', userSchema)
 

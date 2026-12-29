@@ -27,6 +27,9 @@ const accountKey = (req) =>
     .toLowerCase()
     .slice(0, 100)
 
+const accountScope = (req) =>
+  String(req.baseUrl || '').startsWith('/api/v1/portal/') ? 'customer' : 'user'
+
 // Lưu trong bộ nhớ của process: mất khi restart và không dùng chung giữa nhiều instance.
 // Khi chạy nhiều instance, thay bằng store dùng chung (vd rate-limit-redis) qua tùy chọn `store`.
 export const signInLimiter = [
@@ -38,14 +41,14 @@ export const signInLimiter = [
   rateLimit({
     ...baseOptions,
     limit: SIGNIN_MAX_FAILS_PER_ACCOUNT,
-    keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${accountKey(req)}`,
+    keyGenerator: (req) => `${accountScope(req)}|${ipKeyGenerator(req.ip)}|${accountKey(req)}`,
   }),
   // Chặn dò mật khẩu một tài khoản dù kẻ tấn công đổi IP liên tục (giả X-Forwarded-For, botnet...).
   // Đánh đổi: người lạ có thể cố tình khóa tạm một tài khoản trong 15 phút, nên ngưỡng đặt cao hơn mức từng IP.
   rateLimit({
     ...baseOptions,
     limit: SIGNIN_MAX_FAILS_PER_USERNAME,
-    keyGenerator: (req) => `user|${accountKey(req)}`,
+    keyGenerator: (req) => `${accountScope(req)}|${accountKey(req)}`,
   }),
 ]
 
@@ -131,7 +134,11 @@ export const otpResendLimiter = [
 // ---------------------------------------------------------------------------
 // Giới hạn chung cho API đã đăng nhập (đặt SAU protectedRoute nên có req.user), tính theo người dùng.
 // ---------------------------------------------------------------------------
-const userKey = (req) => (req.user?._id ? `u|${req.user._id}` : ipKeyGenerator(req.ip))
+const userKey = (req) => {
+  if (req.customer?._id) return `c|${req.customer._id}`
+  if (req.user?._id) return `u|${req.user._id}`
+  return ipKeyGenerator(req.ip)
+}
 
 export const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -152,4 +159,15 @@ export const heavyLimiter = rateLimit({
   keyGenerator: userKey,
   handler: (req, res) =>
     fail(res, StatusCodes.TOO_MANY_REQUESTS, 'Yêu cầu báo cáo quá nhiều lần. Vui lòng thử lại sau 1 phút.'),
+})
+
+// Đồng bộ giới hạn gửi tin nhắn REST với Socket.io (15 tin / 10 giây theo tài khoản)
+export const chatSendLimiter = rateLimit({
+  windowMs: 10 * 1000,
+  limit: 15,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: userKey,
+  handler: (req, res) =>
+    fail(res, StatusCodes.TOO_MANY_REQUESTS, 'Bạn gửi tin quá nhanh, vui lòng chờ vài giây.'),
 })

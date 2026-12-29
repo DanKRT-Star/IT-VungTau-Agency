@@ -1,0 +1,41 @@
+import type { TicketStatus, TicketType } from '../types/ticket'
+import type { BadgeTone } from '../components/ui/Badge'
+
+export const TICKET_TYPE_LABELS: Record<TicketType, string> = {
+  PROFILE_CHANGE: 'Đổi thông tin khách hàng',
+  PROJECT_CREATE: 'Tạo dự án mới',
+  SERVICE_ADD: 'Thêm gói dịch vụ',
+  SERVICE_RENEW: 'Gia hạn gói dịch vụ',
+  SERVICE_CANCEL: 'Hủy gói dịch vụ',
+  OTHER: 'Hỗ trợ khác',
+}
+
+export const TICKET_STATUS_META: Record<TicketStatus, { label: string; tone: BadgeTone }> = {
+  OPEN: { label: 'Mới tạo', tone: 'info' },
+  IN_REVIEW: { label: 'Đang xem xét', tone: 'brand' },
+  NEEDS_INFO: { label: 'Chờ khách bổ sung', tone: 'warning' },
+  APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  DONE: { label: 'Hoàn thành', tone: 'success' },
+  REJECTED: { label: 'Từ chối', tone: 'danger' },
+  CANCELLED: { label: 'Đã hủy / rút', tone: 'neutral' },
+}
+
+export const PROFILE_FIELD_LABELS: Record<string, string> = {
+  customerType: 'Loại khách hàng',
+  fullName: 'Họ tên / Tên doanh nghiệp',
+  phone: 'Số điện thoại',
+  email: 'Email',
+  address: 'Địa chỉ',
+  cccd: 'CCCD',
+  taxCode: 'Mã số thuế',
+  representativeName: 'Người đại diện',
+  representativePhone: 'SĐT người đại diện',
+}
+
+export const formatProfileFieldValue = (field: string, value?: string) => {
+  if (!value) return '-'
+  if (field === 'customerType') {
+    return value === 'business' ? 'Doanh nghiệp' : 'Cá nhân'
+  }
+  return value
+}

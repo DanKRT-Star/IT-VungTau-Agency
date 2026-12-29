@@ -29,10 +29,10 @@ describe('Invoice API', () => {
     const pay = (session) =>
         session.patch(`${URL}/${invoice._id}/payment-status`, { paymentStatus: 'PAID' })
 
-    // Đã thu tiền rồi mới tăng phí => phát sinh khoản phải thu thêm
+    // Đã thu tiền rồi mới tăng phí => phát sinh khoản phải thu thêm (admin điều chỉnh phí sau khi rời DRAFT)
     const createOpenBalance = async () => {
         expectStatus(await pay(pm), 200)
-        expectStatus(await pm.put(`/api/v1/projects/${project._id}`, {
+        expectStatus(await admin.put(`/api/v1/projects/${project._id}`, {
             websiteDevFee: 12000000,
             defaultReason: 'Khách thêm tính năng',
         }), 200)

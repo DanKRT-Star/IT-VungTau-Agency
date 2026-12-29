@@ -10,6 +10,13 @@ import { WORKSPACE_MEMBER_ROLES, isManagerRole } from '#utils/workspaceAccess.js
 import { getWorkspaceMembersList } from '#services/workspaceService.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { hasPermission } from '#utils/permissions.js'
+import { emitWorkspaceEvent, evictUserFromWorkspace } from '#modules/realtime/socketHub.js'
+import { notifyUsers } from '#modules/notification/notificationService.js'
+
+const actorOf = (req) => ({
+  actorId: req.user?._id ? String(req.user._id) : null,
+  actorName: req.user?.displayName || req.user?.username || 'Thành viên',
+})
 
 const displayNameOf = (user) =>
   user ? user.displayName || user.username : 'Tài khoản không còn tồn tại'
@@ -106,6 +113,20 @@ const addMember = asyncHandler(async (req, res) => {
     `Thêm thành viên "${memberName}" vào workspace`,
     { workspaceId, userId: targetUser._id, role: memberRole }
   )
+  emitWorkspaceEvent(workspaceId, 'workspace:members_updated', {
+    ...actorOf(req),
+    summary: `đã thêm "${memberName}" vào workspace`,
+  })
+  await notifyUsers(
+    [targetUser._id],
+    {
+      type: 'WORKSPACE_MEMBER',
+      title: 'Bạn được thêm vào workspace mới',
+      body: `${actorOf(req).actorName} đã thêm bạn vào workspace.`,
+      link: `/workspace/${workspaceId}`,
+    },
+    { excludeUserId: req.user._id }
+  )
 
   return ok(res, await getWorkspaceMembersList(workspaceId), StatusCodes.CREATED)
 })
@@ -124,9 +145,12 @@ const updateMemberRole = asyncHandler(async (req, res) => {
   const nextRole = req.body?.role
   // Phải lấy cả permissions: hasPermission() dựa vào đó (thiếu thì rơi về mẫu quyền theo role và kiểm sai)
   const user = await User.findById(row.userId)
-    .select('displayName username role permissions')
+    .select('displayName username role permissions isActive')
     .lean()
   if (!user) return fail(res, StatusCodes.BAD_REQUEST, 'Tài khoản không còn tồn tại')
+  if (user.isActive === false) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Tài khoản đang bị khóa, không thể đổi vai trò')
+  }
 
   const roleError = validateRoleForUser(nextRole, user)
   if (roleError) return fail(res, StatusCodes.BAD_REQUEST, roleError)
@@ -140,6 +164,19 @@ const updateMemberRole = asyncHandler(async (req, res) => {
       if (blocked) return
       current.role = nextRole
       await current.save({ session })
+      if (nextRole === 'VIEWER') {
+        // Hạ xuống VIEWER: gỡ phân công thẻ / task chưa hoàn thành để không bị tính KPI trễ hạn oan
+        await Card.updateMany(
+          { workspaceId },
+          { $pull: { assignees: row.userId } },
+          { session }
+        )
+        await Card.updateMany(
+          { workspaceId, 'tasks.assigneeId': row.userId },
+          { $set: { 'tasks.$[t].assigneeId': null } },
+          { arrayFilters: [{ 't.assigneeId': row.userId, 't.isDone': { $ne: true } }], session }
+        )
+      }
     })
     if (blocked) return fail(res, StatusCodes.CONFLICT, LAST_LEAD_MESSAGE)
     await logMemberAction(
@@ -148,6 +185,10 @@ const updateMemberRole = asyncHandler(async (req, res) => {
       `Đổi vai trò "${displayNameOf(user)}": ${previousRole} → ${nextRole}`,
       { workspaceId, userId: row.userId, from: previousRole, to: nextRole }
     )
+    emitWorkspaceEvent(workspaceId, 'workspace:members_updated', {
+      ...actorOf(req),
+      summary: `đã đổi vai trò của "${displayNameOf(user)}"`,
+    })
   }
 
   return ok(res, await getWorkspaceMembersList(workspaceId))
@@ -166,21 +207,23 @@ const removeMember = asyncHandler(async (req, res) => {
     removed = await WorkspaceMember.findOne({ _id: req.params.memberId, workspaceId }).session(session)
     if (!removed) return
     blocked = req.workspaceAccess.role !== 'ADMIN' && (await isLastLead(workspaceId, removed, session))
-    if (!blocked) await removed.deleteOne({ session })
+    if (blocked) return
+    await removed.deleteOne({ session })
+    // Gỡ người này khỏi các thẻ / task trong cùng transaction. completedAssignees giữ nguyên để KPI cũ không đổi.
+    await Card.updateMany({ workspaceId }, { $pull: { assignees: removed.userId } }, { session })
+    await Card.updateMany(
+      { workspaceId, 'tasks.assigneeId': removed.userId },
+      { $set: { 'tasks.$[t].assigneeId': null } },
+      { arrayFilters: [{ 't.assigneeId': removed.userId, 't.isDone': { $ne: true } }], session }
+    )
   })
   if (blocked) return fail(res, StatusCodes.CONFLICT, LAST_LEAD_MESSAGE)
   if (!removed) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thành viên trong workspace')
 
-  // Gỡ người này khỏi các thẻ / task trong bảng. completedAssignees giữ nguyên để KPI cũ không đổi.
-  await Card.updateMany({ workspaceId }, { $pull: { assignees: removed.userId } })
-  await Card.updateMany(
-    { workspaceId, 'tasks.assigneeId': removed.userId },
-    { $set: { 'tasks.$[t].assigneeId': null } },
-    { arrayFilters: [{ 't.assigneeId': removed.userId, 't.isDone': { $ne: true } }] }
-  )
-
-  // Tra tên riêng (không populate) để vẫn ghi log được nếu tài khoản không còn tồn tại
-  const removedUser = await User.findById(removed.userId).select('displayName username').lean()
+  // Tra tên riêng kèm role/permissions để kiểm tra workspace.access_all chính xác khi đuổi khỏi phòng socket
+  const removedUser = await User.findById(removed.userId)
+    .select('displayName username role permissions')
+    .lean()
   const memberName = displayNameOf(removedUser)
 
   await logMemberAction(
@@ -189,6 +232,13 @@ const removeMember = asyncHandler(async (req, res) => {
     `Xóa thành viên "${memberName}" khỏi workspace`,
     { workspaceId, memberId: removed._id, userId: removed.userId, role: removed.role }
   )
+  if (!hasPermission(removedUser, 'workspace.access_all')) {
+    await evictUserFromWorkspace(workspaceId, removed.userId).catch(() => {})
+  }
+  emitWorkspaceEvent(workspaceId, 'workspace:members_updated', {
+    ...actorOf(req),
+    summary: `đã xóa "${memberName}" khỏi workspace`,
+  })
 
   return ok(res, await getWorkspaceMembersList(workspaceId))
 })
@@ -250,8 +300,14 @@ const addMembersBulk = asyncHandler(async (req, res) => {
     try {
       await WorkspaceMember.insertMany(toInsert, { ordered: false })
     } catch (error) {
-      // 11000: có người vừa được thêm ở request khác (race), bỏ qua
-      if (error?.code !== 11000 && !error?.writeErrors?.every((e) => e.code === 11000)) throw error
+      // 11000: có người vừa được thêm ở request khác (race), bỏ qua; writeErrors rỗng hoặc mã lỗi khác thì ném tiếp
+      const onlyDupWriteErrors =
+        Array.isArray(error?.writeErrors) &&
+        error.writeErrors.length > 0 &&
+        error.writeErrors.every((e) => e.code === 11000)
+      if (!(error?.code === 11000 && !Array.isArray(error?.writeErrors)) && !onlyDupWriteErrors) {
+        throw error
+      }
     }
   }
 
@@ -275,6 +331,20 @@ const addMembersBulk = asyncHandler(async (req, res) => {
         workspaceId,
         members: added.map((doc) => ({ userId: doc.userId, role: doc.role })),
       }
+    )
+    emitWorkspaceEvent(workspaceId, 'workspace:members_updated', {
+      ...actorOf(req),
+      summary: `đã thêm ${added.length} thành viên vào workspace`,
+    })
+    await notifyUsers(
+      added.map((doc) => doc.userId),
+      {
+        type: 'WORKSPACE_MEMBER',
+        title: 'Bạn được thêm vào workspace mới',
+        body: `${actorOf(req).actorName} đã thêm bạn vào workspace.`,
+        link: `/workspace/${workspaceId}`,
+      },
+      { excludeUserId: req.user._id }
     )
   }
 

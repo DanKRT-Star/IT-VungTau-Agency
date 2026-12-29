@@ -31,12 +31,22 @@ export const acquireJobLock = async (name, ttlMs, now = new Date()) => {
 }
 
 // Chạy fn khi giữ được khóa. Trả { locked: true } (không chạy) nếu job đang chạy ở nơi khác.
+// Tự động gia hạn khóa định kỳ mỗi ttlMs/3 để job chạy lâu hơn ttlMs không bị instance khác chạy chồng.
 export const runWithJobLock = async (name, ttlMs, fn) => {
   const lock = await acquireJobLock(name, ttlMs)
   if (!lock) return { locked: true }
+  const renewIntervalMs = Math.max(1000, Math.floor(ttlMs / 3))
+  const timer = setInterval(() => {
+    JobLock.updateOne(
+      { _id: name, owner: lock.owner },
+      { $set: { lockedUntil: new Date(Date.now() + ttlMs) } }
+    ).catch((error) => logger.error(`[JobLock] Không gia hạn được khóa ${name}:`, error.message))
+  }, renewIntervalMs)
+  if (typeof timer.unref === 'function') timer.unref()
   try {
     return { locked: false, result: await fn() }
   } finally {
+    clearInterval(timer)
     await lock.release()
   }
 }

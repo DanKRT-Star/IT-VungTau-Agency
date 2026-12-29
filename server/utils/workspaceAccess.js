@@ -35,7 +35,7 @@ export const getWorkspaceScope = async (user) => {
 // allowedRoles mặc định cho mọi người có liên quan; truyền ['ADMIN', 'LEAD'] cho thao tác quản lý.
 export const requireWorkspaceAccess = (allowedRoles = WORKSPACE_ACCESS_ROLES) =>
   asyncHandler(async (req, res, next) => {
-    if (!mongoose.isValidObjectId(req.params.id)) {
+    if (!/^[0-9a-fA-F]{24}$/.test(String(req.params.id || ''))) {
       return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
     }
     const workspace = await Workspace.findOne({ _id: req.params.id, archivedAt: null })

@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
+import Board from '#models/Board.js'
 import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
 import { fail, ok, send } from '#utils/response.js'
@@ -13,6 +14,28 @@ import { sanitizeDescription } from '#utils/richText.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { isManagerRole } from '#utils/workspaceAccess.js'
 import { sameId } from '#utils/ids.js'
+import { emitWorkspaceEvent } from '#modules/realtime/socketHub.js'
+import { notifyUsers } from '#modules/notification/notificationService.js'
+
+const actorOf = (req) => ({
+  actorId: req.user?._id ? String(req.user._id) : null,
+  actorName: req.user?.displayName || req.user?.username || 'Thành viên',
+})
+
+const emitCardSnapshot = async (req, workspaceId, cardId, event, summary) => {
+  const [card, commentCount] = await Promise.all([
+    loadPopulatedCard(cardId, workspaceId),
+    CardComment.countDocuments({ cardId, workspaceId }),
+  ])
+  if (!card) return null
+  const serialized = serializeCard(card, commentCount)
+  emitWorkspaceEvent(workspaceId, event, {
+    ...actorOf(req),
+    card: serialized,
+    summary,
+  })
+  return serialized
+}
 
 const MAX_TITLE_LENGTH = 200
 // Tính cả thẻ HTML định dạng, nên lớn hơn giới hạn văn bản thuần trước đây (20000)
@@ -214,39 +237,53 @@ const createCard = handle(async (req, res) => {
   }
 
   const board = await ensureBoard(workspaceId, req.user?._id)
-  const column = board.columns.id(columnId)
-  if (!column) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy cột')
-  if (!isManager && column.isDone) {
-    return fail(
-      res,
-      StatusCodes.FORBIDDEN,
-      'Chỉ PM hoặc quản trị viên mới được tạo thẻ ở cột hoàn thành'
+  let card
+  let column
+  await mongoose.connection.transaction(async (session) => {
+    await Board.findOneAndUpdate({ _id: board._id }, { $inc: { __v: 1 } }, { session })
+    const freshBoard = await Board.findById(board._id).session(session)
+    column = freshBoard?.columns.id(columnId)
+    if (!column) {
+      throw Object.assign(new Error('Không tìm thấy cột'), { statusCode: StatusCodes.NOT_FOUND })
+    }
+    if (!isManager && column.isDone) {
+      throw Object.assign(
+        new Error('Chỉ PM hoặc quản trị viên mới được tạo thẻ ở cột hoàn thành'),
+        { statusCode: StatusCodes.FORBIDDEN }
+      )
+    }
+
+    const lastCard = await Card.findOne({ boardId: board._id, columnId: column._id, archivedAt: null })
+      .sort({ order: -1 })
+      .select('order')
+      .session(session)
+      .lean()
+
+    const order = (lastCard?.order || 0) + ORDER_STEP
+
+    const [created] = await Card.create(
+      [
+        {
+          workspaceId,
+          boardId: board._id,
+          columnId: column._id,
+          title,
+          description,
+          deadline,
+          estimate: estimate.value,
+          order,
+          assignees,
+          tasks: [],
+          // Tạo thẳng vào cột hoàn thành thì tính là xong ngay
+          ...(column.isDone
+            ? { completedAt: new Date(), completedBy: req.user._id, completedAssignees: assignees }
+            : {}),
+          createdBy: req.user._id,
+        },
+      ],
+      { session }
     )
-  }
-
-  const lastCard = await Card.findOne({ boardId: board._id, columnId: column._id })
-    .sort({ order: -1 })
-    .select('order')
-    .lean()
-
-  const order = (lastCard?.order || 0) + ORDER_STEP
-
-  const card = await Card.create({
-    workspaceId,
-    boardId: board._id,
-    columnId: column._id,
-    title,
-    description,
-    deadline,
-    estimate: estimate.value,
-    order,
-    assignees,
-    tasks: [],
-    // Tạo thẳng vào cột hoàn thành thì tính là xong ngay
-    ...(column.isDone
-      ? { completedAt: new Date(), completedBy: req.user._id, completedAssignees: assignees }
-      : {}),
-    createdBy: req.user._id,
+    card = created
   })
 
   await logCardAction(req, 'BOARD_CARD_CREATE', `Tạo thẻ "${title}" ở cột "${column.name}"`, {
@@ -255,7 +292,26 @@ const createCard = handle(async (req, res) => {
     title,
   })
 
-  return respondWithCard(res, card._id, workspaceId, StatusCodes.CREATED)
+  const serialized = await emitCardSnapshot(
+    req,
+    workspaceId,
+    card._id,
+    'card:created',
+    `đã tạo thẻ "${title}"`
+  )
+  if (assignees.length > 0) {
+    await notifyUsers(
+      assignees,
+      {
+        type: 'WORKSPACE_CARD',
+        title: `${actorOf(req).actorName} đã giao thẻ mới`,
+        body: title,
+        link: `/workspace/${workspaceId}`,
+      },
+      { excludeUserId: req.user._id }
+    )
+  }
+  return serialized ? ok(res, serialized, StatusCodes.CREATED) : respondWithCard(res, card._id, workspaceId, StatusCodes.CREATED)
 })
 
 // PATCH /workspace/:id/board/cards/:cardId
@@ -273,8 +329,10 @@ const updateCard = handle(async (req, res) => {
 
   const body = req.body || {}
   const changes = []
-  // Thẻ đã hoàn thành: đổi ước lượng / deadline sẽ làm đổi KPI quá khứ
-  const locked = Boolean(card.completedAt) && req.workspaceAccess.role !== 'ADMIN'
+  // Thẻ đã hoàn thành (hoặc bị tạm gỡ khỏi cột done nhưng còn previousCompletion): đổi ước lượng / deadline sẽ làm đổi KPI quá khứ
+  const locked =
+    Boolean(card.completedAt || card.previousCompletion?.completedAt) &&
+    req.workspaceAccess.role !== 'ADMIN'
   const lockedMessage = 'Thẻ đã hoàn thành, chỉ quản trị viên được đổi deadline và ước lượng'
 
   if (Object.hasOwn(body, 'title')) {
@@ -355,6 +413,12 @@ const updateCard = handle(async (req, res) => {
     const sameMembers =
       uniqueIds.length === currentIds.size && uniqueIds.every((id) => currentIds.has(id))
     if (!sameMembers) {
+      const nextIdSet = new Set(uniqueIds)
+      for (const task of card.tasks || []) {
+        if (!task.isDone && task.assigneeId && !nextIdSet.has(String(task.assigneeId))) {
+          task.assigneeId = null
+        }
+      }
       card.assignees = uniqueIds
       changes.push(`Cập nhật thành viên (${uniqueIds.length} người)`)
     }
@@ -366,6 +430,14 @@ const updateCard = handle(async (req, res) => {
       cardId: card._id,
       changes,
     })
+    const serialized = await emitCardSnapshot(
+      req,
+      workspaceId,
+      card._id,
+      'card:updated',
+      `đã cập nhật thẻ "${card.title}"`
+    )
+    if (serialized) return ok(res, serialized)
   }
 
   return respondWithCard(res, card._id, workspaceId)
@@ -415,50 +487,65 @@ const moveCard = handle(async (req, res) => {
     }
   }
 
-  // Lấy các thẻ ở cột đích (loại trừ chính thẻ đang kéo) để chèn đúng vị trí và chuẩn hóa lại order
-  const siblingCards = await Card.find({
-    boardId: board._id,
-    columnId: targetColumn._id,
-    _id: { $ne: card._id },
-  }).sort({ order: 1, createdAt: 1 })
-
-  const insertAt =
-    typeof targetIndex === 'number' && Number.isInteger(targetIndex)
-      ? Math.max(0, Math.min(targetIndex, siblingCards.length))
-      : siblingCards.length
-
-  siblingCards.splice(insertAt, 0, card)
-  card.columnId = targetColumn._id
-
-  // Mốc hoàn thành cho KPI: vào cột isDone thì ghi nhận, rời khỏi thì xóa
-  const wasDone = !!sourceColumn?.isDone
-  let completion = null
-  if (targetColumn.isDone && (!wasDone || !card.completedAt)) {
-    completion = {
-      completedAt: new Date(),
-      completedBy: req.user._id,
-      completedAssignees: [...card.assignees],
+  // Khóa ghi Board trong transaction để các lần kéo thẻ song song không ghi đè thứ tự / kéo ngược thẻ anh em
+  await mongoose.connection.transaction(async (session) => {
+    await Board.findOneAndUpdate({ _id: board._id }, { $inc: { __v: 1 } }, { session })
+    const freshCard = await Card.findOne({ _id: card._id, workspaceId, archivedAt: null }).session(
+      session
+    )
+    if (!freshCard) {
+      throw Object.assign(new Error('Không tìm thấy thẻ công việc'), {
+        statusCode: StatusCodes.NOT_FOUND,
+      })
     }
-  } else if (!targetColumn.isDone && (wasDone || card.completedAt)) {
-    completion = { completedAt: null, completedBy: null, completedAssignees: [] }
-  }
+    const siblingCards = await Card.find({
+      boardId: board._id,
+      columnId: targetColumn._id,
+      _id: { $ne: freshCard._id },
+      archivedAt: null,
+    })
+      .sort({ order: 1, createdAt: 1 })
+      .session(session)
 
-  await Card.bulkWrite(
-    siblingCards.map((item, idx) => ({
-      updateOne: {
-        filter: { _id: item._id },
-        update: {
-          $set: {
-            columnId: targetColumn._id,
-            order: (idx + 1) * ORDER_STEP,
-            ...(completion && String(item._id) === String(card._id)
-              ? { ...completion, previousCompletion: null }
-              : {}),
+    const insertAt =
+      typeof targetIndex === 'number' && Number.isInteger(targetIndex)
+        ? Math.max(0, Math.min(targetIndex, siblingCards.length))
+        : siblingCards.length
+
+    siblingCards.splice(insertAt, 0, freshCard)
+
+    const freshSourceColumn = board.columns.id(freshCard.columnId)
+    const wasDone = !!freshSourceColumn?.isDone
+    let completion = null
+    if (targetColumn.isDone && (!wasDone || !freshCard.completedAt)) {
+      completion = {
+        completedAt: new Date(),
+        completedBy: req.user._id,
+        completedAssignees: [...freshCard.assignees],
+      }
+    } else if (!targetColumn.isDone && (wasDone || freshCard.completedAt)) {
+      completion = { completedAt: null, completedBy: null, completedAssignees: [] }
+    }
+
+    await Card.bulkWrite(
+      siblingCards.map((item, idx) => ({
+        updateOne: {
+          filter: { _id: item._id, archivedAt: null },
+          update: {
+            $set: {
+              columnId: targetColumn._id,
+              order: (idx + 1) * ORDER_STEP,
+              ...(completion && String(item._id) === String(freshCard._id)
+                ? { ...completion, previousCompletion: null }
+                : {}),
+            },
           },
         },
-      },
-    }))
-  )
+      })),
+      { session }
+    )
+    card.columnId = targetColumn._id
+  })
 
   if (String(sourceColumn?._id) !== String(targetColumn._id)) {
     await logCardAction(
@@ -472,6 +559,16 @@ const moveCard = handle(async (req, res) => {
       }
     )
   }
+
+  emitWorkspaceEvent(workspaceId, 'card:moved', {
+    ...actorOf(req),
+    cardId: String(card._id),
+    targetColumnId: String(targetColumn._id),
+    summary:
+      String(sourceColumn?._id) !== String(targetColumn._id)
+        ? `đã chuyển thẻ "${card.title}" sang "${targetColumn.name}"`
+        : `đã sắp xếp lại thẻ "${card.title}"`,
+  })
 
   return respondWithCard(res, card._id, workspaceId)
 })
@@ -499,6 +596,12 @@ const deleteCard = handle(async (req, res) => {
   await logCardAction(req, 'BOARD_CARD_DELETE', `Xóa thẻ "${card.title}"`, {
     cardId: card._id,
     title: card.title,
+  })
+
+  emitWorkspaceEvent(workspaceId, 'card:deleted', {
+    ...actorOf(req),
+    cardId: String(card._id),
+    summary: `đã xóa thẻ "${card.title}"`,
   })
 
   return ok(res, { _id: card._id })
@@ -561,7 +664,14 @@ const createCardTask = handle(async (req, res) => {
     taskId: card.tasks[card.tasks.length - 1]._id,
   })
 
-  return respondWithCard(res, card._id, workspaceId, StatusCodes.CREATED)
+  const serialized = await emitCardSnapshot(
+    req,
+    workspaceId,
+    card._id,
+    'card:updated',
+    `đã thêm task "${title}" vào thẻ "${card.title}"`
+  )
+  return serialized ? ok(res, serialized, StatusCodes.CREATED) : respondWithCard(res, card._id, workspaceId, StatusCodes.CREATED)
 })
 
 // PATCH /workspace/:id/board/cards/:cardId/tasks/:taskId
@@ -665,6 +775,14 @@ const updateCardTask = handle(async (req, res) => {
       before,
       after,
     })
+    const serialized = await emitCardSnapshot(
+      req,
+      workspaceId,
+      card._id,
+      'card:updated',
+      `đã cập nhật task "${task.title}"`
+    )
+    if (serialized) return ok(res, serialized)
   }
   return respondWithCard(res, card._id, workspaceId)
 })
@@ -703,7 +821,14 @@ const deleteCardTask = handle(async (req, res) => {
     cardId: card._id,
     taskId,
   })
-  return respondWithCard(res, card._id, workspaceId)
+  const serialized = await emitCardSnapshot(
+    req,
+    workspaceId,
+    card._id,
+    'card:updated',
+    `đã xóa task "${removedTitle}"`
+  )
+  return serialized ? ok(res, serialized) : respondWithCard(res, card._id, workspaceId)
 })
 
 // POST /workspace/:id/board/cards/:cardId/comments
@@ -745,8 +870,27 @@ const createCardComment = handle(async (req, res) => {
   })
 
   await comment.populate('authorId', USER_SELECT)
+  const serializedComment = serializeComment(comment)
+  emitWorkspaceEvent(workspaceId, 'card:comment_added', {
+    ...actorOf(req),
+    cardId: String(card._id),
+    comment: serializedComment,
+    summary: 'đã bình luận trong một thẻ công việc',
+  })
+  if (Array.isArray(card.assignees) && card.assignees.length > 0) {
+    await notifyUsers(
+      card.assignees,
+      {
+        type: 'WORKSPACE_CARD',
+        title: `${actorOf(req).actorName} đã bình luận trên thẻ`,
+        body: content,
+        link: `/workspace/${workspaceId}`,
+      },
+      { excludeUserId: req.user._id }
+    )
+  }
 
-  return ok(res, serializeComment(comment), StatusCodes.CREATED)
+  return ok(res, serializedComment, StatusCodes.CREATED)
 })
 
 export {

@@ -11,15 +11,22 @@ import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulk
 import { hasPermission } from '#utils/permissions.js'
 import { normalizeHttpUrl } from '#utils/url.js'
 import { isPeriodInTarget, previousPeriodKey, targetCountFor } from '#utils/targetPeriod.js'
+import { emitTargetsEvent } from '#modules/realtime/socketHub.js'
+
+const actorOf = (req) => ({
+  actorId: req.user?._id ? String(req.user._id) : null,
+  actorName: req.user?.displayName || req.user?.username || 'Thành viên',
+})
 
 const canManageTargets = (user) => hasPermission(user, 'target.manage')
 
 const FREQUENCY_LABEL = { WEEKLY: 'tuần', MONTHLY: 'tháng' }
 const TARGET_CATEGORIES = ['CONTENT', 'VIDEO', 'SOCIAL', 'SEO', 'OTHER']
 
-// Rỗng / null -> { value: null }; sai định dạng -> { error: true }
+// Rỗng / null -> { value: null }; sai định dạng (hoặc boolean/number) -> { error: true }
 const parseOptionalDate = (value) => {
   if (value == null || value === '') return { value: null }
+  if (typeof value !== 'string' && !(value instanceof Date)) return { error: true }
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? { error: true } : { value: date }
 }
@@ -122,11 +129,14 @@ const createTarget = asyncHandler(async (req, res) => {
 
   const assigneeIds = await loadActiveAssigneeIds(req.body?.assignees)
 
-  if (!title) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Tên đầu việc chỉ tiêu là bắt buộc')
+  if (!title || title.length > 150) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Tên đầu việc chỉ tiêu phải từ 1 đến 150 ký tự')
   }
-  if (!Number.isInteger(targetCount) || targetCount < 1) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Số lượng yêu cầu phải là số nguyên lớn hơn 0')
+  if (unitLabel.length > 30) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Đơn vị tính tối đa 30 ký tự')
+  }
+  if (!Number.isInteger(targetCount) || targetCount < 1 || targetCount > 10000) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Số lượng yêu cầu phải là số nguyên từ 1 đến 10000')
   }
   if (assigneeIds.length === 0) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Cần chọn ít nhất một nhân sự phụ trách')
@@ -173,6 +183,18 @@ const createTarget = asyncHandler(async (req, res) => {
     .populate('assignees', 'displayName username role')
     .lean()
 
+  emitTargetsEvent(
+    'targets:changed',
+    {
+      ...actorOf(req),
+      action: 'created',
+      targetId: String(created._id),
+      frequency: created.frequency,
+      summary: `đã tạo chỉ tiêu "${created.title}"`,
+    },
+    created.assignees
+  )
+
   return ok(res, populated, StatusCodes.CREATED)
 })
 
@@ -197,9 +219,10 @@ const addTargetLog = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Số lượng nộp phải từ 1 đến 500')
   }
 
+  const currentKey = resolvePeriodKey(target.frequency)
   const periodKey = resolvePeriodKey(target.frequency, req.body?.periodKey)
   // Key có dạng YYYY-Www / YYYY-MM đã đệm số 0 nên so sánh chuỗi đúng thứ tự thời gian
-  if (periodKey > resolvePeriodKey(target.frequency)) {
+  if (periodKey > currentKey) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Không thể nộp cho kỳ chưa tới')
   }
 
@@ -214,13 +237,32 @@ const addTargetLog = asyncHandler(async (req, res) => {
   const proof = normalizeHttpUrl(req.body?.proofUrl)
   if (proof.error) return fail(res, StatusCodes.BAD_REQUEST, proof.error)
 
+  // Nộp bù cho kỳ cũ: giữ nguyên chỉ tiêu đã ghi nhận của kỳ đó (nếu có) thay vì ghi đè bằng targetCount hiện tại
+  let logTargetCount = target.targetCount
+  if (periodKey < currentKey) {
+    const prior = await TargetLog.findOne({
+      targetId: target._id,
+      periodKey,
+      targetCount: { $ne: null },
+    })
+      .sort({ createdAt: -1 })
+      .select('targetCount')
+      .lean()
+    if (prior?.targetCount) logTargetCount = prior.targetCount
+  }
+
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : ''
+  if (note.length > 1000) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Ghi chú tối đa 1000 ký tự')
+  }
+
   const log = await TargetLog.create({
     targetId: target._id,
     periodKey,
     quantity,
-    targetCount: target.targetCount,
+    targetCount: logTargetCount,
     proofUrl: proof.value,
-    note: typeof req.body?.note === 'string' ? req.body.note.trim() : '',
+    note,
     submittedBy: req.user._id,
   })
 
@@ -235,6 +277,19 @@ const addTargetLog = asyncHandler(async (req, res) => {
   const populatedLog = await TargetLog.findById(log._id)
     .populate('submittedBy', 'displayName username')
     .lean()
+
+  emitTargetsEvent(
+    'targets:changed',
+    {
+      ...actorOf(req),
+      action: 'log_added',
+      targetId: String(target._id),
+      frequency: target.frequency,
+      periodKey,
+      summary: `đã nộp kết quả cho chỉ tiêu "${target.title}"`,
+    },
+    target.assignees
+  )
 
   return ok(res, populatedLog, StatusCodes.CREATED)
 })
@@ -260,6 +315,18 @@ const deleteTarget = asyncHandler(async (req, res) => {
     frequency: target.frequency,
     targetCount: target.targetCount,
   })
+
+  emitTargetsEvent(
+    'targets:changed',
+    {
+      ...actorOf(req),
+      action: 'deleted',
+      targetId: String(target._id),
+      frequency: target.frequency,
+      summary: `đã lưu trữ chỉ tiêu "${target.title}"`,
+    },
+    target.assignees
+  )
 
   return ok(res, { _id: target._id })
 })
@@ -305,6 +372,15 @@ const bulkDeleteTargets = asyncHandler(async (req, res) => {
         targetCount: target.targetCount,
       })
     }
+    emitTargetsEvent(
+      'targets:changed',
+      {
+        ...actorOf(req),
+        action: 'bulk_deleted',
+        summary: `đã lưu trữ ${deletable.length} chỉ tiêu`,
+      },
+      deletable.flatMap((t) => t.assignees || [])
+    )
   }
 
   return respondBulkDelete(res, {
@@ -404,6 +480,17 @@ const updateTarget = asyncHandler(async (req, res) => {
   const populated = await RecurringTarget.findById(target._id)
     .populate('assignees', 'displayName username role')
     .lean()
+  emitTargetsEvent(
+    'targets:changed',
+    {
+      ...actorOf(req),
+      action: 'updated',
+      targetId: String(target._id),
+      frequency: target.frequency,
+      summary: `đã cập nhật chỉ tiêu "${target.title}"`,
+    },
+    [...(before.assignees || []), ...(target.assignees || [])]
+  )
   return ok(res, populated)
 })
 
@@ -439,6 +526,18 @@ const deleteTargetLog = asyncHandler(async (req, res) => {
       quantity: log.quantity,
       submittedBy: log.submittedBy,
     }
+  )
+  emitTargetsEvent(
+    'targets:changed',
+    {
+      ...actorOf(req),
+      action: 'log_deleted',
+      targetId: String(target._id),
+      frequency: target.frequency,
+      periodKey: log.periodKey,
+      summary: `đã xóa lượt nộp của chỉ tiêu "${target.title}"`,
+    },
+    target.assignees
   )
   return ok(res, { _id: log._id })
 })

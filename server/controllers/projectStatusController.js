@@ -184,6 +184,18 @@ const updateProjectStatus = asyncHandler(async (req, res) => {
       await restoreItemsCancelledWithProject(current._id, session)
       invoiceChanges = await restoreVoidedInvoices(context)
     }
+  } else if (current.status === 'DRAFT' && targetStatus === 'ACTIVE') {
+    // Hóa đơn nháp total === 0 (giảm giá 100% / không phí) tự chuyển PAID để không bị kẹt DRAFT khi dự án đã ACTIVE
+    const zeroDrafts = await Invoice.find({
+      projectId: current._id,
+      paymentStatus: 'DRAFT',
+      total: 0,
+    }).session(session)
+    for (const inv of zeroDrafts) {
+      inv.paymentStatus = 'PAID'
+      inv.paidAt = now
+      await inv.save({ session })
+    }
   }
 
   await recordAuditLog({

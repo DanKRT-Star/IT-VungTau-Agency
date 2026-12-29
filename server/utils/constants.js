@@ -6,7 +6,7 @@ export { ROLES as USER_ROLES, STAFF_ROLES } from './permissions.js'
 
 export const PROJECT_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']
 export const PROJECT_STATUS_LABELS = {
-  DRAFT: 'Nháp',
+  DRAFT: 'Chờ thanh toán',
   ACTIVE: 'Đang hoạt động',
   PAUSED: 'Tạm dừng',
   COMPLETED: 'Hoàn thành',

@@ -41,7 +41,9 @@ const getInvoices = asyncHandler(async (req, res) => {
     if (!['DRAFT', 'UNPAID', 'PAID', 'VOID'].includes(paymentStatus)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Trạng thái thanh toán không hợp lệ')
     }
-    filter.paymentStatus = paymentStatus
+    // Gộp cả hóa đơn DRAFT (chờ kích hoạt dự án) khi lọc UNPAID để UI chỉ hiển thị "Chưa thanh toán"
+    filter.paymentStatus =
+      paymentStatus === 'UNPAID' ? { $in: ['DRAFT', 'UNPAID'] } : paymentStatus
   }
 
   const regex = buildSearchRegex(search.value)
@@ -207,48 +209,14 @@ const reverseSettlement = asyncHandler(async (req, res) => {
   })
 })
 
-// PATCH /invoices/adjustments/:id/payment-status   (phần khách phải trả thêm trên phiếu DC)
-const updateAdjustmentPayment = asyncHandler(async (req, res) => {
-  const { paymentStatus } = req.body || {}
-  if (!mongoose.isValidObjectId(req.params.id) || !['UNPAID', 'PAID'].includes(paymentStatus)) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Yêu cầu không hợp lệ')
-  }
-  const scope = await getInvoiceScope(req.user)
-  const adjustment = await InvoiceAdjustment.findOne({ _id: req.params.id, ...scope }).lean()
-  if (!adjustment) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy phiếu điều chỉnh')
-  if (!(adjustment.delta.total > 0)) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Phiếu này không có khoản phải thu thêm')
-  }
-  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
-  if (adjustment.paymentStatus === 'PAID' && paymentStatus === 'UNPAID') {
-    const error = await getUnpayError(req.user, reason)
-    if (error) return fail(res, error.status, error.message)
-  }
-  const paidAt = paymentStatus === 'PAID' ? adjustment.paidAt || new Date() : null
-  await mongoose.connection.transaction(async (session) => {
-    await InvoiceAdjustment.updateOne(
-      { _id: adjustment._id },
-      { $set: { paymentStatus, paidAt } },
-      { session }
-    )
-    await recordAuditLog({
-      req,
-      session,
-      action: 'ADJUSTMENT_PAYMENT_STATUS_UPDATE',
-      targetType: 'InvoiceAdjustment',
-      targetId: adjustment._id,
-      targetName: adjustment.adjustmentNumber,
-      summary: `Cập nhật thanh toán phiếu ${adjustment.adjustmentNumber}`,
-      reason: reason || null,
-      details: { before: adjustment.paymentStatus || 'UNPAID', after: paymentStatus },
-    })
-  })
-  return ok(res, { ...adjustment, paymentStatus, paidAt })
-})
-
 // Thu đủ các hóa đơn nháp thì dự án nháp chuyển sang đang hoạt động
 const activateDraftProject = async (invoice, user, session) => {
-  const project = await Project.findOne({ _id: invoice.projectId, status: 'DRAFT', archivedAt: null }).session(session)
+  // Khóa ghi document Project để loại write-skew khi 2 hóa đơn DRAFT được thanh toán song song
+  const project = await Project.findOneAndUpdate(
+    { _id: invoice.projectId, status: 'DRAFT', archivedAt: null },
+    { $inc: { __v: 1 } },
+    { session, returnDocument: 'after' }
+  )
   if (!project) return
   const waiting = await Invoice.exists({
     projectId: project._id,
@@ -304,7 +272,13 @@ const updatePaymentStatus = asyncHandler(async (req, res) => {
       if (previousStatus === 'PAID' && paymentStatus === 'UNPAID') {
         const error = await getUnpayError(req.user, reason)
         if (error) throw new SettlementError(error.status, error.message)
-        if (await Project.exists({ _id: invoice.projectId, status: 'CANCELLED' }).session(session)) {
+        // Khóa ghi document Project để loại write-skew khi hủy dự án chạy song song với PAID -> UNPAID
+        const activeProject = await Project.findOneAndUpdate(
+          { _id: invoice.projectId, status: { $ne: 'CANCELLED' } },
+          { $inc: { __v: 1 } },
+          { session, returnDocument: 'after' }
+        )
+        if (!activeProject) {
           throw new SettlementError(StatusCodes.CONFLICT, 'Dự án đã hủy, hãy mở lại dự án trước')
         }
         if (await InvoiceAdjustment.exists({ invoiceId: invoice._id }).session(session)) {

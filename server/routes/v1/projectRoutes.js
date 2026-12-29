@@ -36,7 +36,7 @@ router.post('/', requirePermission('project.create'), createProject)
 router.post('/bulk-delete', requirePermission('project.delete'), bulkDeleteProjects)
 router.post('/reminders/run', requirePermission('project.run_reminders'), runReminderCheck)
 
-router.get('/:id', requireProjectAccess(), getProjectById)
+router.get('/:id', requirePermission('project.view'), requireProjectAccess(), getProjectById)
 router.put('/:id', requirePermission('project.manage'), leadOrAdmin, requireProjectOpen, updateProject)
 // Xóa: cùng phạm vi với sửa (view_all hoặc là Lead của dự án)
 router.delete('/:id', requirePermission('project.delete'), leadOrAdmin, deleteProject)
@@ -72,11 +72,18 @@ router.delete(
   requireProjectNotCancelled,
   removeItemRenewal
 )
-router.post('/:id/items/:itemId/cancel', requirePermission('project.manage'), leadOrAdmin, cancelServiceItem)
+router.post(
+  '/:id/items/:itemId/cancel',
+  requirePermission('project.manage'),
+  leadOrAdmin,
+  requireProjectNotCancelled,
+  cancelServiceItem
+)
 router.post(
   '/:id/items/:itemId/undo-cancel',
   requirePermission('project.manage'),
   leadOrAdmin,
+  requireProjectNotCancelled,
   undoCancelServiceItem
 )
 

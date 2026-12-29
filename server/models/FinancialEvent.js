@@ -17,7 +17,7 @@ const lineSchema = new mongoose.Schema(
     grossRevenue: { type: Number, required: true },
     revenue: { type: Number, required: true },
     cost: { type: Number, required: true },
-    vatRate: { type: Number, default: 0 },
+    vatRate: { type: Number, default: 0, min: 0, max: 100 },
     discountGross: { type: Number, default: 0 },
     discountExVat: { type: Number, default: 0 },
     discountVat: { type: Number, default: 0 },
@@ -30,7 +30,7 @@ const financialEventSchema = new mongoose.Schema(
     // --- Snapshot tại thời điểm phát sinh (sống sót sau khi xóa dự án) ---
     projectId: { type: ObjectId, required: true, index: true },
     projectName: { type: String, required: true, trim: true },
-    leadId: { type: ObjectId, ref: 'User', default: null }, // PM phụ trách LÚC phát sinh
+    leadId: { type: ObjectId, ref: 'User', default: null }, // Kĩ thuật phụ trách LÚC phát sinh
     customerId: { type: ObjectId, ref: 'Customer', default: null },
     customerName: { type: String, default: '', trim: true },
     invoiceId: { type: ObjectId, ref: 'Invoice', default: null }, // SALE/RENEWAL có hóa đơn; ADJUSTMENT/CHURN thì null

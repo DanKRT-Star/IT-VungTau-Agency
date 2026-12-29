@@ -1,0 +1,163 @@
+.liquid-sidebar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 72px;
+  max-height: 100%;
+  flex-shrink: 0;
+}
+
+.liquid-sidebar-scroll {
+  width: calc(72px + 28px);
+  margin: -4px -16px -4px -12px;
+  padding: 4px 16px 8px 12px;
+}
+
+.liquid-sidebar {
+  position: relative;
+  width: 72px;
+  flex-shrink: 0;
+  isolation: isolate;
+}
+
+/* Nền SVG với đường cong lõm chạy theo mục đang chọn */
+.liquid-sidebar__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--t-overlay) 10%, transparent));
+}
+
+/* Quả bóng gradient xanh lá - cam di chuyển theo spring physics */
+.liquid-sidebar__bubble {
+  position: absolute;
+  top: 0;
+  left: 13px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--t-primary), var(--t-warning));
+  box-shadow:
+    0 3px 10px color-mix(in srgb, var(--t-warning) 32%, transparent),
+    0 0 14px color-mix(in srgb, var(--t-primary) 28%, transparent);
+  transform-origin: center;
+  pointer-events: none;
+  will-change: transform;
+  transition: opacity 0.2s ease;
+  z-index: 1;
+}
+
+/* Navigation */
+.liquid-sidebar__nav {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.liquid-sidebar__item {
+  position: absolute;
+  left: 0;
+  width: 72px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--t-fg-muted);
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.liquid-sidebar__item:hover {
+  color: var(--t-fg);
+}
+
+.liquid-sidebar__item.is-active,
+.liquid-sidebar__item.is-active:hover {
+  color: var(--t-on-solid);
+}
+
+/* Mở rộng vùng bấm sang phần bubble nhô ra mà không làm lệch tâm flex của icon */
+.liquid-sidebar__item.is-active::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: calc(var(--active-offset-x, 20px) * -1);
+  width: var(--active-offset-x, 20px);
+  height: 100%;
+}
+
+.liquid-sidebar__item svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.34, 1.35, 0.64, 1);
+}
+
+.liquid-sidebar__item.is-active svg {
+  transform: translateX(var(--active-offset-x, 20px));
+}
+
+.liquid-sidebar__item:focus-visible {
+  outline: 2px solid var(--t-warning);
+  outline-offset: -5px;
+  border-radius: 14px;
+}
+
+/* Tooltip badge bo tròn, đảo màu sáng/tối + mũi tên trỏ vào icon (đồng bộ client-internal) */
+.liquid-sidebar__tooltip {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%) scale(0.95);
+  transform-origin: left center;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: var(--t-fg);
+  color: var(--t-canvas);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--t-overlay) 22%, transparent);
+  transition: opacity 150ms ease, transform 150ms ease;
+  z-index: 30;
+}
+
+.liquid-sidebar__item.is-active .liquid-sidebar__tooltip {
+  left: calc(100% + var(--active-offset-x, 20px) + 12px);
+}
+
+.liquid-sidebar__tooltip::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--t-fg);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.liquid-sidebar__item:hover .liquid-sidebar__tooltip,
+.liquid-sidebar__item:focus-visible .liquid-sidebar__tooltip {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-sidebar__item svg,
+  .liquid-sidebar__tooltip {
+    transition: none;
+  }
+}

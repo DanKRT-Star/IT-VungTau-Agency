@@ -1,34 +1,41 @@
 import AuditLog from '../models/AuditLog.js'
 import logger from '#utils/logger.js'
 
-const SENSITIVE_KEY = /password|token|secret|authorization|cookie|credential/i
+const SENSITIVE_KEY = /password|pass|otp|token|secret|authorization|cookie|credential|cccd|taxcode/i
+const MAX_AUDIT_DEPTH = 12
 
-const sanitize = (value) => {
+const sanitize = (value, seen = new WeakSet(), depth = 0) => {
   if (typeof value === 'string') return value.slice(0, 1000)
-  if (Array.isArray(value)) return value.map(sanitize)
   if (!value || typeof value !== 'object' || value instanceof Date) return value
   if (typeof value.toHexString === 'function') return value.toHexString()
+  if (depth >= MAX_AUDIT_DEPTH) return '[MAX_DEPTH]'
+  if (seen.has(value)) return '[CIRCULAR]'
+  seen.add(value)
+  if (Array.isArray(value)) return value.map((item) => sanitize(item, seen, depth + 1))
 
   const source = typeof value.toObject === 'function' ? value.toObject() : value
   return Object.fromEntries(
     Object.entries(source).map(([key, entry]) => [
       key,
-      SENSITIVE_KEY.test(key) ? '[REDACTED]' : sanitize(entry),
+      SENSITIVE_KEY.test(key) ? '[REDACTED]' : sanitize(entry, seen, depth + 1),
     ])
   )
 }
 
-const toAuditValue = (value) => {
+const toAuditValue = (value, seen = new WeakSet(), depth = 0) => {
   if (value == null || typeof value !== 'object') return value ?? null
   if (value instanceof Date) return value.toISOString()
   if (typeof value.toHexString === 'function') return value.toHexString()
-  if (Array.isArray(value)) return value.map(toAuditValue)
+  if (depth >= MAX_AUDIT_DEPTH) return '[MAX_DEPTH]'
+  if (seen.has(value)) return '[CIRCULAR]'
+  seen.add(value)
+  if (Array.isArray(value)) return value.map((item) => toAuditValue(item, seen, depth + 1))
 
   const source = typeof value.toObject === 'function' ? value.toObject() : value
   return Object.fromEntries(
     Object.entries(source)
       .filter(([key]) => key !== '__v')
-      .map(([key, entry]) => [key, toAuditValue(entry)])
+      .map(([key, entry]) => [key, toAuditValue(entry, seen, depth + 1)])
   )
 }
 

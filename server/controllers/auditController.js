@@ -98,10 +98,14 @@ const getAuditLogs = asyncHandler(async (req, res) => {
 
   const targetIds = logs.map((log) => log.targetId)
   if (logs.length > 0) {
-    await AuditLog.populate(logs, {
-      path: 'targetId',
-      select: 'displayName fullName name projectName',
-    })
+    const registeredModels = new Set(mongoose.modelNames())
+    const populatableLogs = logs.filter((log) => registeredModels.has(log.targetType))
+    if (populatableLogs.length > 0) {
+      await AuditLog.populate(populatableLogs, {
+        path: 'targetId',
+        select: 'displayName fullName name projectName',
+      })
+    }
   }
 
   const data = logs.map((log, index) => {

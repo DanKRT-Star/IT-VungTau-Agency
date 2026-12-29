@@ -1,12 +1,19 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Workspace from '#models/Workspace.js'
+import Board from '#models/Board.js'
 import Card from '#models/Card.js'
 import { fail, ok } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { MAX_COLUMNS, ORDER_STEP, ensureBoard, serializeBoard } from '#utils/board.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { loadWorkspaceMeta } from '#services/workspaceService.js'
+import { emitWorkspaceEvent } from '#modules/realtime/socketHub.js'
+
+const actorOf = (req) => ({
+  actorId: req.user?._id ? String(req.user._id) : null,
+  actorName: req.user?.displayName || req.user?.username || 'Thành viên',
+})
 
 const MAX_NAME_LENGTH = 50
 
@@ -34,7 +41,7 @@ const logColumnAction = async (req, action, summary, details) => {
 }
 
 // Đổi cờ "cột hoàn thành" thì đồng bộ mốc hoàn thành (KPI) của các thẻ đang nằm trong cột
-const syncColumnCompletion = (boardId, columnId, isDone, userId) =>
+const syncColumnCompletion = (boardId, columnId, isDone, userId, session = null) =>
   isDone
     ? Card.updateMany(
         { boardId, columnId, completedAt: null },
@@ -51,7 +58,7 @@ const syncColumnCompletion = (boardId, columnId, isDone, userId) =>
             },
           },
         ],
-        { updatePipeline: true, timestamps: false }
+        { updatePipeline: true, timestamps: false, ...(session ? { session } : {}) }
       )
     : Card.updateMany(
         { boardId, columnId, completedAt: { $ne: null } },
@@ -67,7 +74,7 @@ const syncColumnCompletion = (boardId, columnId, isDone, userId) =>
           },
           { $set: { completedAt: null, completedBy: null, completedAssignees: [] } },
         ],
-        { updatePipeline: true, timestamps: false }
+        { updatePipeline: true, timestamps: false, ...(session ? { session } : {}) }
       )
 
 // Gói handler: bắt lỗi chung và lỗi ghi đồng thời (VersionError) khi hai người sửa bảng cùng lúc
@@ -109,6 +116,12 @@ const createColumn = handle(async (req, res) => {
   await logColumnAction(req, 'BOARD_COLUMN_CREATE', `Thêm cột "${name}" vào bảng công việc`, {
     name,
     isDone,
+  })
+  emitWorkspaceEvent(req.workspaceAccess.workspaceId, 'board:updated', {
+    ...actorOf(req),
+    board: serializeBoard(board),
+    cardsRefresh: false,
+    summary: `đã thêm cột "${name}"`,
   })
   return respondWithBoard(res, board, StatusCodes.CREATED)
 })
@@ -162,13 +175,21 @@ const updateColumn = handle(async (req, res) => {
   }
 
   if (changes.length > 0) {
-    await board.save()
-    if (doneChanged) {
-      await syncColumnCompletion(board._id, column._id, column.isDone, req.user._id)
-    }
+    await mongoose.connection.transaction(async (session) => {
+      await board.save({ session })
+      if (doneChanged) {
+        await syncColumnCompletion(board._id, column._id, column.isDone, req.user._id, session)
+      }
+    })
     await logColumnAction(req, 'BOARD_COLUMN_UPDATE', `Cập nhật cột "${column.name}"`, {
       columnId: column._id,
       changes,
+    })
+    emitWorkspaceEvent(req.workspaceAccess.workspaceId, 'board:updated', {
+      ...actorOf(req),
+      board: serializeBoard(board),
+      cardsRefresh: doneChanged,
+      summary: `đã cập nhật cột "${column.name}"`,
     })
   }
   return respondWithBoard(res, board)
@@ -200,6 +221,12 @@ const reorderColumns = handle(async (req, res) => {
   await logColumnAction(req, 'BOARD_COLUMN_REORDER', 'Sắp xếp lại thứ tự các cột', {
     columnIds: nextIds,
   })
+  emitWorkspaceEvent(req.workspaceAccess.workspaceId, 'board:updated', {
+    ...actorOf(req),
+    board: serializeBoard(board),
+    cardsRefresh: false,
+    summary: 'đã sắp xếp lại các cột',
+  })
   return respondWithBoard(res, board)
 })
 
@@ -219,22 +246,40 @@ const deleteColumn = handle(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Bảng phải có ít nhất một cột hoàn thành')
   }
 
-  // Cột đang có thẻ thì không được xóa
-  if (await Card.exists({ boardId: board._id, columnId: column._id })) {
+  let blockedByCards = false
+  const removedName = column.name
+  const removedId = column._id
+  await mongoose.connection.transaction(async (session) => {
+    const freshBoard = await Board.findOneAndUpdate(
+      { _id: board._id },
+      { $inc: { __v: 1 } },
+      { session, returnDocument: 'after' }
+    )
+    if (await Card.exists({ boardId: board._id, columnId: removedId }).session(session)) {
+      blockedByCards = true
+      return
+    }
+    freshBoard.columns.pull(removedId)
+    await freshBoard.save({ session })
+    board.columns = freshBoard.columns
+  })
+  if (blockedByCards) {
     return fail(
       res,
       StatusCodes.CONFLICT,
       'Cột đang có thẻ công việc, hãy chuyển thẻ sang cột khác trước khi xóa'
     )
   }
-  const removedName = column.name
-  const removedId = column._id
-  board.columns.pull(removedId)
-  await board.save()
 
   await logColumnAction(req, 'BOARD_COLUMN_DELETE', `Xóa cột "${removedName}"`, {
     columnId: removedId,
     name: removedName,
+  })
+  emitWorkspaceEvent(req.workspaceAccess.workspaceId, 'board:updated', {
+    ...actorOf(req),
+    board: serializeBoard(board),
+    cardsRefresh: false,
+    summary: `đã xóa cột "${removedName}"`,
   })
   return respondWithBoard(res, board)
 })

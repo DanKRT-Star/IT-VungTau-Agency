@@ -126,4 +126,139 @@ describe('Hóa đơn nháp, thu tiền và hủy dự án', () => {
             assert.ok(Math.abs(lines.reduce((sum, line) => sum + line[field], 0)) < 0.01, field)
         }
     })
+
+    it('xóa hết gói của hóa đơn bổ sung trên dự án DRAFT sẽ hủy vĩnh viễn hóa đơn đó và không mở lại nhầm', async () => {
+        const project = await create({ serviceItems: [serviceItemOf(service)] })
+        const keepItem = project.serviceItems[0]
+        expectStatus(
+            await pm.post(`${URL}/${project._id}/items`, { items: [serviceItemOf(service)] }),
+            200
+        )
+        const [, addedInv] = await Invoice.find({ projectId: project._id }).sort({ _id: 1 })
+        assert.equal(addedInv.paymentStatus, 'DRAFT')
+        assert.ok(addedInv.total > 0)
+
+        // Giữ lại đúng gói ban đầu, bỏ gói bổ sung vừa thêm
+        expectStatus(
+            await pm.put(`${URL}/${project._id}`, {
+                serviceItems: [
+                    {
+                        _id: keepItem._id,
+                        serviceId: keepItem.serviceId?._id || keepItem.serviceId,
+                        vendorId: keepItem.vendorId?._id || keepItem.vendorId,
+                        packageId: keepItem.packageId,
+                        packageName: keepItem.packageName,
+                        duration: keepItem.duration,
+                        durationUnit: keepItem.durationUnit,
+                        startDate: keepItem.startDate,
+                    },
+                ],
+            }),
+            200
+        )
+
+        const voidedAdded = await Invoice.findById(addedInv._id)
+        assert.equal(voidedAdded.paymentStatus, 'VOID')
+        assert.equal(voidedAdded.total, 0)
+        assert.equal(voidedAdded.items.length, 0)
+        assert.equal(voidedAdded.statusBeforeVoid, null)
+        expectStatus(
+            await pm.patch(`/api/v1/invoices/${addedInv._id}/payment-status`, { paymentStatus: 'PAID' }),
+            409
+        )
+
+        // Hủy rồi mở lại dự án -> hóa đơn rỗng đã hủy vĩnh viễn không được sống lại
+        expectStatus(await setStatus(project, 'CANCELLED'), 200)
+        expectStatus(await setStatus(project, 'ACTIVE'), 200)
+        assert.equal((await Invoice.findById(addedInv._id)).paymentStatus, 'VOID')
+    })
+
+    it('tự hủy dự án khi hủy gói cuối (websiteDevFee=0) cũng hủy hóa đơn chưa thu và đảo doanh thu', async () => {
+        const project = await create({
+            websiteDevFee: 0,
+            serviceItems: [serviceItemOf(service, { startDate: '2020-01-01T00:00:00.000Z' })],
+        })
+        expectStatus(await pay(pm, project), 200)
+        assert.equal(await statusOf(project), 'ACTIVE')
+        const paidRevenue = await revenue(project)
+
+        // Thêm gói mới trên dự án ACTIVE -> sinh hóa đơn UNPAID
+        expectStatus(
+            await pm.post(`${URL}/${project._id}/items`, {
+                items: [serviceItemOf(service, { startDate: '2020-01-01T00:00:00.000Z' })],
+            }),
+            200
+        )
+        const updatedProject = await Project.findById(project._id)
+        const [, unpaidInv] = await Invoice.find({ projectId: project._id }).sort({ _id: 1 })
+        assert.equal(unpaidInv.paymentStatus, 'UNPAID')
+
+        await Project.updateOne(
+            { _id: project._id },
+            {
+                $set: {
+                    'serviceItems.0.status': 'EXPIRED',
+                    'serviceItems.1.status': 'EXPIRED',
+                },
+            }
+        )
+
+        expectStatus(
+            await pm.post(`${URL}/${project._id}/items/${updatedProject.serviceItems[0]._id}/cancel`, {
+                reason: 'Ngừng gói 1',
+            }),
+            200
+        )
+        expectStatus(
+            await pm.post(`${URL}/${project._id}/items/${updatedProject.serviceItems[1]._id}/cancel`, {
+                reason: 'Ngừng gói 2',
+            }),
+            200
+        )
+
+        assert.equal(await statusOf(project), 'CANCELLED')
+        assert.equal((await invoiceOf(project)).paymentStatus, 'PAID')
+        assert.equal((await Invoice.findById(unpaidInv._id)).paymentStatus, 'VOID')
+        assert.equal(await revenue(project), paidRevenue)
+    })
+
+    it('thanh toán song song 2 hóa đơn DRAFT vẫn kích hoạt dự án và không bị write-skew khi hủy dự án', async () => {
+        const project = await create()
+        expectStatus(
+            await pm.post(`${URL}/${project._id}/items`, { items: [serviceItemOf(service)] }),
+            200
+        )
+        const [first, second] = await Invoice.find({ projectId: project._id }).sort({ _id: 1 })
+        const url = (invoice) => `/api/v1/invoices/${invoice._id}/payment-status`
+
+        // Thanh toán song song 2 hóa đơn DRAFT: Mongo write-lock phải đảm bảo dự án lên ACTIVE
+        const payResults = await Promise.all([
+            pm.patch(url(first), { paymentStatus: 'PAID' }),
+            pm.patch(url(second), { paymentStatus: 'PAID' }),
+        ])
+        assert.ok(payResults.every((r) => [200, 409, 500].includes(r.status)))
+        for (const [idx, res] of payResults.entries()) {
+            if (res.status !== 200) {
+                const inv = idx === 0 ? first : second
+                expectStatus(await pm.patch(url(inv), { paymentStatus: 'PAID' }), 200)
+            }
+        }
+        assert.equal((await Invoice.findById(first._id)).paymentStatus, 'PAID')
+        assert.equal((await Invoice.findById(second._id)).paymentStatus, 'PAID')
+        assert.equal(await statusOf(project), 'ACTIVE')
+
+        // PAID -> UNPAID song song với hủy dự án: không bao giờ tồn tại CANCELLED + hóa đơn UNPAID chưa đảo
+        const p2 = await create()
+        const inv2 = await invoiceOf(p2)
+        expectStatus(await pm.patch(url(inv2), { paymentStatus: 'PAID' }), 200)
+        await Promise.all([
+            admin.patch(url(inv2), { paymentStatus: 'UNPAID', reason: 'Hoàn nhầm' }),
+            setStatus(p2, 'CANCELLED', 'Khách hủy'),
+        ])
+        const finalProject = await Project.findById(p2._id)
+        const finalInv = await Invoice.findById(inv2._id)
+        if (finalProject.status === 'CANCELLED') {
+            assert.notEqual(finalInv.paymentStatus, 'UNPAID')
+        }
+    })
 })

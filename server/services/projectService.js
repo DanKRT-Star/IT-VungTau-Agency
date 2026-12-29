@@ -120,8 +120,8 @@ export const resolveCatalogItems = async (
 
   for (const raw of rawItems) {
     const duration = Number(raw.duration)
-    if (!Number.isInteger(duration) || duration < 1) {
-      return { error: 'Thời lượng gói phải là số nguyên từ 1 trở lên' }
+    if (!Number.isInteger(duration) || duration < 1 || duration > MAX_RENEW_DURATION) {
+      return { error: `Thời lượng gói phải là số nguyên từ 1 đến ${MAX_RENEW_DURATION}` }
     }
   }
 

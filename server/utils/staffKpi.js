@@ -208,14 +208,14 @@ export const buildDevKpi = ({
 }
 
 // ---- KPI Project Manager ----
-// projects: các dự án PM phụ trách (đã bỏ dự án lưu trữ)
+// projects: các dự án Kĩ thuật phụ trách (đã bỏ dự án lưu trữ)
 // openCards: thẻ chưa xong của các dự án đang hoạt động
 export const buildPmKpi = ({
   from,
   to,
   now,
   projects,
-  // Dự án được tính hoàn thành cho PM này (PM phụ trách lúc hoàn thành)
+  // Dự án được tính hoàn thành cho PM này (Kĩ thuật phụ trách lúc hoàn thành)
   completedProjects = projects,
   openCards,
   totalCards,

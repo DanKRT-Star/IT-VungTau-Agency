@@ -10,6 +10,8 @@ import FinancialEvent from '#models/FinancialEvent.js'
 import Board from '#models/Board.js'
 import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
+import Ticket, { TERMINAL_TICKET_STATUSES } from '#modules/ticket/Ticket.js'
+import { isAdminUser } from '#utils/financeRules.js'
 import { fail, ok, okMessage } from '#utils/response.js'
 import { getProjectScope, roleFromScope, serializeProject } from '#utils/projectAccess.js'
 import { lockInvoice } from '#utils/invoiceLock.js'
@@ -69,11 +71,12 @@ import {
 } from '#utils/pagination.js'
 import { hasPermission } from '#utils/permissions.js'
 import { getCustomerScope } from '#utils/customerAccess.js'
+import { consumeTicketAtomically, validateTicketForExecution } from '#modules/ticket/ticketGuard.js'
 
 const normalizeWorkspaceName = (value) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 100) : ''
 
-// Đổi PM phụ trách dự án thì đồng bộ lead của workspace đang liên kết (nếu có):
+// Đổi Kĩ thuật phụ trách dự án thì đồng bộ lead của workspace đang liên kết (nếu có):
 // PM cũ về MEMBER, PM mới lên LEAD. Xóa hàm này nếu muốn lead workspace hoàn toàn độc lập.
 const syncLinkedWorkspaceLead = async (projectId, { previousLeadId, nextLeadId }, actorId, session) => {
   const workspace = await Workspace.findOne({ projectId, archivedAt: null }).select('_id').session(session).lean()
@@ -169,6 +172,25 @@ const createProject = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Giảm giá không được lớn hơn tổng hóa đơn')
   }
 
+  const validatedTicket = await validateTicketForExecution({
+    ticketId: req.body.ticketId,
+    expectedType: 'PROJECT_CREATE',
+    customerId: customer._id,
+    actorUser: req.user,
+    overrideTicket: req.body.overrideTicket === true,
+    overrideReason: req.body.overrideReason,
+    operation: {
+      websiteDevFee: Number(base.websiteDevFee ?? 0),
+      discount,
+      items: normalizedItems.map((item) => ({
+        packageId: item.packageId,
+        packageName: item.packageName,
+        duration: Number(item.duration),
+      })),
+    },
+  })
+  const ticketOverride = validatedTicket?.$locals?.ticketOverride ?? null
+
   // Dự án mới ở trạng thái nháp, chỉ chuyển ACTIVE khi xác nhận đã thu tiền hóa đơn
   base.status = 'DRAFT'
 
@@ -194,8 +216,23 @@ const createProject = asyncHandler(async (req, res) => {
   await mongoose.connection.transaction(async (session) => {
     await project.save({ session })
     await invoice.save({ session })
+    if (validatedTicket) {
+      await consumeTicketAtomically({
+        ticketId: validatedTicket._id,
+        expectedType: 'PROJECT_CREATE',
+        customerId: customer._id,
+        usedForType: 'Project',
+        usedForId: project._id,
+        setProjectId: project._id,
+        actorUser: req.user,
+        summary: `Đã tạo dự án "${project.projectName}" từ ticket này.`,
+        override: ticketOverride,
+        session,
+        now: soldAt,
+      })
+    }
     if (wantWorkspace) {
-      // Workspace liên kết: PM phụ trách dự án làm lead, kèm bảng mặc định
+      // Workspace liên kết: Kĩ thuật phụ trách dự án làm lead, kèm bảng mặc định
       const [workspace] = await Workspace.create(
         [
           {
@@ -246,6 +283,9 @@ const createProject = asyncHandler(async (req, res) => {
         customerId: project.customerId,
         itemCount: project.serviceItems.length,
         workspaceId,
+        ticketId: validatedTicket?._id ?? null,
+        ticketNumber: validatedTicket?.ticketNumber ?? null,
+        ...(ticketOverride ? { ticketOverride } : {}),
         changes: [
           { field: 'projectName', before: null, after: project.projectName },
           { field: 'customerId', before: null, after: project.customerId },
@@ -403,11 +443,47 @@ const updateProject = asyncHandler(async (req, res) => {
     serviceItems: current.serviceItems.map((item) => item.toObject()),
   }
   const payload = pick(req.body, PROJECT_FIELDS)
-  if (Array.isArray(req.body.serviceItems)) {
-    const existingIds = new Set(current.serviceItems.map(item => String(item._id)))
-    const ids = req.body.serviceItems.map(item => item?._id ? String(item._id) : '')
-    if (ids.some(id => !existingIds.has(id)) || new Set(ids).size !== ids.length) {
-      return fail(res, StatusCodes.BAD_REQUEST, 'Không thêm gói qua API sửa dự án; vui lòng dùng chức năng thêm gói')
+  let shouldUpdateServiceItems = Array.isArray(req.body.serviceItems)
+  if (shouldUpdateServiceItems) {
+    if (current.status !== 'DRAFT') {
+      const incomingItems = req.body.serviceItems
+      const existingItems = current.serviceItems
+      const idFields = ['serviceId', 'vendorId', 'packageId']
+      const valueFields = [
+        'packageName',
+        'duration',
+        'durationUnit',
+        'costPrice',
+        'sellingPrice',
+        'vatRate',
+        'startDate',
+        'endDate',
+      ]
+      const matchesExisting =
+        incomingItems.length === existingItems.length &&
+        incomingItems.every((raw) => {
+          if (!raw?._id) return false
+          const existing = existingItems.id(raw._id)
+          if (!existing) return false
+          if (idFields.some((field) => raw[field] !== undefined && toIdString(existing[field]) !== toIdString(raw[field]))) {
+            return false
+          }
+          return valueFields.every((field) => raw[field] === undefined || valuesMatch(existing[field], raw[field]))
+        })
+      if (!matchesExisting) {
+        return fail(
+          res,
+          StatusCodes.BAD_REQUEST,
+          'Dự án không còn ở trạng thái nháp; không thể thêm, bỏ hoặc sửa gói dịch vụ qua API cập nhật dự án. Vui lòng tạo ticket dịch vụ.'
+        )
+      }
+      shouldUpdateServiceItems = false
+    } else {
+      const existingIds = new Set(current.serviceItems.map((item) => String(item._id)))
+      const ids = req.body.serviceItems.map((item) => (item?._id ? String(item._id) : ''))
+      if (ids.some((id) => !existingIds.has(id)) || new Set(ids).size !== ids.length) {
+        return fail(res, StatusCodes.BAD_REQUEST, 'Không thêm gói qua API sửa dự án; vui lòng dùng chức năng thêm gói')
+      }
     }
   }
   if (Object.hasOwn(payload, 'deadline')) {
@@ -446,7 +522,30 @@ const updateProject = asyncHandler(async (req, res) => {
   const reason = typeof req.body.defaultReason === 'string' ? req.body.defaultReason.trim() : ''
   const now = new Date()
 
-  if (Array.isArray(req.body.serviceItems)) {
+  // Dự án không còn ở trạng thái DRAFT: chỉ Admin kèm lý do bắt buộc mới được điều chỉnh phí làm web, giá vốn hoặc giảm giá
+  if (current.status !== 'DRAFT') {
+    const lockedMoneyChanged = ['websiteDevFee', 'websiteDevCost', 'discount'].some(
+      (field) => Object.hasOwn(payload, field) && !valuesMatch(payload[field], current[field])
+    )
+    if (lockedMoneyChanged) {
+      if (!isAdminUser(req.user)) {
+        return fail(
+          res,
+          StatusCodes.FORBIDDEN,
+          'Dự án không còn ở trạng thái nháp; chỉ quản trị viên được điều chỉnh phí làm web, giá vốn hoặc giảm giá.'
+        )
+      }
+      if (!reason) {
+        return fail(
+          res,
+          StatusCodes.BAD_REQUEST,
+          'Vui lòng nhập lý do khi điều chỉnh phí làm web, giá vốn hoặc giảm giá trên dự án đã kích hoạt.'
+        )
+      }
+    }
+  }
+
+  if (shouldUpdateServiceItems) {
     const incomingIds = new Set(
       req.body.serviceItems.map((item) => (item?._id ? String(item._id) : null)).filter(Boolean)
     )
@@ -811,12 +910,11 @@ const updateProject = asyncHandler(async (req, res) => {
               invoice.issuedAt
             )
           } else if (addedInvoiceItemsMap.has(String(invoice._id))) {
-            rebuilt = buildAddedItemsInvoiceData(
-              current,
-              customer,
-              addedInvoiceItemsMap.get(String(invoice._id)),
-              invoice.issuedAt
-            )
+            const keptItems = addedInvoiceItemsMap.get(String(invoice._id))
+            rebuilt =
+              keptItems.length > 0
+                ? buildAddedItemsInvoiceData(current, customer, keptItems, invoice.issuedAt)
+                : { items: [], subtotal: 0, discountAmount: 0, vatAmount: 0, total: 0 }
           }
         }
 
@@ -863,6 +961,12 @@ const updateProject = asyncHandler(async (req, res) => {
           invoice.discountAmount = rebuilt.discountAmount
           invoice.vatAmount = rebuilt.vatAmount
           invoice.total = rebuilt.total
+          if (rebuilt.items.length === 0 && ['DRAFT', 'UNPAID'].includes(invoice.paymentStatus)) {
+            // Đã xóa hết gói của hóa đơn bổ sung trên dự án nháp -> hủy vĩnh viễn để không thu nhầm / không mở lại nhầm
+            invoice.paymentStatus = 'VOID'
+            invoice.statusBeforeVoid = null
+            invoice.voidedAt = now
+          }
         }
 
         invoice.$locals.allowProjectCorrection = true
@@ -946,17 +1050,28 @@ const deleteProject = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
   }
   // Xóa thật. Hóa đơn (Invoice), sổ cái (FinancialEvent), nhật ký (AuditLog) và workspace liên kết được giữ nguyên.
-  const project = await Project.findById(req.params.id)
-  if (!project) {
-    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
-  }
-  const blockReason =
-    getDeleteProjectBlockReason(project) ||
-    ((await Invoice.exists(uncollectedInvoiceFilter(project._id))) ? UNCOLLECTED_DELETE_REASON : null)
-  if (blockReason) {
-    return fail(res, StatusCodes.CONFLICT, blockReason)
-  }
+  let project = null
   await mongoose.connection.transaction(async (session) => {
+    project = await Project.findById(req.params.id).session(session)
+    if (!project) {
+      throw Object.assign(new Error('Không tìm thấy dự án'), { statusCode: StatusCodes.NOT_FOUND })
+    }
+    const hasUncollected = await Invoice.exists(uncollectedInvoiceFilter(project._id)).session(
+      session
+    )
+    const hasOpenTicket = await Ticket.exists({
+      projectId: project._id,
+      status: { $nin: TERMINAL_TICKET_STATUSES },
+    }).session(session)
+    const blockReason =
+      getDeleteProjectBlockReason(project) ||
+      (hasUncollected ? UNCOLLECTED_DELETE_REASON : null) ||
+      (hasOpenTicket
+        ? 'Dự án đang có ticket chưa đóng. Hãy hoàn tất hoặc hủy ticket trước khi xóa'
+        : null)
+    if (blockReason) {
+      throw Object.assign(new Error(blockReason), { statusCode: StatusCodes.CONFLICT })
+    }
     // Workspace là thực thể độc lập: giữ nguyên bảng, thẻ, thành viên và chỉ gỡ liên kết với dự án
     await Workspace.updateMany(
       { projectId: project._id },
@@ -964,16 +1079,16 @@ const deleteProject = asyncHandler(async (req, res) => {
       { session }
     )
     await Project.deleteOne({ _id: project._id }, { session })
-  await recordAuditLog({
-    req,
-    session,
-    action: 'PROJECT_DELETE',
-    targetType: 'Project',
-    targetId: project._id,
-    targetName: project.projectName,
-    summary: `Xóa dự án "${project.projectName}"`,
-    details: buildDeleteProjectAuditDetails(project),
-  })
+    await recordAuditLog({
+      req,
+      session,
+      action: 'PROJECT_DELETE',
+      targetType: 'Project',
+      targetId: project._id,
+      targetName: project.projectName,
+      summary: `Xóa dự án "${project.projectName}"`,
+      details: buildDeleteProjectAuditDetails(project),
+    })
   })
   return okMessage(res, 'Đã xóa dự án')
 })
@@ -996,9 +1111,15 @@ const bulkDeleteProjects = asyncHandler(async (req, res) => {
   const deletable = []
   const failed = [...invalidFailures]
   const now = new Date()
-  const withDebt = new Set(
-    (await Invoice.distinct('projectId', uncollectedInvoiceFilter({ $in: objectIds }))).map(String)
-  )
+  const [debtIds, openTicketProjectIds] = await Promise.all([
+    Invoice.distinct('projectId', uncollectedInvoiceFilter({ $in: objectIds })),
+    Ticket.distinct('projectId', {
+      projectId: { $in: objectIds },
+      status: { $nin: TERMINAL_TICKET_STATUSES },
+    }),
+  ])
+  const withDebt = new Set(debtIds.map(String))
+  const withOpenTickets = new Set(openTicketProjectIds.map(String))
 
   for (const id of validIds) {
     const project = projectMap.get(id)
@@ -1008,7 +1129,10 @@ const bulkDeleteProjects = asyncHandler(async (req, res) => {
     }
     const blockReason =
       getDeleteProjectBlockReason(project, now) ||
-      (withDebt.has(id) ? UNCOLLECTED_DELETE_REASON : null)
+      (withDebt.has(id) ? UNCOLLECTED_DELETE_REASON : null) ||
+      (withOpenTickets.has(id)
+        ? 'Dự án đang có ticket chưa đóng. Hãy hoàn tất hoặc hủy ticket trước khi xóa'
+        : null)
     if (blockReason) {
       failed.push({
         id,

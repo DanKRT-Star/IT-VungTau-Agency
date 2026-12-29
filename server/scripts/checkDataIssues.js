@@ -2,12 +2,29 @@
 import 'dotenv/config'
 import mongoose from 'mongoose'
 import Project from '#models/Project.js'
+import Customer from '#models/Customer.js'
+import Vendor from '#models/Vendor.js'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 
 const uri = process.env.MONGODB_CONNECTIONSTRING || process.env.MONGODB_URI || process.env.MONGO_URI
 if (!uri) throw new Error('Chưa có chuỗi kết nối MongoDB trong biến môi trường')
 await mongoose.connect(uri, { autoIndex: false, autoCreate: false })
+
+const checkDuplicates = async (Model, field, label) => {
+  const dups = await Model.aggregate([
+    { $match: { [field]: { $type: 'string', $ne: '' } } },
+    { $group: { _id: `$${field}`, count: { $sum: 1 } } },
+    { $match: { count: { $gt: 1 } } },
+  ])
+  for (const d of dups) {
+    console.log(`[Trùng ${label}] ${d._id} (${d.count} bản ghi)`)
+  }
+}
+
+await checkDuplicates(Customer, 'cccd', 'Customer.cccd')
+await checkDuplicates(Customer, 'taxCode', 'Customer.taxCode')
+await checkDuplicates(Vendor, 'taxCode', 'Vendor.taxCode')
 
 const now = new Date()
 for (const p of await Project.find({ archivedAt: null }).lean()) {
