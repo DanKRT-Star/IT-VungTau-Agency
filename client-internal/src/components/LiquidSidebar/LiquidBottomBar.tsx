@@ -593,7 +593,7 @@ export default function LiquidBottomBar({
             title="Quay lại"
             className="liquid-bottom-bar__composer-btn liquid-bottom-bar__composer-attach"
           >
-            <ArrowLeft className="size-[18px]" aria-hidden />
+            <ArrowLeft className="size-4.5" aria-hidden />
           </button>
 
           <textarea
@@ -629,7 +629,7 @@ export default function LiquidBottomBar({
               draft.trim() ? 'has-text' : ''
             }`}
           >
-            <Send className="size-[17px]" aria-hidden />
+            <Send className="size-4.25" aria-hidden />
           </button>
         </form>
       </aside>
