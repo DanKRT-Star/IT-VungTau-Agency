@@ -245,7 +245,7 @@ test('records financial edits as adjustments without reversing removed service s
 
   assert.equal(adjustment.eventType, 'ADJUSTMENT')
   assert.equal(adjustment.lines.reduce((sum, line) => sum + line.grossRevenue, 0), 200)
-  assert.equal(adjustment.lines.reduce((sum, line) => sum + line.revenue, 0), 100)
+  assert.ok(Math.abs(adjustment.lines.reduce((sum, line) => sum + line.revenue, 0) - 100) < 1e-9)
   assert.equal(adjustment.lines.reduce((sum, line) => sum + line.cost, 0), 100)
   assert.equal(adjustment.lines.reduce((sum, line) => sum + line.discountGross, 0), 100)
   assert.equal(

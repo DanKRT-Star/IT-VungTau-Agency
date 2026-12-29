@@ -16,7 +16,7 @@ import {
 } from '#utils/pagination.js'
 
 const SUPPORTER_AUDIT_FIELDS = ['role', 'fullName', 'phone', 'email', 'note']
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL_PATTERN = /^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+$/
 
 // Email không bắt buộc: để trống thì bỏ qua, có nhập thì phải đúng định dạng
 const validateOptionalEmail = (payload) => {

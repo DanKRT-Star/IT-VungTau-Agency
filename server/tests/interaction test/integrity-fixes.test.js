@@ -115,14 +115,14 @@ describe('Toàn vẹn KPI, gói dịch vụ, workspace và chỉ tiêu', () => {
         expectStatus(await pm.post(`${url}/cancel`, { reason: 'Khách không dùng nữa' }), 200)
         expectStatus(await pm.post(`${url}/renew`, { duration: 1 }), 200)
         const renewal = (await Project.findById(project._id)).serviceItems[0].renewals[0]
-        expectStatus(await pm.delete(`${url}/renewals/${renewal._id}`), 200)
+        expectStatus(await admin.delete(`${url}/renewals/${renewal._id}`, { reason: 'Nhập nhầm' }), 200)
 
         const item = (await Project.findById(project._id)).serviceItems[0]
         assert.equal(item.cancelAtEnd, true)
         assert.equal(item.cancelReason, 'Khách không dùng nữa')
     })
 
-    it('6: liên kết workspace có sẵn thì PM phụ trách dự án vào được', async () => {
+    it('6: liên kết workspace có sẵn thì Kĩ thuật phụ trách dự án vào được', async () => {
         const project = await createProject()
         const workspace = expectStatus(await admin.post('/api/v1/workspace', { name: 'Có sẵn' }), 201).data
         const url = `/api/v1/workspace/${workspace._id}`
@@ -156,5 +156,77 @@ describe('Toàn vẹn KPI, gói dịch vụ, workspace và chỉ tiêu', () => {
 
         expectStatus(await devA.delete(`${url}/${target._id}/logs/${log._id}`), 400)
         expectStatus(await pm.delete(`${url}/${target._id}/logs/${log._id}`), 200)
+    })
+
+    it('9: LEAD không lách được khóa KPI bằng cách tắt isDone của cột', async () => {
+        const { url, columns, cardUrl } = await board()
+        const done = columns.find((c) => c.isDone)
+        expectStatus(
+            await pm.patch(`${cardUrl}/move`, { targetColumnId: done._id }),
+            200
+        )
+
+        // Thêm 1 cột done phụ để được phép tắt isDone trên cột done gốc
+        expectStatus(
+            await pm.post(`${url}/board/columns`, {
+                name: 'Done phụ',
+                isDone: true,
+            }),
+            201
+        )
+        expectStatus(
+            await pm.patch(`${url}/board/columns/${done._id}`, {
+                isDone: false,
+            }),
+            200
+        )
+
+        // Dù completedAt đang null nhưng previousCompletion vẫn còn -> LEAD vẫn bị chặn 403
+        expectStatus(await pm.patch(cardUrl, { estimate: 99 }), 403)
+        expectStatus(await admin.patch(cardUrl, { estimate: 6 }), 200)
+    })
+
+    it('10: chặn query-level mutation trên model hóa đơn và chặn duration > 120 / vatRate > 100', async () => {
+        const { default: Invoice } = await import('../../models/Invoice.js')
+        const { default: InvoiceAdjustment } = await import('../../models/InvoiceAdjustment.js')
+        const { default: InvoiceSettlement } = await import('../../models/InvoiceSettlement.js')
+        const { resolveCatalogItems } = await import('../../services/projectService.js')
+
+        await assert.rejects(() => Invoice.updateOne({}, { $set: { total: 1 } }))
+        await assert.rejects(() => Invoice.updateMany({}, { $set: { total: 1 } }))
+        await assert.rejects(() => Invoice.findOneAndUpdate({}, { $set: { total: 1 } }))
+        await assert.rejects(() => Invoice.deleteMany({}))
+        await assert.rejects(() => InvoiceAdjustment.updateOne({}, { $set: { reason: 'hack' } }))
+        await assert.rejects(() => InvoiceSettlement.deleteOne({}))
+
+        const service = await createService()
+        const tooLong = await resolveCatalogItems([
+            { packageId: service.packages[0]._id, duration: 999 },
+        ])
+        assert.ok(tooLong.error)
+
+        await assert.rejects(() =>
+            Invoice.create({
+                invoiceNumber: 'INV-VAT-BAD',
+                projectId: service._id,
+                customerId: service._id,
+                sourceType: 'SALE',
+                customerName: 'A',
+                projectName: 'P',
+                items: [
+                    {
+                        description: 'X',
+                        quantity: 1,
+                        unitPrice: 100,
+                        vatRate: 150,
+                        subtotal: 100,
+                        total: 250,
+                    },
+                ],
+                subtotal: 100,
+                vatAmount: 150,
+                total: 250,
+            })
+        )
     })
 })

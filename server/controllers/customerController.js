@@ -6,7 +6,11 @@ import { UNCOLLECTED_STATUSES } from '#services/invoiceVoidService.js'
 import { countOpenBalancesByCustomer } from '#services/invoiceBalanceService.js'
 import Project from '#models/Project.js'
 import User from '#models/User.js'
+import OtpChallenge from '#models/OtpChallenge.js'
+import Ticket, { TERMINAL_TICKET_STATUSES } from '#modules/ticket/Ticket.js'
 import { hasPermission } from '#utils/permissions.js'
+import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
+import { revokeRemovedSupportStaffFromChat } from '#modules/chat/chatService.js'
 import { getCustomerScope } from '#utils/customerAccess.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -26,17 +30,16 @@ import {
   readSearchQuery,
 } from '#utils/pagination.js'
 
-const CUSTOMER_AUDIT_FIELDS = [
-  'customerType',
-  'fullName',
-  'phone',
-  'email',
-  'address',
-  'cccd',
-  'taxCode',
-  'representativeName',
-  'representativePhone',
-]
+import {
+  CUSTOMER_PROFILE_FIELDS,
+  applyCustomerProfileUpdate,
+  applyCustomerSnapshotToInvoice,
+  findDuplicateCustomerMessage,
+  hasInvoiceCustomerFieldsChanged,
+  pickCustomerProfilePayload,
+} from '#services/customerProfileService.js'
+
+const CUSTOMER_AUDIT_FIELDS = CUSTOMER_PROFILE_FIELDS
 
 // Nhân viên phụ trách (1 PM + 1 kinh doanh), không nằm trong CUSTOMER_AUDIT_FIELDS vì là mảng id:
 // ghi riêng vào details.supportStaff của audit log
@@ -49,30 +52,9 @@ const canViewAllCustomers = (req) => hasPermission(req.user, 'customer.view_all'
 const visibilityScope = (req) => getCustomerScope(req.user)
 
 const pickCustomerPayload = (body) => {
-  const payload = Object.fromEntries(
-    Object.entries(body || {}).filter(([key]) => CUSTOMER_AUDIT_FIELDS.includes(key))
-  )
+  const payload = pickCustomerProfilePayload(body)
   if (Object.hasOwn(body || {}, SUPPORT_FIELD)) payload[SUPPORT_FIELD] = toIdList(body[SUPPORT_FIELD])
   return payload
-}
-
-// CCCD (cá nhân) và mã số thuế (doanh nghiệp) xác định một khách hàng nên không được trùng
-const findDuplicateCustomerMessage = async (customer) => {
-  const rule =
-    customer.customerType === 'business'
-      ? { field: 'taxCode', label: 'Mã số thuế' }
-      : { field: 'cccd', label: 'Số CCCD' }
-  const value = customer[rule.field]
-  if (typeof value !== 'string' || !value.trim()) return null
-
-  const existing = await Customer.findOne({
-    [rule.field]: value.trim(),
-    _id: { $ne: customer._id },
-  })
-    .select('fullName')
-    .lean()
-
-  return existing ? `${rule.label} đã được dùng cho khách hàng "${existing.fullName}".` : null
 }
 
 const createCustomer = asyncHandler(async (req, res) => {
@@ -159,6 +141,7 @@ const getCustomers = asyncHandler(async (req, res) => {
     conditions.push({
       $or: [
         { fullName: regex },
+        { username: regex },
         { phone: regex },
         { email: regex },
         { address: regex },
@@ -213,21 +196,7 @@ const getCustomerById = asyncHandler(async (req, res) => {
   return ok(res, customer)
 })
 
-const INVOICE_CUSTOMER_FIELDS = ['fullName', 'phone', 'email', 'address']
-
-export const hasInvoiceCustomerFieldsChanged = (previous, next) =>
-  INVOICE_CUSTOMER_FIELDS.some(
-    (field) => String(previous?.[field] ?? '') !== String(next?.[field] ?? '')
-  )
-
-export const applyCustomerSnapshotToInvoice = (invoice, customer) => {
-  invoice.customerName = customer.fullName
-  invoice.customerPhone = customer.phone || ''
-  invoice.customerEmail = customer.email || ''
-  invoice.customerAddress = customer.address || ''
-  if (invoice.$locals) invoice.$locals.allowProjectCorrection = true
-  return invoice
-}
+export { applyCustomerSnapshotToInvoice, hasInvoiceCustomerFieldsChanged }
 
 export const getDeleteCustomerBlockReason = ({
   projectCount = 0,
@@ -255,7 +224,6 @@ const updateCustomer = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
   }
 
-  const previous = customer.toObject()
   const previousSupportIds = (customer[SUPPORT_FIELD] || []).map(String)
   const payload = pickCustomerPayload(req.body)
 
@@ -278,31 +246,10 @@ const updateCustomer = asyncHandler(async (req, res) => {
     }
   }
 
-  customer.set(payload)
-  const duplicateMessage = await findDuplicateCustomerMessage(customer)
-  if (duplicateMessage) {
-    return fail(res, StatusCodes.CONFLICT, duplicateMessage)
-  }
-
-  const invoiceFieldsChanged = hasInvoiceCustomerFieldsChanged(previous, customer)
-  let syncedUnpaidInvoices = 0
-  if (invoiceFieldsChanged) {
-    await mongoose.connection.transaction(async (session) => {
-      await customer.save({ session }) // chạy đầy đủ validator có điều kiện + pre('validate')
-      // Chỉ đồng bộ sang hóa đơn chưa thu (DRAFT, UNPAID); hóa đơn PAID giữ nguyên snapshot tại thời điểm thu tiền
-      const unpaidInvoices = await Invoice.find({
-        customerId: customer._id,
-        paymentStatus: { $in: UNCOLLECTED_STATUSES },
-      }).session(session)
-      for (const invoice of unpaidInvoices) {
-        applyCustomerSnapshotToInvoice(invoice, customer)
-        await invoice.save({ session })
-      }
-      syncedUnpaidInvoices = unpaidInvoices.length
-    })
-  } else {
-    await customer.save() // chạy đầy đủ validator có điều kiện + pre('validate')
-  }
+  const { previous, syncedUnpaidInvoices } = await applyCustomerProfileUpdate({
+    customer,
+    payload,
+  })
 
   // Đổi loại khách hàng thì so sánh toàn bộ field, vì field của loại cũ bị xóa
   const changedFields = Object.hasOwn(payload, 'customerType')
@@ -327,6 +274,13 @@ const updateCustomer = asyncHandler(async (req, res) => {
       }),
     },
   })
+  if (support) {
+    const nextIdSet = new Set(support.ids.map(String))
+    const removedSupportIds = previousSupportIds.filter((id) => !nextIdSet.has(String(id)))
+    if (removedSupportIds.length > 0) {
+      await revokeRemovedSupportStaffFromChat(customer._id, removedSupportIds).catch(() => {})
+    }
+  }
   await customer.populate(SUPPORT_FIELD, SUPPORT_POPULATE)
   return ok(res, customer)
 })
@@ -341,31 +295,45 @@ const deleteCustomer = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
   }
 
-  // Chỉ cho xóa khi khách hàng không còn dự án nào (kể cả dự án đã lưu trữ) và không còn hóa đơn UNPAID
-  const [projectCount, unpaidInvoiceCount, openBalances] = await Promise.all([
-    Project.countDocuments({ customerId: customer._id }),
-    Invoice.countDocuments({ customerId: customer._id, paymentStatus: { $in: UNCOLLECTED_STATUSES }, total: { $gt: 0 } }),
-    countOpenBalancesByCustomer([customer._id]),
-  ])
-  const blockReason = getDeleteCustomerBlockReason({
-    projectCount,
-    unpaidInvoiceCount,
-    openBalanceCount: openBalances.get(String(customer._id)) || 0,
+  // Chỉ cho xóa khi khách hàng không còn dự án nào (kể cả đã lưu trữ), hóa đơn UNPAID hoặc ticket đang mở
+  await mongoose.connection.transaction(async (session) => {
+    const projectCount = await Project.countDocuments({ customerId: customer._id }).session(session)
+    const unpaidInvoiceCount = await Invoice.countDocuments({
+      customerId: customer._id,
+      paymentStatus: { $in: UNCOLLECTED_STATUSES },
+      total: { $gt: 0 },
+    }).session(session)
+    const openBalances = await countOpenBalancesByCustomer([customer._id], session)
+    const openTicketCount = await Ticket.countDocuments({
+      customerId: customer._id,
+      status: { $nin: TERMINAL_TICKET_STATUSES },
+    }).session(session)
+    const blockReason =
+      getDeleteCustomerBlockReason({
+        projectCount,
+        unpaidInvoiceCount,
+        openBalanceCount: openBalances.get(String(customer._id)) || 0,
+      }) ||
+      (openTicketCount > 0
+        ? `Khách hàng đang có ${openTicketCount} ticket chưa đóng. Hãy hoàn tất hoặc hủy ticket trước khi xóa`
+        : null)
+    if (blockReason) {
+      throw Object.assign(new Error(blockReason), { statusCode: StatusCodes.CONFLICT })
+    }
+    await customer.deleteOne({ session })
+    await recordAuditLog({
+      req,
+      session,
+      action: 'CUSTOMER_DELETE',
+      targetType: 'Customer',
+      targetId: customer._id,
+      targetName: customer.fullName,
+      summary: `Xóa khách hàng "${customer.fullName}"`,
+      details: { changes: getAuditChanges(customer, null, CUSTOMER_AUDIT_FIELDS) },
+    })
   })
-  if (blockReason) {
-    return fail(res, StatusCodes.CONFLICT, blockReason)
-  }
-
-  await customer.deleteOne()
-  await recordAuditLog({
-    req,
-    action: 'CUSTOMER_DELETE',
-    targetType: 'Customer',
-    targetId: customer._id,
-    targetName: customer.fullName,
-    summary: `Xóa khách hàng "${customer.fullName}"`,
-    details: { changes: getAuditChanges(customer, null, CUSTOMER_AUDIT_FIELDS) },
-  })
+  await revokeSessions({ userId: customer._id, ...principalTypeFilter('customer') })
+  await OtpChallenge.deleteMany({ userId: customer._id, ...principalTypeFilter('customer') })
   return okMessage(res, 'Đã xóa khách hàng')
 })
 
@@ -379,7 +347,7 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
   )
   const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
 
-  const [customers, projectCounts, unpaidCounts, openBalances] =
+  const [customers, projectCounts, unpaidCounts, openBalances, openTicketCounts] =
     objectIds.length > 0
       ? await Promise.all([
           Customer.find({ _id: { $in: objectIds }, ...visibilityScope(req) }),
@@ -392,12 +360,17 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
             { $group: { _id: '$customerId', count: { $sum: 1 } } },
           ]),
           countOpenBalancesByCustomer(objectIds),
+          Ticket.aggregate([
+            { $match: { customerId: { $in: objectIds }, status: { $nin: TERMINAL_TICKET_STATUSES } } },
+            { $group: { _id: '$customerId', count: { $sum: 1 } } },
+          ]),
         ])
-      : [[], [], [], new Map()]
+      : [[], [], [], new Map(), []]
 
   const customerMap = new Map(customers.map((c) => [String(c._id), c]))
   const projectCountMap = new Map(projectCounts.map((r) => [String(r._id), r.count]))
   const unpaidCountMap = new Map(unpaidCounts.map((r) => [String(r._id), r.count]))
+  const openTicketCountMap = new Map(openTicketCounts.map((r) => [String(r._id), r.count]))
 
   const deletable = []
   const failed = [...invalidFailures]
@@ -408,11 +381,16 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
       failed.push({ id, name: id, reason: 'Không tìm thấy khách hàng' })
       continue
     }
-    const blockReason = getDeleteCustomerBlockReason({
-      projectCount: projectCountMap.get(id) || 0,
-      unpaidInvoiceCount: unpaidCountMap.get(id) || 0,
-      openBalanceCount: openBalances.get(id) || 0,
-    })
+    const openTickets = openTicketCountMap.get(id) || 0
+    const blockReason =
+      getDeleteCustomerBlockReason({
+        projectCount: projectCountMap.get(id) || 0,
+        unpaidInvoiceCount: unpaidCountMap.get(id) || 0,
+        openBalanceCount: openBalances.get(id) || 0,
+      }) ||
+      (openTickets > 0
+        ? `Khách hàng đang có ${openTickets} ticket chưa đóng. Hãy hoàn tất hoặc hủy ticket trước khi xóa`
+        : null)
     if (blockReason) {
       failed.push({ id, name: customer.fullName, reason: `${customer.fullName}: ${blockReason}` })
       continue
@@ -422,7 +400,10 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
 
   const deletedIds = deletable.map((c) => String(c._id))
   if (deletable.length > 0) {
-    await Customer.deleteMany({ _id: { $in: deletable.map((c) => c._id) } })
+    const deletableIds = deletable.map((c) => c._id)
+    await Customer.deleteMany({ _id: { $in: deletableIds } })
+    await revokeSessions({ userId: { $in: deletableIds }, ...principalTypeFilter('customer') })
+    await OtpChallenge.deleteMany({ userId: { $in: deletableIds }, ...principalTypeFilter('customer') })
     for (const customer of deletable) {
       await recordAuditLog({
         req,

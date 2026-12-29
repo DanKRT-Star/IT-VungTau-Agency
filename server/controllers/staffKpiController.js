@@ -139,10 +139,11 @@ const loadDevKpi = async (userId, from, to, now) => {
 
   const doneColumnIds = await loadDoneColumnIds(uniqueIds(openRaw.map((c) => c.boardId)))
   const doneCards = doneRaw.filter((c) => stateById.has(String(c.workspaceId)))
+  // Kỳ đã qua: thẻ có completedAt >= asOf thực chất vẫn đang mở tại mốc asOf dù hiện đã nằm ở cột done
   const openCards = openRaw.filter(
     (c) =>
       isWorkspaceActive(stateById.get(String(c.workspaceId))) &&
-      !doneColumnIds.has(String(c.columnId))
+      (c.completedAt ? c.completedAt >= asOf : !doneColumnIds.has(String(c.columnId)))
   )
 
   let tasksDone = 0
@@ -199,7 +200,7 @@ const loadPmKpi = async (userId, from, to, now) => {
       ],
     }),
   ])
-  // Bảng việc, trạng thái...: dự án đang phụ trách. Hoàn thành: tính cho PM phụ trách lúc hoàn thành.
+  // Bảng việc, trạng thái...: dự án đang phụ trách. Hoàn thành: tính cho Kĩ thuật phụ trách lúc hoàn thành.
   const uid = String(userId)
   const projects = allProjects.filter((p) => String(p.leadId) === uid)
   const completedProjects = allProjects.filter((p) => String(p.completedLeadId ?? p.leadId) === uid)
@@ -358,6 +359,7 @@ const getStaffKpi = asyncHandler(async (req, res) => {
 
 // GET /auth/me/kpi?from=&to=   (PM / dev xem KPI của chính mình)
 const getMyKpi = asyncHandler(async (req, res) => {
+  if (!KPI_ROLES.includes(req.user.role)) return fail(res, StatusCodes.BAD_REQUEST, NO_KPI_MESSAGE)
   const range = parseRange(req.query)
   if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
   const data = await computeStaffKpi(req.user, range.from, range.to, new Date())
@@ -366,6 +368,7 @@ const getMyKpi = asyncHandler(async (req, res) => {
 
 // GET /auth/me/kpi/export?from=&to=   -> .xlsx KPI của chính mình
 const exportMyKpi = asyncHandler(async (req, res) => {
+  if (!KPI_ROLES.includes(req.user.role)) return fail(res, StatusCodes.BAD_REQUEST, NO_KPI_MESSAGE)
   const range = parseRange(req.query)
   if (!range) return fail(res, StatusCodes.BAD_REQUEST, RANGE_ERROR)
   const now = new Date()
@@ -430,6 +433,17 @@ const closeKpiMonth = asyncHandler(async (req, res) => {
   const items = await mapLimit(users, 4, (user) => computeLiveKpi(user, range.from, range.to, now))
 
   await mongoose.connection.transaction(async (session) => {
+    // Kiểm tra lại trong transaction để tránh race 2 request chốt tháng song song lách điều kiện reason
+    const currentClosedIds = await KpiSnapshot.distinct('userId', {
+      ...range,
+      closedBy: { $ne: null },
+    }).session(session)
+    if (currentClosedIds.length > 0 && !reason) {
+      throw Object.assign(new Error('Tháng này đã chốt, vui lòng nhập lý do tính lại.'), {
+        statusCode: StatusCodes.CONFLICT,
+      })
+    }
+    const recomputed = currentClosedIds.length > 0
     // Ghi lần lượt: một session của transaction không dùng song song được
     for (const item of items) {
       await KpiSnapshot.updateOne(
@@ -449,10 +463,10 @@ const closeKpiMonth = asyncHandler(async (req, res) => {
     await recordAuditLog({
       req,
       session,
-      action: isRecompute ? 'KPI_MONTH_RECOMPUTE' : 'KPI_MONTH_CLOSE',
+      action: recomputed ? 'KPI_MONTH_RECOMPUTE' : 'KPI_MONTH_CLOSE',
       targetType: 'KpiSnapshot',
       targetName: month,
-      summary: `${isRecompute ? 'Tính lại' : 'Chốt'} KPI tháng ${month} (${items.length} nhân sự)`,
+      summary: `${recomputed ? 'Tính lại' : 'Chốt'} KPI tháng ${month} (${items.length} nhân sự)`,
       reason: reason || null,
       details: { month, scores: items.map((i) => ({ name: i.user.displayName, score: i.score })) },
     })

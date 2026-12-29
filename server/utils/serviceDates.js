@@ -1,12 +1,17 @@
-// Cộng tháng nhưng không tràn sang tháng sau: 31/01 + 1 tháng = 28/02 (hoặc 29/02), không phải 03/03
+import { VN_OFFSET_MS } from '#utils/time.js'
+
+// Cộng tháng theo LỊCH VIỆT NAM (UTC+7), không phụ thuộc múi giờ server,
+// và không tràn sang tháng sau: 31/01 + 1 tháng = 28/02 (hoặc 29/02), không phải 03/03
 export const addMonths = (date, months) => {
-  const result = new Date(date)
-  const day = result.getDate()
-  result.setDate(1)
-  result.setMonth(result.getMonth() + months)
-  const lastDayOfMonth = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate()
-  result.setDate(Math.min(day, lastDayOfMonth))
-  return result
+  const vn = new Date(new Date(date).getTime() + VN_OFFSET_MS)
+  const day = vn.getUTCDate()
+  vn.setUTCDate(1)
+  vn.setUTCMonth(vn.getUTCMonth() + months)
+  const lastDayOfMonth = new Date(
+    Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth() + 1, 0)
+  ).getUTCDate()
+  vn.setUTCDate(Math.min(day, lastDayOfMonth))
+  return new Date(vn.getTime() - VN_OFFSET_MS)
 }
 
 export const calculateEndDate = (startDate, duration, durationUnit) => {

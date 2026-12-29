@@ -23,7 +23,7 @@ export const getFinancialEditBlock = ({
     return {
       status: 400,
       message:
-        'Dự án thuộc tháng trước: không thêm gói ở màn hình sửa (sẽ ghi lùi doanh thu). Hãy dùng "+ Thêm gói mới".',
+        'Dự án thuộc tháng trước: không thêm gói ở màn hình sửa (sẽ ghi lùi doanh thu). Hãy dùng "Thêm gói mới".',
     }
   }
   const isLocked = (inv) => inv.paymentStatus === 'PAID' || adjustedInvoiceIds.has(String(inv._id))

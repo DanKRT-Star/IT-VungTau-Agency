@@ -15,8 +15,10 @@ export const resolveAutoStatus = (project) => {
   if (items.length === 0) return null
 
   if (items.every((i) => i.status === 'CANCELLED')) {
-    if (Number(project.websiteDevFee) > 0) return null // có phí làm web: không hành động
-    return { status: 'CANCELLED', autoPaused: false, reason: REASON.CANCEL }
+    if (!(Number(project.websiteDevFee) > 0)) {
+      return { status: 'CANCELLED', autoPaused: false, reason: REASON.CANCEL }
+    }
+    // Dự án có phí làm web không tự hủy; nếu đang autoPaused vì gói cũ hết hạn nay đã hủy thì cho rơi xuống nhánh resume
   }
 
   if (items.some((i) => i.status === 'EXPIRED')) {

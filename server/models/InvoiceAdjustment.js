@@ -55,10 +55,16 @@ const invoiceAdjustmentSchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 )
 
-// Bất biến: chỉ thêm, không sửa
+// Bất biến: chỉ thêm, không sửa / xóa (cả ở tầng document lẫn query)
 invoiceAdjustmentSchema.pre('save', function () {
   if (!this.isNew) throw new Error('Phiếu điều chỉnh là bất biến, không được sửa.')
 })
+invoiceAdjustmentSchema.pre(
+  ['updateOne', 'updateMany', 'findOneAndUpdate', 'deleteOne', 'deleteMany', 'findOneAndDelete'],
+  function () {
+    throw new Error('Phiếu điều chỉnh là bất biến, không được sửa hoặc xóa.')
+  }
+)
 
 const InvoiceAdjustment = mongoose.model('InvoiceAdjustment', invoiceAdjustmentSchema)
 

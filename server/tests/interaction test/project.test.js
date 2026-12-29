@@ -166,8 +166,11 @@ describe('Project API', () => {
         const [renewal] = renewed.data.serviceItems[0].renewals
         assert.ok(renewal)
 
+        expectStatus(await pm.delete(itemUrl(project, `/renewals/${renewal._id}`), { reason: 'Nhập nhầm' }), 403)
+        expectStatus(await admin.delete(itemUrl(project, `/renewals/${renewal._id}`), {}), 400)
+
         const removed = expectStatus(
-            await pm.delete(itemUrl(project, `/renewals/${renewal._id}`)), 200
+            await admin.delete(itemUrl(project, `/renewals/${renewal._id}`), { reason: 'Nhập nhầm' }), 200
         )
         assert.equal(removed.data.serviceItems[0].renewals.length, 0)
     })

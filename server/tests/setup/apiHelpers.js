@@ -82,7 +82,8 @@ export const signIn = async (user, password = PASSWORD) => {
         post: (url, body) => auth(api().post(url)).send(body),
         put: (url, body) => auth(api().put(url)).send(body),
         patch: (url, body) => auth(api().patch(url)).send(body),
-        delete: (url) => auth(api().delete(url)),
+        delete: (url, body) =>
+            body === undefined ? auth(api().delete(url)) : auth(api().delete(url)).send(body),
     }
 }
 

@@ -13,7 +13,12 @@ import auditRoutes from '#routes/auditRoutes.js'
 import statsRoutes from '#routes/statsRoutes.js'
 import invoiceRoutes from '#routes/invoiceRoutes.js'
 import workspaceRoutes from '#routes/workspaceRoutes.js'
-import { protectedRoute } from '#middlewares/authMiddleware.js'
+import portalAuthRoutes from '#modules/portal/portalAuthRoutes.js'
+import portalRoutes from '#modules/portal/portalRoutes.js'
+import ticketRoutes from '#modules/ticket/ticketRoutes.js'
+import chatRoutes from '#modules/chat/chatRoutes.js'
+import notificationRoutes from '#modules/notification/notificationRoutes.js'
+import { protectedCustomerRoute, protectedRoute } from '#middlewares/authMiddleware.js'
 import { errorHandler } from '#middlewares/errorHandler.js'
 import { securityHeaders } from '#middlewares/securityHeaders.js'
 import { apiLimiter } from '#middlewares/rateLimiter.js'
@@ -29,7 +34,7 @@ if (process.env.NODE_ENV === 'production') {
   app.set('trust proxy', Number.isInteger(proxyHops) && proxyHops >= 0 ? proxyHops : 1)
 }
 
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+export const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,http://localhost:5174')
   .split(',')
   .map((item) => item.trim().replace(/\/+$/, ''))
   .filter(Boolean)
@@ -67,6 +72,10 @@ app.get('/api/health', (req, res) => {
 
 // Public: signin / refresh / signout (me và users tự có protectedRoute bên trong)
 app.use('/api/v1/auth', authRoutes)
+app.use('/api/v1/portal/auth', portalAuthRoutes)
+
+// API cổng khách hàng (chỉ nhận access token typ: 'customer')
+app.use('/api/v1/portal', protectedCustomerRoute, apiLimiter, portalRoutes)
 
 // Mọi route nghiệp vụ phải đăng nhập
 app.use('/api/v1/stats', protectedRoute, apiLimiter, statsRoutes)
@@ -78,6 +87,9 @@ app.use('/api/v1/projects', protectedRoute, apiLimiter, projectRoutes)
 app.use('/api/v1/invoices', protectedRoute, apiLimiter, invoiceRoutes)
 app.use('/api/v1/audit-logs', protectedRoute, apiLimiter, auditRoutes)
 app.use('/api/v1/workspace', protectedRoute, apiLimiter, workspaceRoutes)
+app.use('/api/v1/tickets', protectedRoute, apiLimiter, ticketRoutes)
+app.use('/api/v1/chat', protectedRoute, apiLimiter, chatRoutes)
+app.use('/api/v1/notifications', protectedRoute, apiLimiter, notificationRoutes)
 
 app.use('/api', (req, res) => fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy đường dẫn'))
 app.use(errorHandler)

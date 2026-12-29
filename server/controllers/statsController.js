@@ -175,8 +175,8 @@ const getOverview = asyncHandler(async (req, res) => {
       .populate('lines.serviceId', 'name code')
       .populate('lines.vendorId', 'name')
       .lean(),
-    // MRR / sắp hết hạn / gói đang chạy là trạng thái HIỆN TẠI nên đọc từ dự án còn sống
-    Project.find({ ...scope, archivedAt: null })
+    // MRR / sắp hết hạn / gói đang chạy là trạng thái HIỆN TẠI: loại trừ dự án nháp chưa thu và dự án đã hủy
+    Project.find({ ...scope, archivedAt: null, status: { $nin: ['DRAFT', 'CANCELLED'] } })
       .populate('customerId', 'fullName')
       .populate('serviceItems.serviceId', 'name code')
       .populate('serviceItems.vendorId', 'name')

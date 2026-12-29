@@ -81,7 +81,7 @@ export const getWorkspaceMembersList = async (workspaceId, { includeEmail = true
   }))
 }
 
-// PM phụ trách dự án phải vào được workspace liên kết: thêm (hoặc nâng) thành Lead
+// Kĩ thuật phụ trách dự án phải vào được workspace liên kết: thêm (hoặc nâng) thành Lead
 export const ensureProjectLeadMember = async (workspaceId, leadId, actorId = null) => {
   if (!leadId || !(await User.exists({ _id: leadId, isActive: true, permissions: 'project.lead' }))) return
   await WorkspaceMember.updateOne(

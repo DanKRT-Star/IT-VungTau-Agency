@@ -50,9 +50,11 @@ const validateSupporterIds = async (input) => {
 
 // Mã số thuế xác định một doanh nghiệp nên không được trùng giữa các nhà cung cấp
 const findDuplicateTaxCodeMessage = async (taxCode, ignoreId = null) => {
-  if (typeof taxCode !== 'string' || !taxCode.trim()) return null
+  const normalized =
+    taxCode === undefined || taxCode === null ? '' : String(taxCode).trim()
+  if (!normalized) return null
   const existing = await Vendor.findOne({
-    taxCode: taxCode.trim(),
+    taxCode: normalized,
     ...(ignoreId ? { _id: { $ne: ignoreId } } : {}),
   })
     .select('name')

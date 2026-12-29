@@ -58,7 +58,21 @@ const findDuplicatePackage = (packages, candidate, ignoreId = null) =>
 const duplicatePackageMessage = (candidate, serviceName) =>
   `Gói "${String(candidate.packageName).trim()}" của nhà cung cấp này đã tồn tại trong loại dịch vụ "${serviceName}".`
 
-const normalizeCode = (value) => (typeof value === 'string' ? value.trim().toUpperCase() : '')
+const normalizeCode = (value) =>
+  value === undefined || value === null ? '' : String(value).trim().toUpperCase()
+
+const assertVendorsExist = async (vendorIds) => {
+  const uniqueIds = [...new Set(vendorIds.filter(Boolean).map(String))]
+  if (uniqueIds.length === 0) return null
+  if (uniqueIds.some((id) => !/^[0-9a-fA-F]{24}$/.test(id))) {
+    return 'Nhà cung cấp không hợp lệ.'
+  }
+  const found = await Vendor.countDocuments({ _id: { $in: uniqueIds } })
+  if (found !== uniqueIds.length) {
+    return 'Không tìm thấy nhà cung cấp của gói dịch vụ.'
+  }
+  return null
+}
 
 const findDuplicateCodeMessage = async (code, ignoreId = null) => {
   const normalized = normalizeCode(code)
@@ -128,6 +142,8 @@ const createService = asyncHandler(async (req, res) => {
   if (codeMessage) return fail(res, StatusCodes.CONFLICT, codeMessage)
 
   if (Array.isArray(payload.packages)) {
+    const vendorError = await assertVendorsExist(payload.packages.map((p) => p.vendorId))
+    if (vendorError) return fail(res, StatusCodes.BAD_REQUEST, vendorError)
     const seen = []
     for (const pkg of payload.packages) {
       if (findDuplicatePackage(seen, pkg)) {
@@ -344,6 +360,8 @@ const addServicePackage = asyncHandler(async (req, res) => {
   }
 
   const newPackage = sanitizePackage(req.body)
+  const vendorError = await assertVendorsExist([newPackage.vendorId])
+  if (vendorError) return fail(res, StatusCodes.BAD_REQUEST, vendorError)
   if (findDuplicatePackage(service.packages, newPackage)) {
     return fail(
       res,
@@ -390,6 +408,10 @@ const updateServicePackage = asyncHandler(async (req, res) => {
   const payload = sanitizePackage(req.body)
   if (Object.keys(payload).length === 0) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng cung cấp thông tin cần cập nhật')
+  }
+  if (Object.hasOwn(payload, 'vendorId')) {
+    const vendorError = await assertVendorsExist([payload.vendorId])
+    if (vendorError) return fail(res, StatusCodes.BAD_REQUEST, vendorError)
   }
 
   if (Object.hasOwn(payload, 'vendorId') || Object.hasOwn(payload, 'packageName')) {

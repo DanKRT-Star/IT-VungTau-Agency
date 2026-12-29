@@ -160,7 +160,8 @@ export const createFinancialAdjustmentEvent = (before, after, occurredAt = new D
 
   const discountChange = num(after.discount) - num(before.discount)
   if (discountChange !== 0) {
-    const allocation = allocateInvoiceDiscount(beforeLines, Math.abs(discountChange))
+    const targetLines = discountChange > 0 ? afterLines : beforeLines
+    const allocation = allocateInvoiceDiscount(targetLines, Math.abs(discountChange))
     const sign = Math.sign(discountChange)
     for (const line of allocation.lines) {
       if (line.discountGross === 0) continue

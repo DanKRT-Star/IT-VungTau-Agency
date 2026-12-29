@@ -1,0 +1,134 @@
+import type { CustomerType } from './customer'
+
+export type TicketType =
+  | 'PROFILE_CHANGE'
+  | 'PROJECT_CREATE'
+  | 'SERVICE_ADD'
+  | 'SERVICE_RENEW'
+  | 'SERVICE_CANCEL'
+  | 'OTHER'
+
+export type TicketStatus =
+  | 'OPEN'
+  | 'IN_REVIEW'
+  | 'NEEDS_INFO'
+  | 'APPROVED'
+  | 'DONE'
+  | 'REJECTED'
+  | 'CANCELLED'
+
+export interface TicketUserRef {
+  _id: string
+  displayName: string
+  role?: string
+}
+
+export interface TicketCustomerRef {
+  _id: string
+  fullName: string
+  phone?: string
+  email?: string
+  customerType?: CustomerType
+  username?: string
+}
+
+export interface TicketProjectRef {
+  _id: string
+  projectName: string
+  status?: string
+  leadId?: string | null
+}
+
+export interface ProfileChangePayload {
+  changes: Record<string, string>
+  previousSnapshot?: Record<string, string>
+}
+
+export interface ServiceTicketItemRef {
+  serviceName?: string
+  packageId?: string
+  itemId?: string
+  packageName: string
+  duration?: number
+  durationUnit?: 'MONTH' | 'YEAR'
+  estimatedSellingPrice?: number
+  estimatedVatRate?: number
+  estimatedTotal?: number
+}
+
+export interface ServiceTicketPayload {
+  hasExistingDomain?: boolean
+  domainBaseName?: string
+  projectName?: string
+  websiteDevFee?: number
+  action?: 'CANCEL' | 'UNDO_CANCEL'
+  items?: ServiceTicketItemRef[]
+  estimatedTotal?: number
+  priceDisclaimer?: string
+}
+
+export interface TicketMessageItem {
+  _id: string
+  ticketId: string
+  authorType: 'customer' | 'user' | 'system'
+  authorName: string
+  authorRole?: string | null
+  body: string
+  isInternalNote: boolean
+  createdAt: string
+}
+
+export interface TicketItem {
+  _id: string
+  ticketNumber: string
+  type: TicketType
+  status: TicketStatus
+  title: string
+  description: string
+  payload: ProfileChangePayload | ServiceTicketPayload | Record<string, unknown> | null
+  customer: TicketCustomerRef | null
+  project: TicketProjectRef | null
+  createdByType: 'customer' | 'user'
+  createdByUser: TicketUserRef | null
+  createdByCustomer: { _id: string; fullName: string } | null
+  reviewedBy: TicketUserRef | null
+  reviewedAt: string | null
+  reviewNote: string
+  completedBy: TicketUserRef | null
+  completedAt: string | null
+  usedAt: string | null
+  closedReason: string
+  lastActivityAt: string
+  createdAt: string
+  updatedAt: string
+  messages?: TicketMessageItem[]
+}
+
+export interface TicketListParams {
+  page?: number
+  pageSize?: number
+  q?: string
+  status?: string
+  type?: string
+  customerId?: string
+  projectId?: string
+  unused?: boolean
+  action?: 'CANCEL' | 'UNDO_CANCEL'
+  createdByType?: string
+}
+
+export interface CreateStaffTicketPayload {
+  type: TicketType
+  customerId: string
+  projectId?: string
+  title: string
+  description?: string
+  changes?: Record<string, string>
+  payload?: Record<string, unknown>
+}
+
+export interface UpdateTicketStatusPayload {
+  status: TicketStatus
+  reason?: string
+  reviewNote?: string
+}

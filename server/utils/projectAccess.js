@@ -9,7 +9,7 @@ import { toIdString } from '#utils/ids.js'
 
 // Vai trò của một người trong một dự án:
 //   ADMIN  : người có quyền project.view_all (admin hệ thống), thấy mọi dự án
-//   LEAD   : PM phụ trách dự án (Project.leadId)
+//   LEAD   : Kĩ thuật phụ trách dự án (Project.leadId)
 //   null   : không liên quan đến dự án
 // Dự án không còn danh sách thành viên: thành viên nằm ở Workspace (xem utils/workspaceAccess.js).
 
@@ -22,18 +22,18 @@ export const getProjectScope = async (user) => {
   return { filter: { leadId: user._id }, memberProjectIds: new Set() }
 }
 
-// Vai trò trong từng dự án của danh sách (đã lọc bằng getProjectScope nên không có null)
+// Vai trò trong từng dự án của danh sách (đã lọc bằng getProjectScope nên thực tế chỉ còn ADMIN / LEAD)
 export const roleFromScope = (user, project) => {
   if (hasPermission(user, 'project.view_all')) return 'ADMIN'
   if (project.leadId && toIdString(project.leadId) === String(user._id)) return 'LEAD'
-  return 'MEMBER'
+  return null
 }
 
 // Middleware cho các route có :id là id dự án.
 // allowedRoles mặc định cho mọi người có liên quan; truyền ['ADMIN', 'LEAD'] cho thao tác ghi.
 export const requireProjectAccess = (allowedRoles = ['ADMIN', 'LEAD']) =>
   asyncHandler(async (req, res, next) => {
-    if (!mongoose.isValidObjectId(req.params.id)) {
+    if (!/^[0-9a-fA-F]{24}$/.test(String(req.params.id || ''))) {
       return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
     }
     const project = await Project.findOne({ _id: req.params.id, archivedAt: null }).select(

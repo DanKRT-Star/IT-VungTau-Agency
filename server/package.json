@@ -12,6 +12,7 @@
     "#controllers/*": "./controllers/*",
     "#jobs/*": "./jobs/*",
     "#models/*": "./models/*",
+    "#modules/*": "./modules/*",
     "#routes/*": "./routes/v1/*",
     "#services/*": "./services/*",
     "#middlewares/*": "./middlewares/*",
@@ -39,11 +40,13 @@
     "mongoose": "^9.13.1",
     "node-cron": "^4.6.0",
     "nodemailer": "^10.6.2",
-    "sanitize-html": "^2.18.2"
+    "sanitize-html": "^2.18.2",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "mongodb-memory-server": "^12.1.0",
     "nodemon": "^3.1.14",
+    "socket.io-client": "^4.8.4",
     "supertest": "^7.3.2"
   }
 }

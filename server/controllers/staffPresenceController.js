@@ -65,8 +65,13 @@ const recordPresenceHeartbeat = asyncHandler(async (req, res) => {
       lastActivityAt: now,
     })
   } else {
-    currentPresence.lastActivityAt = now
-    await currentPresence.save()
+    try {
+      currentPresence.lastActivityAt = now
+      await currentPresence.save()
+    } catch (error) {
+      // Hai tab cùng gửi heartbeat hoặc đóng timeout đồng thời: bỏ qua VersionError / xung đột không nghiêm trọng
+      if (error?.name !== 'VersionError') throw error
+    }
   }
 
   return noContent(res)

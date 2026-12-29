@@ -7,7 +7,7 @@ const invoiceItemSchema = new mongoose.Schema(
     quantity: { type: Number, required: true, min: 0 },
     unit: { type: String, default: 'gói' },
     unitPrice: { type: Number, required: true, min: 0 },
-    vatRate: { type: Number, default: 0, min: 0 },
+    vatRate: { type: Number, default: 0, min: 0, max: 100 },
     subtotal: { type: Number, required: true, min: 0 },
     discountAmount: { type: Number, default: 0, min: 0 },
     vatAmount: { type: Number, default: 0, min: 0 },
@@ -22,7 +22,7 @@ const invoiceSchema = new mongoose.Schema(
   {
     invoiceNumber: { type: String, required: true, unique: true },
     projectId: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
-    // PM phụ trách dự án tại thời điểm xuất hóa đơn (snapshot, dùng để phân quyền xem khi dự án đã bị xóa)
+    // Kĩ thuật phụ trách dự án tại thời điểm xuất hóa đơn (snapshot, dùng để phân quyền xem khi dự án đã bị xóa)
     leadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
     sourceType: { type: String, enum: ['SALE', 'RENEWAL'], required: true },
@@ -65,6 +65,24 @@ invoiceSchema.pre('save', function () {
       ? `Hóa đơn đã thanh toán, không được sửa (hãy lập phiếu điều chỉnh): ${illegal.join(', ')}`
       : `Hóa đơn bất biến, không được sửa: ${illegal.join(', ')}`
   )
+})
+
+// Chặn cập nhật/xóa trực tiếp ở tầng query (trừ khóa ghi settlementSeq của lockInvoice)
+const BLOCKED_INVOICE_QUERY_OPS = ['updateMany', 'findOneAndUpdate', 'findOneAndDelete', 'deleteMany']
+invoiceSchema.pre(BLOCKED_INVOICE_QUERY_OPS, function () {
+  throw new Error('Hóa đơn bất biến, không được cập nhật hoặc xóa trực tiếp bằng query.')
+})
+invoiceSchema.pre('updateOne', function () {
+  const update = this.getUpdate() || {}
+  const keys = Object.keys(update)
+  const allowedTop = keys.every((k) => k === '$inc' || k === '$set')
+  const incKeys = Object.keys(update.$inc || {})
+  const setKeys = Object.keys(update.$set || {})
+  const onlySeqInc = incKeys.length === 1 && update.$inc.settlementSeq === 1
+  const onlyUpdatedAt = setKeys.every((k) => k === 'updatedAt')
+  if (!allowedTop || !onlySeqInc || !onlyUpdatedAt) {
+    throw new Error('Hóa đơn bất biến, chỉ được tăng settlementSeq qua lockInvoice.')
+  }
 })
 
 invoiceSchema.index({ issuedAt: -1, createdAt: -1, _id: -1 })

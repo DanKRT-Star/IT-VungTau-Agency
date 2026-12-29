@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@import "@fontsource-variable/noto-sans";
+
+@custom-variant dark (&:is(.dark *));
+
+@import './styles/theme.css';
+
+@layer base {
+  * {
+    @apply border-line outline-primary/50;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-canvas text-fg antialiased;
+  }
+
+  h1, h2, h3 {
+    @apply font-heading tracking-tight;
+    text-wrap: balance;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  input[type='checkbox'] {
+    accent-color: var(--t-primary);
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .surface {
+    @apply rounded-xl border border-line bg-surface text-fg;
+    box-shadow: var(--shadow-card);
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-medium text-fg-soft;
+  }
+  .field {
+    @apply w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg transition-colors placeholder:text-fg-muted focus:border-primary focus:ring-3 focus:ring-primary/20 focus:outline-none;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-primary text-on-solid hover:bg-primary-hover;
+  }
+  .btn-ghost {
+    @apply border border-line bg-surface text-fg-soft hover:bg-hover hover:text-fg;
+  }
+  .btn-danger {
+    @apply border border-danger/25 bg-danger/10 text-danger hover:bg-danger/20;
+  }
+  .alert-error {
+    @apply rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger;
+  }
+  .alert-warning {
+    @apply rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning;
+  }
+}

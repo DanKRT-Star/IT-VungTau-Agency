@@ -37,7 +37,7 @@ const renewalSchema = new mongoose.Schema({
   durationUnit: { type: String, enum: ['MONTH', 'YEAR'], required: true },
   costPrice: { type: Number, required: true, min: 0 }, // giá vốn / 1 đơn vị chu kỳ
   sellingPrice: { type: Number, required: true, min: 0 }, // giá bán / 1 đơn vị chu kỳ
-  vatRate: { type: Number, default: 8, min: 0 },
+  vatRate: { type: Number, default: 8, min: 0, max: 100 },
   renewedAt: { type: Date, default: Date.now },
   previousEndDate: { type: Date },
   newEndDate: { type: Date },
@@ -55,7 +55,7 @@ const projectServiceItemSchema = new mongoose.Schema({
   durationUnit: { type: String, enum: ['MONTH', 'YEAR'], required: true },
   costPrice: { type: Number, required: true, min: 0 },
   sellingPrice: { type: Number, required: true, min: 0 },
-  vatRate: { type: Number, default: 8, min: 0 },
+  vatRate: { type: Number, default: 8, min: 0, max: 100 },
   // true: gói thuộc hóa đơn tạo dự án ban đầu (áp dụng giảm giá chung); false: gói mua thêm sau này (hóa đơn riêng)
   isInitial: { type: Boolean, default: true },
   startDate: { type: Date, required: true },
@@ -131,7 +131,7 @@ const projectSchema = new mongoose.Schema(
   {
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
     projectName: { type: String, required: true, trim: true, maxlength: 300 },
-    // PM phụ trách dự án. null với dự án cũ cho đến khi được gán (chỉ admin thấy)
+    // Kĩ thuật phụ trách dự án. null với dự án cũ cho đến khi được gán (chỉ admin thấy)
     leadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     websiteDevFee: { type: Number, required: true, min: 0 },
     websiteDevCost: { type: Number, default: 0, min: 0 },
@@ -145,7 +145,7 @@ const projectSchema = new mongoose.Schema(
     deadline: { type: Date, default: null },
     // Thời điểm chuyển sang COMPLETED (xóa khi mở lại)
     completedAt: { type: Date, default: null },
-    // PM phụ trách lúc dự án hoàn thành (KPI hoàn thành không chuyển sang PM mới khi đổi Lead).
+    // Kĩ thuật phụ trách lúc dự án hoàn thành (KPI hoàn thành không chuyển sang PM mới khi đổi Lead).
     // null với dữ liệu cũ: dùng leadId.
     completedLeadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     statusHistory: { type: [statusChangeSchema], default: [] },

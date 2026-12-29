@@ -49,6 +49,11 @@ export const PERMISSION_GROUPS = [
       action('customer.manage', 'Tạo / sửa khách hàng'),
       action('customer.delete', 'Xóa khách hàng'),
       action('customer.view_all', 'Xem mọi khách hàng', 'Không có quyền này thì chỉ thấy khách hàng được gán phụ trách.'),
+      action(
+        'customer.account_manage',
+        'Quản lý tài khoản cổng khách hàng',
+        'Cấp tài khoản đăng nhập cổng khách hàng, đặt lại mật khẩu và khóa / mở khóa tài khoản.'
+      ),
     ],
   },
   {
@@ -100,6 +105,42 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    key: 'ticket',
+    label: 'Ticket & yêu cầu khách hàng',
+    permissions: [
+      action(
+        'ticket.view',
+        'Xem ticket',
+        'Xem danh sách và trao đổi của ticket thuộc khách hàng hoặc dự án mình phụ trách.'
+      ),
+      action(
+        'ticket.create',
+        'Tạo ticket thay khách hàng',
+        'Tạo ticket hộ khách hàng khi khách gọi điện hoặc nhắn tin.'
+      ),
+      action(
+        'ticket.manage',
+        'Xử lý & phản hồi ticket',
+        'Chuyển trạng thái xem xét / cần bổ sung, ghi chú nội bộ và trả lời khách hàng.'
+      ),
+      action(
+        'ticket.approve_service',
+        'Duyệt ticket dịch vụ',
+        'Duyệt hoặc từ chối ticket thêm, gia hạn, hủy gói của dự án mình phụ trách.'
+      ),
+      action(
+        'ticket.approve_profile',
+        'Duyệt ticket đổi thông tin / dự án',
+        'Duyệt hoặc từ chối yêu cầu đổi thông tin khách hàng và tạo dự án mới.'
+      ),
+      action(
+        'ticket.view_all',
+        'Xem mọi ticket',
+        'Không có quyền này thì chỉ thấy ticket của khách hàng hoặc dự án mình phụ trách.'
+      ),
+    ],
+  },
+  {
     key: 'system',
     label: 'Hệ thống',
     permissions: [action('audit.view', 'Xem nhật ký hoạt động')],
@@ -139,6 +180,10 @@ export const ROLE_PRESETS = {
       'invoice.view',
       'invoice.update_payment',
       'stats.view',
+      'ticket.view',
+      'ticket.create',
+      'ticket.manage',
+      'ticket.approve_service',
     ],
   },
   dev: {
@@ -147,7 +192,15 @@ export const ROLE_PRESETS = {
   },
   sales: {
     label: 'Kinh doanh',
-    permissions: ['presence.track', 'staff.view', 'customer.view', 'customer.manage'],
+    permissions: [
+      'presence.track',
+      'staff.view',
+      'customer.view',
+      'customer.manage',
+      'ticket.view',
+      'ticket.create',
+      'ticket.manage',
+    ],
   },
 }
 
