@@ -471,4 +471,118 @@ describe('Portal Invoices & INVOICE_PAYMENT Ticket API', () => {
     ).data
     assert.equal(detailAfter.balance, 0)
   })
+
+  it('lists eligible invoices for creating INVOICE_PAYMENT tickets on behalf with strict scoping', async () => {
+    const dev = await loginAs('dev')
+    const { invoice: draftInv } = await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      invoiceNumber: 'INV-ELIG-DRAFT',
+      paymentStatus: 'DRAFT',
+      total: 3_000_000,
+    })
+    const { invoice: unpaidInv } = await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      invoiceNumber: 'INV-ELIG-UNPAID',
+      paymentStatus: 'UNPAID',
+      total: 1_500_000,
+    })
+    const { project: balProj, invoice: balInv } = await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      projectStatus: 'ACTIVE',
+      invoiceNumber: 'INV-ELIG-BAL',
+      paymentStatus: 'PAID',
+      total: 2_000_000,
+    })
+    await InvoiceAdjustment.create({
+      adjustmentNumber: 'ADJ-ELIG-01',
+      invoiceId: balInv._id,
+      invoiceNumber: balInv.invoiceNumber,
+      projectId: balProj._id,
+      projectName: balProj.projectName,
+      leadId: pmA.user._id,
+      customerId: customerA._id,
+      reason: 'Phụ thu',
+      before: { subtotal: 2_000_000, discountAmount: 0, vatAmount: 0, total: 2_000_000 },
+      after: { subtotal: 2_300_000, discountAmount: 0, vatAmount: 0, total: 2_300_000 },
+      delta: { subtotal: 300_000, discountAmount: 0, vatAmount: 0, total: 300_000 },
+    })
+    await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      projectStatus: 'ACTIVE',
+      invoiceNumber: 'INV-ELIG-PAID',
+      paymentStatus: 'PAID',
+      total: 500_000,
+    })
+    await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      invoiceNumber: 'INV-ELIG-VOID',
+      paymentStatus: 'VOID',
+      total: 800_000,
+    })
+
+    // Tạo sẵn 1 ticket chờ xử lý cho unpaidInv để kiểm tra pendingPaymentTicket
+    const pendingTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'INVOICE_PAYMENT',
+        title: 'Chờ duyệt INV-ELIG-UNPAID',
+        payload: {
+          invoiceId: String(unpaidInv._id),
+          paymentMethod: 'CASH',
+          amount: 1_500_000,
+        },
+      }),
+      201
+    ).data
+
+    // Sales phụ trách khách A (dù không có invoice.view) vẫn lấy được danh sách hóa đơn để tạo ticket hộ
+    const salesList = expectStatus(
+      await sales.get(`/api/v1/tickets/eligible-invoices?customerId=${customerA._id}`),
+      200
+    ).data
+    assert.equal(salesList.length, 3)
+    const byNum = new Map(salesList.map((inv) => [inv.invoiceNumber, inv]))
+    assert.equal(byNum.get('INV-ELIG-DRAFT').expectedAmount, 3_000_000)
+    assert.equal(byNum.get('INV-ELIG-DRAFT').paymentKind, 'INVOICE')
+    assert.equal(byNum.get('INV-ELIG-DRAFT').pendingPaymentTicket, null)
+    assert.equal(byNum.get('INV-ELIG-UNPAID').pendingPaymentTicket.ticketNumber, pendingTk.ticketNumber)
+    assert.equal(byNum.get('INV-ELIG-BAL').expectedAmount, 300_000)
+    assert.equal(byNum.get('INV-ELIG-BAL').paymentKind, 'BALANCE')
+    assert.equal('leadId' in byNum.get(draftInv.invoiceNumber), false)
+    assert.equal(byNum.has('INV-ELIG-PAID'), false)
+    assert.equal(byNum.has('INV-ELIG-VOID'), false)
+
+    // Sales tạo hộ ticket cho DRAFT invoice thành công, và không thể tự duyệt
+    const createdBySales = expectStatus(
+      await sales.post('/api/v1/tickets', {
+        type: 'INVOICE_PAYMENT',
+        customerId: String(customerA._id),
+        title: 'Khách báo đã CK INV-ELIG-DRAFT',
+        payload: {
+          invoiceId: String(draftInv._id),
+          paymentMethod: 'BANK_TRANSFER',
+          amount: 3_000_000,
+          paidAt: new Date().toISOString(),
+          transactionRef: 'FT-SALES-01',
+        },
+      }),
+      201
+    ).data
+    assert.equal(createdBySales.payload.invoiceNumber, 'INV-ELIG-DRAFT')
+
+    // PM B không phụ trách khách A / hóa đơn A -> 404; Dev không có ticket.create -> 403
+    expectStatus(
+      await pmB.get(`/api/v1/tickets/eligible-invoices?customerId=${customerA._id}`),
+      404
+    )
+    expectStatus(
+      await dev.get(`/api/v1/tickets/eligible-invoices?customerId=${customerA._id}`),
+      403
+    )
+    expectStatus(await admin.get('/api/v1/tickets/eligible-invoices?customerId=bad-id'), 400)
+  })
 })

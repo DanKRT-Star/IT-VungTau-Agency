@@ -158,3 +158,22 @@ export interface UpdateTicketStatusPayload {
   reason?: string
   reviewNote?: string
 }
+
+export interface EligibleInvoiceForTicket {
+  _id: string
+  invoiceNumber: string
+  projectId: string
+  projectName: string
+  sourceType: 'SALE' | 'RENEWAL'
+  issuedAt: string
+  total: number
+  paymentStatus: 'DRAFT' | 'UNPAID' | 'PAID'
+  balance: number
+  paymentKind: 'INVOICE' | 'BALANCE'
+  expectedAmount: number
+  pendingPaymentTicket: {
+    _id: string
+    ticketNumber: string
+    status: TicketStatus
+  } | null
+}

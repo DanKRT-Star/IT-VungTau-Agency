@@ -19,6 +19,8 @@ import ticketRoutes from '#modules/ticket/ticketRoutes.js'
 import chatRoutes from '#modules/chat/chatRoutes.js'
 import notificationRoutes from '#modules/notification/notificationRoutes.js'
 import searchRoutes from '#modules/search/searchRoutes.js'
+import paymentRoutes from '#modules/payment/paymentRoutes.js'
+import { sepayWebhook } from '#modules/payment/paymentController.js'
 import { protectedCustomerRoute, protectedRoute } from '#middlewares/authMiddleware.js'
 import { errorHandler } from '#middlewares/errorHandler.js'
 import { securityHeaders } from '#middlewares/securityHeaders.js'
@@ -74,6 +76,8 @@ app.get('/api/health', (req, res) => {
 // Public: signin / refresh / signout (me và users tự có protectedRoute bên trong)
 app.use('/api/v1/auth', authRoutes)
 app.use('/api/v1/portal/auth', portalAuthRoutes)
+// Webhook SePay: xác thực bằng Authorization: Apikey <SEPAY_API_KEY> bên trong controller
+app.post('/api/v1/payments/sepay/webhook', sepayWebhook)
 
 // API cổng khách hàng (chỉ nhận access token typ: 'customer')
 app.use('/api/v1/portal', protectedCustomerRoute, apiLimiter, portalRoutes)
@@ -92,6 +96,7 @@ app.use('/api/v1/tickets', protectedRoute, apiLimiter, ticketRoutes)
 app.use('/api/v1/chat', protectedRoute, apiLimiter, chatRoutes)
 app.use('/api/v1/notifications', protectedRoute, apiLimiter, notificationRoutes)
 app.use('/api/v1/search', protectedRoute, apiLimiter, searchRoutes)
+app.use('/api/v1/payments', protectedRoute, apiLimiter, paymentRoutes)
 
 app.use('/api', (req, res) => fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy đường dẫn'))
 app.use(errorHandler)

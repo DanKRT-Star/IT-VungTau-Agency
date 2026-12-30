@@ -2,6 +2,7 @@ import {
   Bell,
   CheckCheck,
   MessageCircle,
+  ReceiptText,
   SquareKanban,
   TicketCheck,
   Users,
@@ -32,6 +33,11 @@ const renderTypeIcon = (type: NotificationType) => {
       return <TicketCheck className="size-4 text-warning" aria-hidden />
     case 'WORKSPACE_MEMBER':
       return <Users className="size-4 text-success" aria-hidden />
+    case 'INVOICE_PAID':
+      return <ReceiptText className="size-4 text-success" aria-hidden />
+    case 'PAYMENT_REVIEW':
+    case 'PAYMENT_LIMIT':
+      return <ReceiptText className="size-4 text-warning" aria-hidden />
     case 'WORKSPACE_CARD':
     default:
       return <SquareKanban className="size-4 text-primary" aria-hidden />

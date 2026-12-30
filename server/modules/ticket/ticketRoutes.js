@@ -3,6 +3,7 @@ import { requireAnyPermission, requirePermission } from '#middlewares/authMiddle
 import {
   addStaffTicketMessage,
   createTicketOnBehalf,
+  getEligibleInvoicesForTicket,
   getTicketById,
   getTicketConfig,
   getTickets,
@@ -22,6 +23,7 @@ router.get(
   ),
   getTicketConfig
 )
+router.get('/eligible-invoices', requirePermission('ticket.create'), getEligibleInvoicesForTicket)
 router.get('/', requirePermission('ticket.view'), getTickets)
 router.post('/', requirePermission('ticket.create'), createTicketOnBehalf)
 router.get('/:id', requirePermission('ticket.view'), getTicketById)

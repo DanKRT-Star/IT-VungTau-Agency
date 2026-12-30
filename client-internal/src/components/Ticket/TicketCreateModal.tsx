@@ -1,5 +1,6 @@
-import { Plus as IconPlus, Trash2, X as IconX } from 'lucide-react'
+import { Info, Plus as IconPlus, Trash2, X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { ticketService } from '../../services/ticketService'
 import { useCustomerStore } from '../../stores/useCustomerStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import { useServiceStore } from '../../stores/useServiceStore'
@@ -7,8 +8,13 @@ import { useTicketStore } from '../../stores/useTicketStore'
 import { useVendorStore } from '../../stores/useVendorStore'
 import type { Customer, CustomerType } from '../../types/customer'
 import type { ServicePackage } from '../../types/service'
-import type { TicketType } from '../../types/ticket'
-import { formatVND } from '../../utils/format'
+import type {
+  EligibleInvoiceForTicket,
+  InvoicePaymentMethod,
+  TicketType,
+} from '../../types/ticket'
+import { getApiErrorMessage } from '../../utils/apiError'
+import { formatDate, formatVND } from '../../utils/format'
 import {
   buildPreviewDomainName,
   isDomain,
@@ -38,6 +44,27 @@ interface ProfileFormState {
   representativeName: string
   representativePhone: string
 }
+
+const toLocalDateTimeInput = (date = new Date()) => {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`
+}
+
+const isValidHttpUrl = (value: string) => {
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+const makeAutoInvoiceTitle = (inv: EligibleInvoiceForTicket) =>
+  inv.paymentKind === 'BALANCE'
+    ? `Xác nhận thanh toán chênh lệch hóa đơn ${inv.invoiceNumber}`
+    : `Xác nhận thanh toán hóa đơn ${inv.invoiceNumber}`
 
 const fromCustomer = (customer: Customer): ProfileFormState => ({
   customerType: customer.customerType ?? 'individual',
@@ -76,7 +103,73 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
   >([])
   const [itemSelections, setItemSelections] = useState<Record<string, { checked: boolean; duration: number }>>({})
   const [cancelAction, setCancelAction] = useState<'CANCEL' | 'UNDO_CANCEL'>('CANCEL')
+  const [invoicesState, setInvoicesState] = useState<{
+    customerId: string
+    items: EligibleInvoiceForTicket[]
+    error: string | null
+  }>({ customerId: '', items: [], error: null })
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('BANK_TRANSFER')
+  const [paymentAmount, setPaymentAmount] = useState('')
+  const [paymentPaidAt, setPaymentPaidAt] = useState(() => toLocalDateTimeInput())
+  const [bankName, setBankName] = useState('')
+  const [senderName, setSenderName] = useState('')
+  const [senderAccountLast4, setSenderAccountLast4] = useState('')
+  const [transactionRef, setTransactionRef] = useState('')
+  const [transferNote, setTransferNote] = useState('')
+  const [proofUrl, setProofUrl] = useState('')
+  const [autoTitle, setAutoTitle] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
+
+  const invoiceFetchKey = type === 'INVOICE_PAYMENT' && customerId ? customerId : ''
+
+  useEffect(() => {
+    if (!invoiceFetchKey) return
+    let active = true
+    ticketService
+      .fetchEligibleInvoices(invoiceFetchKey)
+      .then((items) => {
+        if (active) setInvoicesState({ customerId: invoiceFetchKey, items, error: null })
+      })
+      .catch((err) => {
+        if (active) {
+          setInvoicesState({
+            customerId: invoiceFetchKey,
+            items: [],
+            error: getApiErrorMessage(err, 'Không tải được danh sách hóa đơn cần thanh toán'),
+          })
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [invoiceFetchKey])
+
+  const invoicesLoading = Boolean(invoiceFetchKey && invoicesState.customerId !== invoiceFetchKey)
+  const eligibleInvoices = useMemo(
+    () =>
+      invoiceFetchKey && invoicesState.customerId === invoiceFetchKey ? invoicesState.items : [],
+    [invoiceFetchKey, invoicesState]
+  )
+  const invoicesError =
+    invoiceFetchKey && invoicesState.customerId === invoiceFetchKey ? invoicesState.error : null
+  const selectedInvoice = useMemo(
+    () => eligibleInvoices.find((inv) => inv._id === selectedInvoiceId) ?? null,
+    [eligibleInvoices, selectedInvoiceId]
+  )
+
+  const resetInvoicePaymentFields = () => {
+    setSelectedInvoiceId('')
+    setPaymentMethod('BANK_TRANSFER')
+    setPaymentAmount('')
+    setPaymentPaidAt(toLocalDateTimeInput())
+    setBankName('')
+    setSenderName('')
+    setSenderAccountLast4('')
+    setTransactionRef('')
+    setTransferNote('')
+    setProofUrl('')
+  }
 
   useEffect(() => {
     clearError()
@@ -95,8 +188,25 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
     setCustomerId(nextId)
     setProjectId('')
     setItemSelections({})
+    resetInvoicePaymentFields()
+    if (autoTitle && title === autoTitle) {
+      setTitle('')
+      setAutoTitle('')
+    }
     const found = customers.find((c) => c._id === nextId)
     setProfileForm(found ? fromCustomer(found) : null)
+    setLocalError(null)
+  }
+
+  const handleSelectInvoice = (inv: EligibleInvoiceForTicket) => {
+    if (inv.pendingPaymentTicket) return
+    setSelectedInvoiceId(inv._id)
+    setPaymentAmount(String(inv.expectedAmount))
+    const nextAuto = makeAutoInvoiceTitle(inv)
+    if (!title.trim() || title === autoTitle) {
+      setTitle(nextAuto)
+      setAutoTitle(nextAuto)
+    }
     setLocalError(null)
   }
 
@@ -110,7 +220,16 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
     setDomainDuration(1)
     setDomainKeyword('')
     setProposedProjectName('')
-    if (nextType === 'PROJECT_CREATE' || nextType === 'PROFILE_CHANGE') {
+    resetInvoicePaymentFields()
+    if (autoTitle && title === autoTitle) {
+      setTitle('')
+      setAutoTitle('')
+    }
+    if (
+      nextType === 'PROJECT_CREATE' ||
+      nextType === 'PROFILE_CHANGE' ||
+      nextType === 'INVOICE_PAYMENT'
+    ) {
       setProjectId('')
     }
     if (nextType === 'PROFILE_CHANGE' && selectedCustomer && !profileForm) {
@@ -412,12 +531,68 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
         return
       }
       payload = { action: cancelAction, items: chosen }
+    } else if (type === 'INVOICE_PAYMENT') {
+      if (!selectedInvoice) {
+        setLocalError('Vui lòng chọn hóa đơn cần xác nhận thanh toán.')
+        return
+      }
+      if (selectedInvoice.pendingPaymentTicket) {
+        setLocalError('Hóa đơn này đã có yêu cầu thanh toán đang chờ xử lý.')
+        return
+      }
+      const numericAmount = Number(paymentAmount)
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        setLocalError('Vui lòng nhập số tiền thanh toán hợp lệ.')
+        return
+      }
+      const parsedPaidAt = paymentPaidAt ? new Date(paymentPaidAt) : null
+      if (!parsedPaidAt || Number.isNaN(parsedPaidAt.getTime())) {
+        setLocalError('Vui lòng chọn thời gian thanh toán hợp lệ.')
+        return
+      }
+      const trimmedRef = transactionRef.trim()
+      const trimmedNote = transferNote.trim()
+      const trimmedSender = senderName.trim()
+      const trimmedProof = proofUrl.trim()
+      if (trimmedProof && !isValidHttpUrl(trimmedProof)) {
+        setLocalError('Link biên lai chỉ chấp nhận địa chỉ http:// hoặc https:// hợp lệ.')
+        return
+      }
+      if (
+        paymentMethod === 'BANK_TRANSFER' &&
+        !trimmedRef &&
+        !trimmedNote &&
+        !trimmedSender &&
+        !trimmedProof
+      ) {
+        setLocalError(
+          'Vui lòng nhập ít nhất một thông tin đối soát (mã giao dịch, nội dung chuyển khoản, tên người chuyển hoặc link biên lai).'
+        )
+        return
+      }
+      payload = {
+        invoiceId: selectedInvoice._id,
+        paymentMethod,
+        amount: Math.round(numericAmount),
+        paidAt: parsedPaidAt.toISOString(),
+        bankName: bankName.trim(),
+        senderName: trimmedSender,
+        senderAccountLast4: senderAccountLast4.trim(),
+        transactionRef: trimmedRef,
+        transferNote: trimmedNote,
+        proofUrl: trimmedProof,
+      }
     }
 
     const created = await createTicket({
       type,
       customerId,
-      ...(projectId && type !== 'PROJECT_CREATE' && type !== 'PROFILE_CHANGE' ? { projectId } : {}),
+      ...(projectId &&
+      type !== 'PROJECT_CREATE' &&
+      type !== 'PROFILE_CHANGE' &&
+      type !== 'INVOICE_PAYMENT'
+        ? { projectId }
+        : {}),
       title: title.trim(),
       description: description.trim(),
       ...(changes ? { changes } : {}),
@@ -474,6 +649,9 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
               <option value="SERVICE_ADD">Thêm gói dịch vụ (PM Lead / Admin duyệt)</option>
               <option value="SERVICE_RENEW">Gia hạn gói dịch vụ (PM Lead / Admin duyệt)</option>
               <option value="SERVICE_CANCEL">Hủy / bỏ hủy gói (PM Lead / Admin duyệt)</option>
+              <option value="INVOICE_PAYMENT">
+                Thanh toán hóa đơn (Kĩ thuật phụ trách / Admin duyệt)
+              </option>
             </select>
           </div>
         </div>
@@ -882,6 +1060,234 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
                     </div>
                   )
                 })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {type === 'INVOICE_PAYMENT' && (
+          <div className="space-y-4 rounded-xl border border-line bg-subtle/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold tracking-wider text-fg-soft uppercase">
+                Hóa đơn &amp; thông tin thanh toán
+              </h3>
+              <span className="text-[11px] text-fg-muted">
+                Duyệt xong sẽ tự đánh dấu đã thanh toán
+              </span>
+            </div>
+
+            {!customerId ? (
+              <p className="text-xs text-fg-muted">
+                Vui lòng chọn khách hàng trước để tải danh sách hóa đơn cần thanh toán.
+              </p>
+            ) : invoicesLoading ? (
+              <p className="text-xs text-fg-muted">Đang tải danh sách hóa đơn...</p>
+            ) : invoicesError ? (
+              <div role="alert" className="alert-error py-2 text-xs">
+                {invoicesError}
+              </div>
+            ) : eligibleInvoices.length === 0 ? (
+              <p className="text-xs text-fg-muted">
+                Khách hàng này không còn hóa đơn chưa thanh toán hoặc khoản chênh lệch phải thu.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-fg-soft">Chọn hóa đơn *</p>
+                <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                  {eligibleInvoices.map((inv) => {
+                    const disabled = Boolean(inv.pendingPaymentTicket)
+                    const selected = selectedInvoiceId === inv._id
+                    return (
+                      <button
+                        key={inv._id}
+                        type="button"
+                        disabled={disabled}
+                        aria-pressed={selected}
+                        onClick={() => handleSelectInvoice(inv)}
+                        className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                          disabled
+                            ? 'cursor-not-allowed border-line bg-subtle/60 opacity-65'
+                            : selected
+                              ? 'border-primary bg-primary/10 ring-1 ring-primary/35'
+                              : 'border-line bg-surface hover:bg-hover/40'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-semibold text-fg">
+                              {inv.invoiceNumber}
+                            </span>
+                            {inv.paymentKind === 'BALANCE' && (
+                              <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[11px] font-medium text-warning">
+                                Thu chênh lệch
+                              </span>
+                            )}
+                            {inv.paymentStatus === 'DRAFT' && (
+                              <span className="rounded bg-primary/12 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                                Chờ kích hoạt dự án
+                              </span>
+                            )}
+                            {inv.pendingPaymentTicket && (
+                              <span className="rounded bg-subtle px-1.5 py-0.5 text-[11px] text-fg-muted">
+                                Đang chờ ({inv.pendingPaymentTicket.ticketNumber})
+                              </span>
+                            )}
+                          </div>
+                          <div className="truncate text-fg-muted">
+                            {inv.projectName} · Xuất ngày {formatDate(inv.issuedAt)}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="font-semibold text-fg tabular-nums">
+                            {formatVND(inv.expectedAmount)}
+                          </div>
+                          {inv.paymentKind === 'BALANCE' && (
+                            <div className="text-[11px] text-fg-muted tabular-nums">
+                              Gốc: {formatVND(inv.total)}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {selectedInvoice && (
+              <div className="space-y-3 border-t border-line pt-3">
+                <div className="flex items-start gap-2 rounded-lg border border-line bg-surface/70 px-3 py-2 text-xs text-fg-soft">
+                  <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                  <span>
+                    Tạm thời hệ thống chưa hỗ trợ tải lên ảnh biên lai. Hãy điền thông tin đối soát
+                    khách gửi qua điện thoại / Zalo (hoặc dán link ảnh Drive nếu có).
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="label" htmlFor="ticket-pay-method">
+                      Hình thức thanh toán
+                    </label>
+                    <select
+                      id="ticket-pay-method"
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as InvoicePaymentMethod)}
+                      className="field"
+                    >
+                      <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
+                      <option value="CASH">Tiền mặt</option>
+                      <option value="OTHER">Hình thức khác</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ticket-pay-amount">
+                      Số tiền khách báo đã chuyển (VNĐ) *
+                    </label>
+                    <input
+                      id="ticket-pay-amount"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={paymentAmount}
+                      onChange={(e) => setPaymentAmount(e.target.value)}
+                      className="field tabular-nums"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ticket-pay-at">
+                      Thời gian thanh toán *
+                    </label>
+                    <input
+                      id="ticket-pay-at"
+                      type="datetime-local"
+                      value={paymentPaidAt}
+                      onChange={(e) => setPaymentPaidAt(e.target.value)}
+                      className="field"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ticket-pay-bank">
+                      Ngân hàng / ví thanh toán
+                    </label>
+                    <input
+                      id="ticket-pay-bank"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="VD: Vietcombank, MB Bank, MoMo..."
+                      maxLength={120}
+                      className="field"
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ticket-pay-sender">
+                      Tên người chuyển / chủ TK
+                    </label>
+                    <input
+                      id="ticket-pay-sender"
+                      value={senderName}
+                      onChange={(e) => setSenderName(e.target.value)}
+                      placeholder="VD: Nguyễn Văn A"
+                      maxLength={120}
+                      className="field"
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ticket-pay-last4">
+                      4 số cuối / số TK rút gọn
+                    </label>
+                    <input
+                      id="ticket-pay-last4"
+                      value={senderAccountLast4}
+                      onChange={(e) => setSenderAccountLast4(e.target.value)}
+                      placeholder="VD: 1234"
+                      maxLength={30}
+                      className="field"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="label" htmlFor="ticket-pay-ref">
+                      Mã giao dịch / mã tham chiếu
+                    </label>
+                    <input
+                      id="ticket-pay-ref"
+                      value={transactionRef}
+                      onChange={(e) => setTransactionRef(e.target.value)}
+                      placeholder="VD: FT26363123456789"
+                      maxLength={100}
+                      className="field font-mono"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="label" htmlFor="ticket-pay-note">
+                      Nội dung chuyển khoản
+                    </label>
+                    <input
+                      id="ticket-pay-note"
+                      value={transferNote}
+                      onChange={(e) => setTransferNote(e.target.value)}
+                      placeholder={`VD: Thanh toan ${selectedInvoice.invoiceNumber}`}
+                      maxLength={300}
+                      className="field"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="label" htmlFor="ticket-pay-proof">
+                      Link biên lai / ảnh (không bắt buộc)
+                    </label>
+                    <input
+                      id="ticket-pay-proof"
+                      type="url"
+                      value={proofUrl}
+                      onChange={(e) => setProofUrl(e.target.value)}
+                      placeholder="https://drive.google.com/..."
+                      maxLength={500}
+                      className="field"
+                    />
+                  </div>
+                </div>
               </div>
             )}
           </div>

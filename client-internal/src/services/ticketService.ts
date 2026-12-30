@@ -2,6 +2,7 @@ import api from './axios'
 import type { PaginatedResponse } from '../types/pagination'
 import type {
   CreateStaffTicketPayload,
+  EligibleInvoiceForTicket,
   TicketItem,
   TicketListParams,
   TicketMessageItem,
@@ -29,6 +30,11 @@ export const ticketService = {
         ...params,
       },
     })
+    return res.data.data || []
+  },
+
+  fetchEligibleInvoices: async (customerId: string): Promise<EligibleInvoiceForTicket[]> => {
+    const res = await api.get('/tickets/eligible-invoices', { params: { customerId } })
     return res.data.data || []
   },
 
