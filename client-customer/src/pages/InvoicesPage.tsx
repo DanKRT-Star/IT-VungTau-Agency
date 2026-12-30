@@ -1,9 +1,10 @@
 import { CreditCard, ExternalLink, Eye, ReceiptText, Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { InvoiceDetailModal } from '../components/Invoice/InvoiceDetailModal'
-import { InvoicePaymentTicketModal } from '../components/Invoice/InvoicePaymentTicketModal'
+import { InvoiceQrPayModal } from '../components/Invoice/InvoiceQrPayModal'
 import { portalInvoiceService } from '../services/portalInvoiceService'
+import { getPortalSocket } from '../services/socketClient'
 import {
   PORTAL_INVOICE_STATUS_META,
   type PortalInvoice,
@@ -38,6 +39,20 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
   const [selectedInvoice, setSelectedInvoice] = useState<PortalInvoice | null>(null)
   const [payingInvoice, setPayingInvoice] = useState<PortalInvoice | null>(null)
 
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  const triggerRefresh = useCallback(() => {
+    setRefreshTick((t) => t + 1)
+  }, [])
+
+  useEffect(() => {
+    const socket = getPortalSocket()
+    socket.on('invoice:paid', triggerRefresh)
+    return () => {
+      socket.off('invoice:paid', triggerRefresh)
+    }
+  }, [triggerRefresh])
+
   useEffect(() => {
     let active = true
     const loadSummary = async () => {
@@ -52,7 +67,7 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
     return () => {
       active = false
     }
-  }, [])
+  }, [refreshTick])
 
   useEffect(() => {
     let active = true
@@ -80,7 +95,7 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
     return () => {
       active = false
     }
-  }, [page, submittedQuery, statusFilter])
+  }, [page, submittedQuery, statusFilter, refreshTick])
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
@@ -318,10 +333,11 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
       )}
 
       {payingInvoice && (
-        <InvoicePaymentTicketModal
+        <InvoiceQrPayModal
           invoice={payingInvoice}
           onClose={() => setPayingInvoice(null)}
-          onSaved={(created) => {
+          onPaid={triggerRefresh}
+          onTicketCreated={(created) => {
             setPayingInvoice(null)
             navigate(`/tickets/${created._id}`)
           }}

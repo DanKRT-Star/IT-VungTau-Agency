@@ -4,6 +4,8 @@ import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
 import Ticket from '#modules/ticket/Ticket.js'
+import { getPaymentAvailability } from '#modules/payment/paymentConfig.js'
+import { createOrReusePaymentIntent } from '#modules/payment/paymentService.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
@@ -41,6 +43,31 @@ const loadPendingPaymentTicketMap = async (customerId, invoiceIds) => {
   }
   return map
 }
+
+export const getPortalInvoicePaymentConfig = asyncHandler(async (req, res) => {
+  const availability = await getPaymentAvailability()
+  return ok(res, availability)
+})
+
+export const createPortalInvoicePaymentIntent = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
+  }
+
+  const invoice = await Invoice.findOne({
+    _id: req.params.id,
+    customerId: req.customer._id,
+  }).lean()
+  if (!invoice) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
+  }
+
+  const result = await createOrReusePaymentIntent({
+    customerId: req.customer._id,
+    invoice,
+  })
+  return ok(res, result)
+})
 
 export const getPortalInvoicesSummary = asyncHandler(async (req, res) => {
   const invoices = await Invoice.find({ customerId: req.customer._id })

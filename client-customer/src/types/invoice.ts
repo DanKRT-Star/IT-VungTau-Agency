@@ -101,3 +101,35 @@ export interface PortalInvoiceListParams {
   q?: string
   paymentStatus?: string
 }
+
+export interface PortalBankInfo {
+  bankName: string
+  bankBin?: string
+  accountNo: string
+  accountName: string
+}
+
+export interface PortalPaymentAvailability {
+  autoQrConfigured: boolean
+  autoQrEnabled: boolean
+  monthKey: string
+  monthlyUsed: number
+  monthlyLimit: number
+  remaining: number
+  disabledReason: string
+  dynamicBank: PortalBankInfo | null
+  staticBank: PortalBankInfo
+}
+
+export interface PortalPaymentIntent {
+  paymentCode: string
+  paymentKind: 'INVOICE' | 'BALANCE'
+  expectedAmount: number
+  invoiceNumber: string
+  bankName: string
+  bankBin: string
+  accountNo: string
+  accountName: string
+  vietqrPayload: string
+  availability: PortalPaymentAvailability
+}

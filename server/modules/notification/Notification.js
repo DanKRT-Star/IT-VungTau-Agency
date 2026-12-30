@@ -7,6 +7,9 @@ export const NOTIFICATION_TYPES = [
   'TICKET_MESSAGE',
   'WORKSPACE_MEMBER',
   'WORKSPACE_CARD',
+  'INVOICE_PAID',
+  'PAYMENT_REVIEW',
+  'PAYMENT_LIMIT',
 ]
 
 const notificationSchema = new mongoose.Schema(

@@ -5,6 +5,9 @@ export type NotificationType =
   | 'TICKET_MESSAGE'
   | 'WORKSPACE_MEMBER'
   | 'WORKSPACE_CARD'
+  | 'INVOICE_PAID'
+  | 'PAYMENT_REVIEW'
+  | 'PAYMENT_LIMIT'
 
 export interface NotificationItem {
   _id: string

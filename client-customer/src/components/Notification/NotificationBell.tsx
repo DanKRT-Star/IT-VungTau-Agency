@@ -1,4 +1,4 @@
-import { Bell, CheckCheck, MessageCircle, TicketCheck } from 'lucide-react'
+import { Bell, CheckCheck, MessageCircle, ReceiptText, TicketCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -18,6 +18,9 @@ const formatTimeAgo = (iso: string) => {
 const renderTypeIcon = (type: NotificationType) => {
   if (type === 'CHAT_MESSAGE') {
     return <MessageCircle className="size-4 text-primary" aria-hidden />
+  }
+  if (type === 'INVOICE_PAID') {
+    return <ReceiptText className="size-4 text-success" aria-hidden />
   }
   return <TicketCheck className="size-4 text-warning" aria-hidden />
 }

@@ -1,7 +1,9 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
+import Invoice from '#models/Invoice.js'
 import Project from '#models/Project.js'
+import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
   buildPaginationMeta,
@@ -32,6 +34,109 @@ const ACTIVE_ONLY_STATUSES = ['OPEN', 'IN_REVIEW', 'NEEDS_INFO', 'APPROVED']
 
 export const getTicketConfig = (req, res) =>
   ok(res, { requireServiceTicket: isServiceTicketRequired() })
+
+export const getEligibleInvoicesForTicket = asyncHandler(async (req, res) => {
+  const customerId = getAsString(req.query.customerId)
+  if (!mongoose.isValidObjectId(customerId)) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Mã khách hàng không hợp lệ.')
+  }
+
+  const customer = await Customer.findById(customerId).select('supportStaffIds').lean()
+  if (!customer) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng.')
+  }
+
+  const hasTicketViewAll = hasPermission(req.user, 'ticket.view_all')
+  const isAssignedToCustomer = (customer.supportStaffIds || []).some(
+    (id) => String(id) === String(req.user._id)
+  )
+
+  const invoiceFilter = {
+    customerId: customer._id,
+    paymentStatus: { $ne: 'VOID' },
+  }
+
+  if (!hasTicketViewAll && !isAssignedToCustomer) {
+    const [hasInvoiceLead, hasProjectLead] = await Promise.all([
+      Invoice.exists({ customerId: customer._id, leadId: req.user._id }),
+      Project.exists({ customerId: customer._id, leadId: req.user._id, archivedAt: null }),
+    ])
+    if (!hasInvoiceLead && !hasProjectLead) {
+      return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng.')
+    }
+    invoiceFilter.leadId = req.user._id
+  }
+
+  const invoices = await Invoice.find(invoiceFilter)
+    .select('invoiceNumber projectId projectName sourceType issuedAt total paymentStatus')
+    .sort({ issuedAt: -1, createdAt: -1, _id: -1 })
+    .lean()
+
+  if (invoices.length === 0) return ok(res, [])
+
+  const balances = await loadInvoiceBalances(invoices)
+  const payable = []
+  for (const invoice of invoices) {
+    const balance = Number(balances.get(String(invoice._id)) ?? 0)
+    if (invoice.paymentStatus === 'DRAFT' || invoice.paymentStatus === 'UNPAID') {
+      payable.push({
+        invoice,
+        balance: 0,
+        paymentKind: 'INVOICE',
+        expectedAmount: Math.round(Number(invoice.total ?? 0)),
+      })
+    } else if (invoice.paymentStatus === 'PAID' && balance > 0) {
+      payable.push({
+        invoice,
+        balance: Math.round(balance),
+        paymentKind: 'BALANCE',
+        expectedAmount: Math.round(balance),
+      })
+    }
+  }
+
+  if (payable.length === 0) return ok(res, [])
+
+  const pendingTickets = await Ticket.find({
+    customerId: customer._id,
+    type: 'INVOICE_PAYMENT',
+    'payload.invoiceId': { $in: payable.map((entry) => String(entry.invoice._id)) },
+    status: { $in: ACTIVE_ONLY_STATUSES },
+  })
+    .select('_id ticketNumber status payload.invoiceId')
+    .sort({ createdAt: -1 })
+    .lean()
+
+  const pendingMap = new Map()
+  for (const ticket of pendingTickets) {
+    const key = String(ticket.payload?.invoiceId || '')
+    if (key && !pendingMap.has(key)) {
+      pendingMap.set(key, {
+        _id: ticket._id,
+        ticketNumber: ticket.ticketNumber,
+        status: ticket.status,
+      })
+    }
+  }
+
+  return ok(
+    res,
+    payable.map(({ invoice, balance, paymentKind, expectedAmount }) => ({
+      _id: invoice._id,
+      invoiceNumber: invoice.invoiceNumber,
+      projectId: invoice.projectId,
+      projectName: invoice.projectName,
+      sourceType: invoice.sourceType,
+      issuedAt: invoice.issuedAt,
+      total: Number(invoice.total ?? 0),
+      paymentStatus: invoice.paymentStatus,
+      balance,
+      paymentKind,
+      expectedAmount,
+      pendingPaymentTicket: pendingMap.get(String(invoice._id)) ?? null,
+    }))
+  )
+})
 
 export const getTickets = asyncHandler(async (req, res) => {
   const { all: _ignoredAll, ...safeQuery } = req.query

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { InvoiceDetailModal } from '../components/Invoice/InvoiceDetailModal'
 import { InvoiceTable } from '../components/Invoice/InvoiceTable'
+import { PaymentTransactionsPanel } from '../components/Invoice/PaymentTransactionsPanel'
 import { ListToolbar } from '../components/ui/ListToolbar'
 import { PaginationBar } from '../components/ui/PaginationBar'
+import { SegmentedTabs } from '../components/ui/SegmentedTabs'
 import { usePermissions } from '../hooks/usePermissions'
 import { usePagedListState } from '../hooks/usePagedListState'
 import { useInvoiceStore } from '../stores/useInvoiceStore'
@@ -12,9 +14,51 @@ import type { Invoice } from '../types/invoice'
 import { Reveal } from '../components/Animation/Reveal'
 
 export function InvoicesPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { canUpdatePayment, canViewAllProjects } = usePermissions()
+  const canViewSePay = canUpdatePayment && canViewAllProjects
   const urlQuery = searchParams.get('q') ?? ''
-  return <InvoicesPageContent key={urlQuery} initialQuery={urlQuery} />
+  const activeTab: 'invoices' | 'transactions' =
+    canViewSePay && searchParams.get('tab') === 'transactions' ? 'transactions' : 'invoices'
+
+  const setTab = (next: 'invoices' | 'transactions') => {
+    const params = new URLSearchParams(searchParams)
+    if (next === 'transactions') {
+      params.set('tab', 'transactions')
+      params.delete('q')
+    } else {
+      params.delete('tab')
+    }
+    setSearchParams(params, { replace: true })
+  }
+
+  const openInvoiceByNumber = (invoiceNumber: string) => {
+    const params = new URLSearchParams()
+    params.set('q', invoiceNumber)
+    setSearchParams(params)
+  }
+
+  return (
+    <div className="space-y-5">
+      {canViewSePay && (
+        <SegmentedTabs
+          value={activeTab}
+          onChange={setTab}
+          ariaLabel="Chế độ xem hóa đơn"
+          options={[
+            { value: 'invoices', label: 'Danh sách hóa đơn' },
+            { value: 'transactions', label: 'Giao dịch SePay & QR' },
+          ]}
+        />
+      )}
+
+      {activeTab === 'transactions' ? (
+        <PaymentTransactionsPanel onOpenInvoice={openInvoiceByNumber} />
+      ) : (
+        <InvoicesPageContent key={urlQuery} initialQuery={urlQuery} />
+      )}
+    </div>
+  )
 }
 
 function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {

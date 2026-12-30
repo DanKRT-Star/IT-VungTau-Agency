@@ -70,6 +70,7 @@ export const TARGET_LABELS: Record<string, string> = {
   Workspace: 'Workspace',
   RecurringTarget: 'Chỉ tiêu định kỳ',
   Invoice: 'Hóa đơn',
+  PaymentTransaction: 'Giao dịch SePay',
   Ticket: 'Ticket',
 }
 
