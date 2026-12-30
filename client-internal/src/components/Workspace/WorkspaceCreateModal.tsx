@@ -191,7 +191,7 @@ export function WorkspaceCreateModal({
               placeholder="Tìm Kĩ thuật phụ trách..."
               emptyOptionLabel={
                 projectId
-                  ? '-- Mặc định lấy PM của dự án --'
+                  ? '-- Mặc định lấy kĩ thuật phụ trách của dự án --'
                   : '-- Chưa gán Kĩ thuật phụ trách --'
               }
               options={pmOptions}

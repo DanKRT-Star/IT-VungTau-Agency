@@ -5,8 +5,8 @@ import Customer from '#models/Customer.js'
 import Session from '#models/Session.js'
 import User from '#models/User.js'
 import Workspace from '#models/Workspace.js'
-import { resolveWorkspaceRole } from '#utils/workspaceAccess.js'
-import { hasPermission } from '#utils/permissions.js'
+import { resolveWorkspaceRole } from '#domain/workspaceAccess.js'
+import { hasPermission } from '#domain/permissions.js'
 import { principalTypeFilter } from '#utils/sessions.js'
 import {
   TARGETS_ROOM,

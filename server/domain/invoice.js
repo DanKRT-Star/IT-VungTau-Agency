@@ -1,4 +1,4 @@
-import { allocateInvoiceDiscount, serviceCycleAmounts } from '#utils/financials.js'
+import { allocateInvoiceDiscount, serviceCycleAmounts } from '#domain/financials.js'
 import { unitLabel } from '#utils/format.js'
 import { formatVnDateKey } from '#utils/time.js'
 

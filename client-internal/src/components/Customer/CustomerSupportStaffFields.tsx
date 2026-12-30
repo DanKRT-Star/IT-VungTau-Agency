@@ -122,8 +122,8 @@ export function CustomerSupportStaffFields({
         <PersonField
           name="pmId"
           label="Kĩ thuật phụ trách"
-          placeholder="Nhập tên PM..."
-          emptyLabel="-- Chọn PM --"
+          placeholder="Nhập tên kĩ thuật phụ trách..."
+          emptyLabel="-- Chọn kĩ thuật phụ trách --"
           options={pmOptions}
           readOnly={readOnly}
         />

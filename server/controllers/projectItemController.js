@@ -5,11 +5,11 @@ import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
-import { isAdminUser, isPastMonth } from '#utils/financeRules.js'
+import { isAdminUser, isPastMonth } from '#domain/financeRules.js'
 import { runExpirationReminders } from '#jobs/expirationReminderJob.js'
 import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { lockInvoice } from '#utils/invoiceLock.js'
+import { lockInvoice } from '#domain/invoiceLock.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import {
   buildAddedItemsInvoiceData,
@@ -19,16 +19,16 @@ import {
   makeAdjustmentNumber,
   makeInvoiceNumber,
   sumInvoiceLines,
-} from '#utils/invoice.js'
-import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#utils/financials.js'
+} from '#domain/invoice.js'
+import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#domain/financials.js'
 import {
   buildSupersededEventCopies,
   findChurnEventsOfPeriod,
   getActiveProjectEvents,
   recordLedgerEvents,
-} from '#utils/ledger.js'
-import { applyAutoStatus } from '#utils/projectAutoStatus.js'
-import { calculateEndDate } from '#utils/serviceDates.js'
+} from '#domain/ledger.js'
+import { applyAutoStatus } from '#domain/projectAutoStatus.js'
+import { calculateEndDate } from '#domain/serviceDates.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import {

@@ -12,7 +12,7 @@ import {
   parsePagination,
   readSearchQuery,
 } from '#utils/pagination.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import { fail, ok, okPaged } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import Ticket, { TICKET_STATUSES, TICKET_TYPES, TERMINAL_TICKET_STATUSES } from './Ticket.js'
@@ -187,6 +187,14 @@ export const getTickets = asyncHandler(async (req, res) => {
 
   if (getAsString(req.query.unused) === 'true') {
     conditions.push({ usedAt: null })
+    // Loại trừ ticket gia hạn / thêm gói đã xuất hóa đơn (tự động thực thi sau khi thanh toán)
+    conditions.push({
+      $or: [
+        { 'payload.invoiceId': { $exists: false } },
+        { 'payload.invoiceId': null },
+        { 'payload.invoiceId': '' },
+      ],
+    })
   }
 
   const action = getAsString(req.query.action)

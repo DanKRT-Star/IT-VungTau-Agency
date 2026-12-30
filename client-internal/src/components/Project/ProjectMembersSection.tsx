@@ -34,7 +34,7 @@ function ContactAvatar({ name, muted = false }: { name: string; muted?: boolean 
 }
 
 const ROLE_BADGE_LABEL: Record<ProjectMemberItem['role'], string> = {
-  LEAD: 'Lead / PM',
+  LEAD: 'Lead / KT',
   MEMBER: 'Thành viên',
   VIEWER: 'Chỉ xem',
 }
@@ -144,7 +144,7 @@ export function ProjectMembersSection({
                     className="relative flex aspect-3/4 w-40 shrink-0 flex-col justify-between rounded-xl surface p-3 text-center"
                   >
                     <span className="absolute top-2.5 right-2.5 inline-flex items-center rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
-                      PM dự án
+                      Kĩ thuật phụ trách dự án
                     </span>
 
                     <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2 pt-3">

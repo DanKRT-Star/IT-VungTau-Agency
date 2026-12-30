@@ -224,6 +224,20 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
                         Chờ kích hoạt dự án
                       </span>
                     )}
+                    {invoice.pendingActionType && !invoice.pendingActionApplied && invoice.paymentStatus !== 'VOID' && (
+                      <span className="rounded-md border border-primary/25 bg-primary/8 px-2 py-0.5 text-[11px] font-medium text-primary">
+                        {invoice.pendingActionType === 'SERVICE_RENEW'
+                          ? 'Thanh toán xong tự gia hạn'
+                          : 'Thanh toán xong tự thêm gói'}
+                      </span>
+                    )}
+                    {invoice.pendingActionType && invoice.pendingActionApplied && (
+                      <span className="rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">
+                        {invoice.pendingActionType === 'SERVICE_RENEW'
+                          ? 'Đã tự động gia hạn'
+                          : 'Đã tự động thêm gói'}
+                      </span>
+                    )}
                     {invoice.pendingPaymentTicket && (
                       <Link
                         to={`/tickets/${invoice.pendingPaymentTicket._id}`}

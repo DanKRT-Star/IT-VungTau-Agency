@@ -86,7 +86,7 @@ export function CustomerTable({
     { label: 'Họ tên / Doanh nghiệp' },
     { label: 'Loại / MST & CCCD' },
     { label: 'Phương thức liên lạc' },
-    { label: 'PM / Kinh doanh' },
+    { label: 'Kĩ thuật / Kinh doanh' },
     { label: 'Thao tác' },
   ]
 
@@ -280,7 +280,7 @@ export function CustomerTable({
                   <Td>
                     {pm || sales ? (
                       <div className="space-y-0.5 text-xs text-fg-soft">
-                        <div>PM: {pm?.displayName ?? '—'}</div>
+                        <div>KT: {pm?.displayName ?? '—'}</div>
                         <div>KD: {sales?.displayName ?? '—'}</div>
                       </div>
                     ) : (

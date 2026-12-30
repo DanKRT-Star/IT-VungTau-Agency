@@ -1,4 +1,4 @@
-// Chạy MỘT LẦN từ thư mục server (cạnh server.js):  node migrate-support-structure.mjs
+// Chạy MỘT LẦN từ thư mục server:  node scripts/migrations/migrate-support-structure.js
 // Có thể chạy lại nhiều lần, không làm hỏng dữ liệu.
 import 'dotenv/config'
 import mongoose from 'mongoose'

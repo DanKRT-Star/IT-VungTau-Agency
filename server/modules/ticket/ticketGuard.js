@@ -1,6 +1,6 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
-import { isAdminUser } from '#utils/financeRules.js'
+import { isAdminUser } from '#domain/financeRules.js'
 import { formatVND } from '#utils/format.js'
 import Ticket from './Ticket.js'
 import TicketMessage from './TicketMessage.js'
@@ -219,6 +219,16 @@ export const validateTicketForExecution = async ({
     throw httpError(
       StatusCodes.BAD_REQUEST,
       'Ticket chưa ở trạng thái đã duyệt nên chưa thể thực hiện thao tác.'
+    )
+  }
+
+  if (
+    (expectedType === 'SERVICE_ADD' || expectedType === 'SERVICE_RENEW') &&
+    ticket.payload?.invoiceId
+  ) {
+    throw httpError(
+      StatusCodes.CONFLICT,
+      `Ticket này đã được duyệt và xuất hóa đơn ${ticket.payload.invoiceNumber || ''}. Hệ thống sẽ tự động thực thi khi hóa đơn được thanh toán.`
     )
   }
 

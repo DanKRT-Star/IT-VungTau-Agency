@@ -2,8 +2,8 @@
 // Sổ cái bất biến nên doanh thu được giảm (hoặc ghi lại) bằng sự kiện ADJUSTMENT mới, ghi vào tháng hiện tại.
 import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
-import { lockInvoice } from '#utils/invoiceLock.js'
-import { getActiveProjectEvents, recordLedgerEvents } from '#utils/ledger.js'
+import { lockInvoice } from '#domain/invoiceLock.js'
+import { getActiveProjectEvents, recordLedgerEvents } from '#domain/ledger.js'
 
 export const UNCOLLECTED_STATUSES = ['DRAFT', 'UNPAID']
 
@@ -72,7 +72,8 @@ export const voidUncollectedInvoices = async ({ project, customerName, now, sess
       throw error
     }
     const sales = events.filter((event) => String(event.invoiceId) === String(_id))
-    if (sales.length === 0 && invoice.total > 0) {
+    const isDeferredPending = Boolean(invoice.pendingAction && !invoice.appliedAt)
+    if (sales.length === 0 && invoice.total > 0 && !isDeferredPending) {
       const error = new Error(
         `Hóa đơn ${invoice.invoiceNumber} không có bút toán doanh thu tương ứng, cần đối soát trước khi hủy dự án`
       )

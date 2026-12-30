@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import mongoose from 'mongoose'
 import Invoice from '../models/Invoice.js'
-import { buildInvoiceAdjustment, makeAdjustmentNumber } from '../utils/invoice.js'
+import { buildInvoiceAdjustment, makeAdjustmentNumber } from '#domain/invoice.js'
 
 const baseItem = {
   description: 'Phí làm web',

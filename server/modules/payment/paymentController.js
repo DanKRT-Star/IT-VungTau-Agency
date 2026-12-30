@@ -1,13 +1,13 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { isAdminUser } from '#utils/financeRules.js'
+import { isAdminUser } from '#domain/financeRules.js'
 import {
   buildPaginationMeta,
   getAsString,
   parsePagination,
 } from '#utils/pagination.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import { fail, ok, okPaged } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import PaymentTransaction from './PaymentTransaction.js'

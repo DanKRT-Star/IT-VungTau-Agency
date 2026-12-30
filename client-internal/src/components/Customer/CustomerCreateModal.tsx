@@ -94,7 +94,7 @@ export function CreateCustomerModal({ onClose }: Props) {
             hint={
               canAssignSupport
                 ? undefined
-                : 'Bạn phải là PM hoặc nhân viên kinh doanh phụ trách khách hàng này.'
+                : 'Bạn phải là kĩ thuật phụ trách hoặc nhân viên kinh doanh phụ trách khách hàng này.'
             }
           />
 

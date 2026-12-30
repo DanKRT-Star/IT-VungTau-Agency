@@ -1,6 +1,6 @@
 import { DAY_MS, VN_OFFSET_MS } from '#utils/time.js'
 import { PROJECT_STATUSES, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
-import { buildRenewedDueKeys, retentionOutcome } from '#utils/retention.js'
+import { buildRenewedDueKeys, retentionOutcome } from '#domain/retention.js'
 
 // Tính KPI nhân sự từ dữ liệu bảng công việc, dự án và thời gian online.
 // File này chỉ chứa các hàm thuần (không truy cập DB) để dễ kiểm thử; controller nạp dữ liệu rồi gọi vào đây.

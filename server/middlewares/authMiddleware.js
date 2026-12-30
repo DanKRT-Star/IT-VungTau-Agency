@@ -4,7 +4,7 @@ import User from '#models/User.js'
 import Customer from '#models/Customer.js'
 import Session from '#models/Session.js'
 import { fail } from '#utils/response.js'
-import { hasAllPermissions, hasAnyPermission } from '#utils/permissions.js'
+import { hasAllPermissions, hasAnyPermission } from '#domain/permissions.js'
 import { principalTypeFilter } from '#utils/sessions.js'
 
 const extractBearerToken = (req) => req.headers.authorization?.split(' ')[1]

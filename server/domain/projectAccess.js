@@ -3,7 +3,7 @@ import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
 import { fail } from '#utils/response.js'
 import { requirePermission } from '#middlewares/authMiddleware.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { toIdString } from '#utils/ids.js'
 
@@ -11,7 +11,7 @@ import { toIdString } from '#utils/ids.js'
 //   ADMIN  : người có quyền project.view_all (admin hệ thống), thấy mọi dự án
 //   LEAD   : Kĩ thuật phụ trách dự án (Project.leadId)
 //   null   : không liên quan đến dự án
-// Dự án không còn danh sách thành viên: thành viên nằm ở Workspace (xem utils/workspaceAccess.js).
+// Dự án không còn danh sách thành viên: thành viên nằm ở Workspace (xem domain/workspaceAccess.js).
 
 // Dùng cho danh sách: trả filter Mongo. Người có project.view_all thấy hết, người khác chỉ thấy dự án mình phụ trách,
 // các vai trò khác không thấy dự án nào (họ làm việc trong workspace).

@@ -489,9 +489,9 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
                     <button
                       type="button"
                       onClick={() => setShowTicketForm(true)}
-                      className="btn btn-primary"
+                      className="btn btn-primary mx-auto"
                     >
-                      Tôi đã chuyển khoản → Gửi xác nhận
+                      Gửi xác nhận
                     </button>
                   </div>
                 ) : (

@@ -32,15 +32,15 @@ export function VendorSupporterFields({ control, errors, supporters }: Props) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div>
-        <label className="label">PM phía nhà cung cấp</label>
+        <label className="label">KT phía nhà cung cấp</label>
         <Controller
           name="pmSupporterId"
           control={control}
           render={({ field }) => (
             <SearchableSelect
-              ariaLabel="PM phía nhà cung cấp"
+              ariaLabel="Kĩ thuật phía nhà cung cấp"
               placeholder="Nhập tên hoặc SĐT..."
-              emptyOptionLabel="-- Chọn PM --"
+              emptyOptionLabel="-- Chọn kĩ thuật --"
               options={pmOptions}
               value={field.value ?? ''}
               onChange={field.onChange}

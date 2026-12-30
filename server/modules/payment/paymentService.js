@@ -12,9 +12,9 @@ import {
 } from '#modules/notification/notificationService.js'
 import { emitToRoom, principalRoom } from '#modules/realtime/socketHub.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
-import { activateDraftProject } from '#services/invoicePaymentService.js'
+import { activateDraftProject, applyPendingTicketAction } from '#services/invoicePaymentService.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
-import { lockInvoice } from '#utils/invoiceLock.js'
+import { lockInvoice } from '#domain/invoiceLock.js'
 import logger from '#utils/logger.js'
 import PaymentIntent from './PaymentIntent.js'
 import PaymentTransaction from './PaymentTransaction.js'
@@ -436,6 +436,15 @@ export const handleSePayWebhook = async (payload = {}) => {
             invoice.paymentStatus = 'PAID'
             invoice.paidAt = txDate
             await invoice.save({ session })
+            const effectiveAt = txDate.getTime() <= now.getTime() ? txDate : now
+            const pendingResult = await applyPendingTicketAction({
+              invoice,
+              actor: SYSTEM_ACTOR,
+              session,
+              now,
+              effectiveAt,
+              sourceLabel: 'được thanh toán tự động qua SePay',
+            })
             if (invoice.sourceType === 'SALE') {
               await activateDraftProject(invoice, SYSTEM_ACTOR, session)
             }
@@ -453,8 +462,49 @@ export const handleSePayWebhook = async (payload = {}) => {
                 providerTxId,
                 paymentCode: extractedCode,
                 amount: transferAmount,
+                ...(pendingResult ? { autoExecutedType: pendingResult.type } : {}),
               },
             })
+
+            await PaymentIntent.updateOne(
+              { _id: intent._id },
+              { $set: { status: 'PAID', paidAt: now, providerTxId } },
+              { session }
+            )
+
+            await closePendingPaymentTickets({
+              invoiceId: invoice._id,
+              reasonText: autoNote,
+              now,
+              session,
+            })
+
+            const [created] = await PaymentTransaction.create(
+              [
+                {
+                  ...baseTx,
+                  status: 'MATCHED',
+                  note: pendingResult?.summaryText || autoNote,
+                  intentId: intent._id,
+                  invoiceId: invoice._id,
+                  invoiceNumber: invoice.invoiceNumber,
+                  customerId: invoice.customerId,
+                },
+              ],
+              { session, ordered: true }
+            )
+            savedTx = created
+            notifyInfo = {
+              kind: 'MATCHED',
+              invoiceId: String(invoice._id),
+              invoiceNumber: invoice.invoiceNumber,
+              customerId: String(invoice.customerId),
+              invoiceLeadId: invoice.leadId,
+              paymentKind: intent.paymentKind,
+              amount: transferAmount,
+              pendingResult,
+            }
+            return
           }
 
           await PaymentIntent.updateOne(
@@ -493,6 +543,7 @@ export const handleSePayWebhook = async (payload = {}) => {
             invoiceLeadId: invoice.leadId,
             paymentKind: intent.paymentKind,
             amount: transferAmount,
+            pendingResult: null,
           }
         })
       } catch (error) {
@@ -519,7 +570,9 @@ export const handleSePayWebhook = async (payload = {}) => {
       await notifyCustomer(notifyInfo.customerId, {
         type: 'INVOICE_PAID',
         title: `Đã xác nhận thanh toán ${notifyInfo.invoiceNumber}`,
-        body: `Hệ thống đã nhận ${notifyInfo.amount.toLocaleString('vi-VN')}đ tự động.`,
+        body:
+          notifyInfo.pendingResult?.summaryText ||
+          `Hệ thống đã nhận ${notifyInfo.amount.toLocaleString('vi-VN')}đ tự động.`,
         link: `/invoices?q=${encodeURIComponent(notifyInfo.invoiceNumber)}`,
       })
 
@@ -527,9 +580,23 @@ export const handleSePayWebhook = async (payload = {}) => {
       await notifyUsers(staffRecipients, {
         type: 'INVOICE_PAID',
         title: `SePay tự xác nhận ${notifyInfo.invoiceNumber}`,
-        body: `Đã nhận ${notifyInfo.amount.toLocaleString('vi-VN')}đ (${extractedCode}).`,
+        body:
+          notifyInfo.pendingResult?.summaryText ||
+          `Đã nhận ${notifyInfo.amount.toLocaleString('vi-VN')}đ (${extractedCode}).`,
         link: `/invoices?q=${encodeURIComponent(notifyInfo.invoiceNumber)}`,
       })
+
+      if (notifyInfo.pendingResult?.completedTicketInfo) {
+        const info = notifyInfo.pendingResult.completedTicketInfo
+        if (info.createdByType === 'user' && info.createdByUserId) {
+          await notifyUsers([info.createdByUserId], {
+            type: 'TICKET_STATUS',
+            title: `Ticket ${info.ticketNumber} đã hoàn thành tự động`,
+            body: info.summaryText,
+            link: `/tickets/${info.ticketId}`,
+          })
+        }
+      }
     } else if (notifyInfo?.kind === 'ADMIN_REVIEW') {
       const staffRecipients = await findFinanceAlertRecipients(notifyInfo.invoiceLeadId)
       await notifyUsers(staffRecipients, {

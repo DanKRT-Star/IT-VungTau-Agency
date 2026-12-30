@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import Project from '../../models/Project.js'
 import Invoice from '../../models/Invoice.js'
 import FinancialEvent from '../../models/FinancialEvent.js'
-import { getActiveProjectEvents } from '../../utils/ledger.js'
+import { getActiveProjectEvents } from '#domain/ledger.js'
 import {
     useTestDB, loginAs, createCustomer, createService, serviceItemOf, expectStatus,
 } from '../setup/apiHelpers.js'
@@ -114,7 +114,8 @@ describe('Hóa đơn nháp, thu tiền và hủy dự án', () => {
 
         assert.equal((await invoiceOf(project)).paymentStatus, 'PAID')
         assert.equal(await revenue(project), 10_000_000)
-        expectStatus(await pay(admin, project, 'UNPAID', 'Nhầm'), 409)
+        expectStatus(await pay(admin, project, 'UNPAID', 'Nhầm'), 400)
+        assert.equal((await invoiceOf(project)).paymentStatus, 'PAID')
     })
 
     it('hủy dự án có gói dịch vụ và giảm giá thì doanh thu, giá vốn về 0', async () => {
@@ -247,18 +248,16 @@ describe('Hóa đơn nháp, thu tiền và hủy dự án', () => {
         assert.equal((await Invoice.findById(second._id)).paymentStatus, 'PAID')
         assert.equal(await statusOf(project), 'ACTIVE')
 
-        // PAID -> UNPAID song song với hủy dự án: không bao giờ tồn tại CANCELLED + hóa đơn UNPAID chưa đảo
+        // Từ chối PAID -> UNPAID kể cả khi chạy song song với hủy dự án
         const p2 = await create()
         const inv2 = await invoiceOf(p2)
         expectStatus(await pm.patch(url(inv2), { paymentStatus: 'PAID' }), 200)
-        await Promise.all([
+        const [unpayRes] = await Promise.all([
             admin.patch(url(inv2), { paymentStatus: 'UNPAID', reason: 'Hoàn nhầm' }),
             setStatus(p2, 'CANCELLED', 'Khách hủy'),
         ])
-        const finalProject = await Project.findById(p2._id)
+        expectStatus(unpayRes, 400)
         const finalInv = await Invoice.findById(inv2._id)
-        if (finalProject.status === 'CANCELLED') {
-            assert.notEqual(finalInv.paymentStatus, 'UNPAID')
-        }
+        assert.equal(finalInv.paymentStatus, 'PAID')
     })
 })

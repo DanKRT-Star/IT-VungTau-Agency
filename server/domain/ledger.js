@@ -1,4 +1,4 @@
-// utils/ledger.js
+// domain/ledger.js
 import FinancialEvent from '#models/FinancialEvent.js'
 
 // events: mảng object do createInitialSaleEvent / createServiceSaleEvent / createFinancialAdjustmentEvent /

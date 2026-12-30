@@ -7,7 +7,7 @@ import Customer from '../../models/Customer.js'
 import Project from '../../models/Project.js'
 import Session from '../../models/Session.js'
 import OtpChallenge from '../../models/OtpChallenge.js'
-import { ROLE_PRESETS, STAFF_ROLES } from '../../utils/permissions.js'
+import { ROLE_PRESETS, STAFF_ROLES } from '#domain/permissions.js'
 import { generateChallengeToken, hashChallengeToken, hashOtp } from '../../utils/otp.js'
 import {
   useTestDB,

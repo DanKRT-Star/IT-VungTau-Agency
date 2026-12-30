@@ -25,7 +25,7 @@ import {
   requireProjectAccess,
   requireProjectNotCancelled,
   requireProjectOpen,
-} from '#utils/projectAccess.js'
+} from '#domain/projectAccess.js'
 
 const router = Router()
 

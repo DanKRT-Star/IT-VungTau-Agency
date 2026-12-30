@@ -246,22 +246,30 @@ export function TicketDetailPage() {
                         ? 'Duyệt & cập nhật thông tin khách hàng'
                         : ticket.type === 'INVOICE_PAYMENT'
                           ? 'Duyệt & xác nhận thanh toán hóa đơn'
-                          : 'Duyệt ticket',
+                          : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+                            ? 'Duyệt & xuất hóa đơn thanh toán'
+                            : 'Duyệt ticket',
                     description:
                       ticket.type === 'PROFILE_CHANGE'
                         ? 'Khi duyệt, thông tin mới sẽ được áp dụng ngay cho khách hàng và đồng bộ các hóa đơn chưa thu (DRAFT/UNPAID).'
                         : ticket.type === 'INVOICE_PAYMENT'
                           ? paymentPayload?.paymentKind === 'BALANCE'
                             ? 'Khi duyệt, hệ thống sẽ ghi nhận thu đủ khoản chênh lệch của hóa đơn này và hoàn thành ticket.'
-                            : 'Khi duyệt, hóa đơn sẽ được đánh dấu Đã thanh toán ngay (và tự kích hoạt dự án chờ thanh toán nếu đủ điều kiện).'
-                          : 'Xác nhận duyệt yêu cầu này.',
+                            : 'Khi duyệt, hóa đơn sẽ được đánh dấu Đã thanh toán ngay (và tự kích hoạt dự án / tự gia hạn / thêm gói nếu có).'
+                          : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+                            ? `Khi duyệt, hệ thống sẽ xuất hóa đơn thanh toán theo giá danh mục hiện tại. Sau khi khách thanh toán (QR động SePay hoặc duyệt ticket QR tĩnh), hệ thống sẽ tự động ${
+                                ticket.type === 'SERVICE_RENEW' ? 'gia hạn gói' : 'thêm gói mới'
+                              } và hoàn thành ticket.`
+                            : 'Xác nhận duyệt yêu cầu này.',
                     requireReason: false,
                     confirmLabel:
                       ticket.type === 'PROFILE_CHANGE'
                         ? 'Duyệt & Áp dụng'
                         : ticket.type === 'INVOICE_PAYMENT'
                           ? 'Duyệt & Xác nhận đã thu'
-                          : 'Duyệt ticket',
+                          : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+                            ? 'Duyệt & Xuất hóa đơn'
+                            : 'Duyệt ticket',
                     toneClass: 'btn-primary',
                   })
                 }
@@ -273,7 +281,9 @@ export function TicketDetailPage() {
                     ? 'Duyệt & Áp dụng'
                     : ticket.type === 'INVOICE_PAYMENT'
                       ? 'Duyệt & Xác nhận đã thu'
-                      : 'Duyệt'}
+                      : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+                        ? 'Duyệt & Xuất hóa đơn'
+                        : 'Duyệt'}
                 </span>
               </button>
 
@@ -305,6 +315,20 @@ export function TicketDetailPage() {
             ) &&
             (() => {
               const payload = (ticket.payload ?? {}) as ServiceTicketPayload
+              if (
+                (ticket.type === 'SERVICE_ADD' || ticket.type === 'SERVICE_RENEW') &&
+                payload.invoiceNumber
+              ) {
+                return (
+                  <Link
+                    to={`/invoices?q=${encodeURIComponent(payload.invoiceNumber)}`}
+                    className="gap-1.5 btn btn-ghost"
+                  >
+                    <span>Xem hóa đơn {payload.invoiceNumber}</span>
+                    <ArrowRight className="size-4 shrink-0" aria-hidden />
+                  </Link>
+                )
+              }
               let executeHref: string | null = null
               if (ticket.type === 'PROJECT_CREATE') {
                 executeHref = `/projects?ticketId=${ticket._id}`

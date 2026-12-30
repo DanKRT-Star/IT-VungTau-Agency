@@ -8,7 +8,7 @@ import { toIdString } from '#utils/ids.js'
 import { buildSearchRegex, getAsString, readSearchQuery } from '#utils/pagination.js'
 import { fail, ok } from '#utils/response.js'
 import { loadActiveLedgerByProject, withFinancials } from '#services/projectService.js'
-import { getActiveProjectEvents } from '#utils/ledger.js'
+import { getActiveProjectEvents } from '#domain/ledger.js'
 import { toPortalProjectDto } from './portalDto.js'
 
 const PORTAL_PROJECT_SELECT = '-websiteDevCost -financialEvents -history -statusHistory -autoPaused -__v'

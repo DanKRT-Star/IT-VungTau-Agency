@@ -9,7 +9,7 @@ import { recordAuditLog } from '#utils/auditLogger.js'
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { formatVnDateKey, parseDeadline } from '#utils/time.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 
 const STATUS_TRANSITIONS = {
   DRAFT: ['ACTIVE', 'CANCELLED'],

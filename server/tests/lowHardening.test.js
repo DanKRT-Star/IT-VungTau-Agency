@@ -6,12 +6,12 @@ import { toPortalChatMessageDto, toPortalConversationDto } from '#modules/chat/c
 import { sanitizeChatBody } from '#modules/chat/chatService.js'
 import { validateEnv } from '#utils/env.js'
 import { isValidPeriodKey } from '#utils/periodKey.js'
-import { getVnMonthRange } from '#utils/kpiMonth.js'
-import { resolveAutoStatus } from '#utils/projectAutoStatus.js'
-import { buildKpiWorkbook } from '#utils/kpiReport.js'
+import { getVnMonthRange } from '#domain/kpiMonth.js'
+import { resolveAutoStatus } from '#domain/projectAutoStatus.js'
+import { buildKpiWorkbook } from '#domain/kpiReport.js'
 import { hashOtp, verifyOtpHash } from '#utils/otp.js'
 import User from '#models/User.js'
-import { roleFromScope } from '#utils/projectAccess.js'
+import { roleFromScope } from '#domain/projectAccess.js'
 
 describe('Low hardening fixes', () => {
   it('masks admin role and staff ObjectIds in portal chat DTOs', () => {

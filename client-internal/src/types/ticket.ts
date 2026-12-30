@@ -1,4 +1,4 @@
-import type { CustomerType } from './customer'
+import type { CustomerType, SupportStaff } from './customer'
 
 export type TicketType =
   | 'PROFILE_CHANGE'
@@ -51,6 +51,7 @@ export interface TicketCustomerRef {
   email?: string
   customerType?: CustomerType
   username?: string
+  supportStaffIds?: Array<SupportStaff | string>
 }
 
 export interface TicketProjectRef {
@@ -86,6 +87,8 @@ export interface ServiceTicketPayload {
   items?: ServiceTicketItemRef[]
   estimatedTotal?: number
   priceDisclaimer?: string
+  invoiceId?: string
+  invoiceNumber?: string
 }
 
 export interface TicketMessageItem {

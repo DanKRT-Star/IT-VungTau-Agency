@@ -13,7 +13,7 @@ import {
   getPresetPermissions,
   hasPermission,
   normalizePermissions,
-} from '../utils/permissions.js'
+} from '#domain/permissions.js'
 import { requirePermission } from '../middlewares/authMiddleware.js'
 
 const user = (role, permissions) => ({ role, ...(permissions ? { permissions } : {}) })

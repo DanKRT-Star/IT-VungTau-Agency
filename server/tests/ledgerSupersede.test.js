@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import mongoose from 'mongoose'
 import FinancialEvent from '../models/FinancialEvent.js'
 import Invoice from '../models/Invoice.js'
-import { buildSupersededEventCopies, filterActiveEvents } from '../utils/ledger.js'
-import { buildPmKpi } from '../utils/staffKpi.js'
+import { buildSupersededEventCopies, filterActiveEvents } from '#domain/ledger.js'
+import { buildPmKpi } from '#domain/staffKpi.js'
 
 test('filterActiveEvents excludes any event pointed to by supersedes across multi-hop chains', () => {
   const events = [

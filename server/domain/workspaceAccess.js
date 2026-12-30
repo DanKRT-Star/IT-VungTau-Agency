@@ -5,7 +5,7 @@ import WorkspaceMember from '#models/WorkspaceMember.js'
 import Project from '#models/Project.js'
 import { fail } from '#utils/response.js'
 import { requirePermission } from '#middlewares/authMiddleware.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 
 // Vai trò của một người trong một workspace:

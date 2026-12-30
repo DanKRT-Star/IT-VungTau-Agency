@@ -646,9 +646,9 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
               <option value="OTHER">Hỗ trợ khác</option>
               <option value="PROFILE_CHANGE">Đổi thông tin khách hàng (Admin duyệt)</option>
               <option value="PROJECT_CREATE">Tạo dự án mới (Admin duyệt)</option>
-              <option value="SERVICE_ADD">Thêm gói dịch vụ (PM Lead / Admin duyệt)</option>
-              <option value="SERVICE_RENEW">Gia hạn gói dịch vụ (PM Lead / Admin duyệt)</option>
-              <option value="SERVICE_CANCEL">Hủy / bỏ hủy gói (PM Lead / Admin duyệt)</option>
+              <option value="SERVICE_ADD">Thêm gói dịch vụ (KT Lead / Admin duyệt)</option>
+              <option value="SERVICE_RENEW">Gia hạn gói dịch vụ (KT Lead / Admin duyệt)</option>
+              <option value="SERVICE_CANCEL">Hủy / bỏ hủy gói (KT Lead / Admin duyệt)</option>
               <option value="INVOICE_PAYMENT">
                 Thanh toán hóa đơn (Kĩ thuật phụ trách / Admin duyệt)
               </option>

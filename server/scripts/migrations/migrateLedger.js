@@ -1,4 +1,4 @@
-// scripts/migrateLedger.js  —  chạy 1 lần:  node scripts/migrateLedger.js
+// scripts/migrations/migrateLedger.js  —  chạy 1 lần:  node scripts/migrations/migrateLedger.js
 // Idempotent: dự án nào đã có sổ cái thì bỏ qua. NHỚ BACKUP DB TRƯỚC.
 // Chạy TRƯỚC khi deploy code mới (xem README.md).
 import mongoose from 'mongoose'
@@ -6,8 +6,8 @@ import Project from '#models/Project.js'
 import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import FinancialEvent from '#models/FinancialEvent.js'
-import { createLegacyFinancialEvents } from '#utils/financials.js'
-import { buildLedgerDocs } from '#utils/ledger.js'
+import { createLegacyFinancialEvents } from '#domain/financials.js'
+import { buildLedgerDocs } from '#domain/ledger.js'
 
 await mongoose.connect(process.env.MONGODB_URI) // chỉnh theo biến môi trường của bạn
 

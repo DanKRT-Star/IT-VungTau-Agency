@@ -62,6 +62,8 @@ export interface ServiceTicketPayload {
   items?: ServiceTicketItemRef[]
   estimatedTotal?: number
   priceDisclaimer?: string
+  invoiceId?: string
+  invoiceNumber?: string
 }
 
 export interface PortalTicketMessage {

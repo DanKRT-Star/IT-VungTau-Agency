@@ -201,7 +201,7 @@ export function AddWorkspaceMemberModal({
             <option value="MEMBER">Thành viên (MEMBER)</option>
             <option value="VIEWER">Chỉ xem (VIEWER)</option>
             <option value="LEAD" disabled={!canBeLead}>
-              Phụ trách / Lead (LEAD){!canBeLead ? ' — chỉ khi tất cả người chọn là PM' : ''}
+              Phụ trách / Lead (LEAD){!canBeLead ? ' — chỉ khi tất cả người chọn là KT' : ''}
             </option>
           </select>
         </label>

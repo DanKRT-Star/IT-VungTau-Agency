@@ -39,6 +39,8 @@ export interface Invoice {
   total: number
   paymentStatus: 'DRAFT' | 'UNPAID' | 'PAID' | 'VOID'
   paidAt?: string | null
+  sourceTicketId?: string | null
+  appliedAt?: string | null
   createdAt: string
   // Chênh lệch sau phiếu điều chỉnh: > 0 còn phải thu, < 0 phải hoàn khách
   balance?: number

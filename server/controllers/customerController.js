@@ -8,10 +8,10 @@ import Project from '#models/Project.js'
 import User from '#models/User.js'
 import OtpChallenge from '#models/OtpChallenge.js'
 import Ticket, { TERMINAL_TICKET_STATUSES } from '#modules/ticket/Ticket.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 import { revokeRemovedSupportStaffFromChat } from '#modules/chat/chatService.js'
-import { getCustomerScope } from '#utils/customerAccess.js'
+import { getCustomerScope } from '#domain/customerAccess.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
@@ -21,7 +21,7 @@ import {
   sameIdSet,
   toIdList,
   validateSupportStaff,
-} from '#utils/supportStaff.js'
+} from '#domain/supportStaff.js'
 import {
   buildPaginationMeta,
   buildSearchRegex,

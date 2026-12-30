@@ -327,8 +327,8 @@ function ProjectEditModalBody({ project, onClose }: Props) {
               <label className="label">Kĩ thuật phụ trách</label>
               <SearchableSelect
                 ariaLabel="Kĩ thuật phụ trách"
-                placeholder="Tìm tên hoặc username PM..."
-                emptyOptionLabel="-- Chưa gán PM --"
+                placeholder="Tìm tên hoặc username kĩ thuật phụ trách..."
+                emptyOptionLabel="-- Chưa gán kĩ thuật phụ trách --"
                 options={pmSelectOptions}
                 value={leadId}
                 onChange={(val) => setLeadId(val)}

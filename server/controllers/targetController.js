@@ -8,9 +8,9 @@ import { resolvePeriodKey } from '#utils/periodKey.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import { normalizeHttpUrl } from '#utils/url.js'
-import { isPeriodInTarget, previousPeriodKey, targetCountFor } from '#utils/targetPeriod.js'
+import { isPeriodInTarget, previousPeriodKey, targetCountFor } from '#domain/targetPeriod.js'
 import { emitTargetsEvent } from '#modules/realtime/socketHub.js'
 
 const actorOf = (req) => ({

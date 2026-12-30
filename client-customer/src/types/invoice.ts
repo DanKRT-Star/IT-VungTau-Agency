@@ -79,6 +79,8 @@ export interface PortalInvoice {
   paidAt?: string | null
   createdAt: string
   balance: number
+  pendingActionType?: 'SERVICE_RENEW' | 'SERVICE_ADD' | null
+  pendingActionApplied?: boolean
   pendingPaymentTicket: PortalPendingPaymentTicket | null
 }
 

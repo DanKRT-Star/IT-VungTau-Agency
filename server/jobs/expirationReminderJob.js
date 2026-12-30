@@ -7,12 +7,13 @@ import {
   sendCustomerExpiringSummaryEmail,
   sendProjectPausedEmail,
 } from '#services/emailService.js'
-import { createChurnEvent } from '#utils/financials.js'
+import { createChurnEvent } from '#domain/financials.js'
 import { toIdString } from '#utils/ids.js'
-import { pickRenewalPricing } from '#utils/renewalPricing.js'
-import { recordLedgerEvents } from '#utils/ledger.js'
+import { pickRenewalPricing } from '#domain/renewalPricing.js'
+import { recordLedgerEvents } from '#domain/ledger.js'
 import { voidUncollectedInvoices } from '#services/invoiceVoidService.js'
-import { applyAutoStatus } from '#utils/projectAutoStatus.js'
+import { applyAutoStatus } from '#domain/projectAutoStatus.js'
+import { calculateEndDate } from '#domain/serviceDates.js'
 import { APP_TIMEZONE, VN_OFFSET_MS } from '#utils/time.js'
 import logger from '#utils/logger.js'
 import { runWithJobLock } from '#utils/jobLock.js'
@@ -27,26 +28,6 @@ const toVnCalendarDayMs = (date) => {
 // Các mốc nhắc (số ngày còn lại). Sắp tăng dần để tìm mốc gần nhất đã chạm tới.
 const REMINDER_MILESTONES = [30, 15, 7, 3, 1]
 const MILESTONES_ASC = [...REMINDER_MILESTONES].sort((a, b) => a - b)
-
-// Cộng tháng theo LỊCH VIỆT NAM, không phụ thuộc múi giờ của server (Render chạy UTC), nên
-// không lệch một ngày ở cuối tháng. Không tràn sang tháng sau: 31/01 + 1 tháng = 28/02 (hoặc 29/02).
-const addMonths = (date, months) => {
-  // Dời +7 giờ để getUTC* đọc ra ngày giờ Việt Nam (xem utils/time.js), tính xong dời ngược lại
-  const shifted = new Date(new Date(date).getTime() + VN_OFFSET_MS)
-  const day = shifted.getUTCDate()
-  shifted.setUTCDate(1)
-  shifted.setUTCMonth(shifted.getUTCMonth() + months)
-  const lastDayOfMonth = new Date(
-    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 0)
-  ).getUTCDate()
-  shifted.setUTCDate(Math.min(day, lastDayOfMonth))
-  return new Date(shifted.getTime() - VN_OFFSET_MS)
-}
-
-const calculateEndDate = (startDate, duration, durationUnit) => {
-  const months = Number(duration) * (durationUnit === 'YEAR' ? 12 : 1)
-  return addMonths(startDate, months)
-}
 
 // Mốc đang "đến hạn" = mốc nhỏ nhất mà số ngày còn lại đã chạm tới.
 // VD còn 12 ngày -> mốc 15; còn 5 ngày -> mốc 7; còn 40 ngày -> null (chưa tới mốc nào).

@@ -6,14 +6,14 @@ import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
 import User from '#models/User.js'
-import { canManageProject } from '#utils/projectAccess.js'
-import { hasPermission } from '#utils/permissions.js'
+import { canManageProject } from '#domain/projectAccess.js'
+import { hasPermission } from '#domain/permissions.js'
 import {
   getWorkspaceScope,
   resolveWorkspaceRole,
   canManageWorkspace,
-} from '#utils/workspaceAccess.js'
-import { ensureBoard, serializeBoard } from '#utils/board.js'
+} from '#domain/workspaceAccess.js'
+import { ensureBoard, serializeBoard } from '#domain/board.js'
 import { sameId } from '#utils/ids.js'
 import { fail, ok, okPaged } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'

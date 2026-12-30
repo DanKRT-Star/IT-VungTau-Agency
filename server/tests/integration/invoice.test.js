@@ -63,13 +63,16 @@ describe('Invoice API', () => {
         assert.ok(body.data.paidAt)
     })
 
-    it('should only let admin unpay, with a reason', async () => {
+    it('should reject reverting a paid invoice back to unpaid', async () => {
         expectStatus(await pay(pm), 200)
         const url = `${URL}/${invoice._id}/payment-status`
 
-        expectStatus(await pm.patch(url, { paymentStatus: 'UNPAID', reason: 'Nhầm' }), 403)
+        expectStatus(await pm.patch(url, { paymentStatus: 'UNPAID', reason: 'Nhầm' }), 400)
         expectStatus(await admin.patch(url, { paymentStatus: 'UNPAID' }), 400)
-        expectStatus(await admin.patch(url, { paymentStatus: 'UNPAID', reason: 'Nhầm' }), 200)
+        expectStatus(await admin.patch(url, { paymentStatus: 'UNPAID', reason: 'Nhầm' }), 400)
+
+        const fresh = await Invoice.findById(invoice._id).lean()
+        assert.equal(fresh.paymentStatus, 'PAID')
     })
 
     it('should return 409 when there is no balance to settle', async () => {

@@ -1,6 +1,6 @@
-import { AlertTriangle, ExternalLink, Pencil, Send, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ExternalLink, Pencil, Send, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { InvoicePaymentTicketModal } from '../components/Invoice/InvoicePaymentTicketModal'
 import { ProfileChangeModal } from '../components/Ticket/ProfileChangeModal'
@@ -254,6 +254,41 @@ export function TicketDetailPage() {
           </div>
         )}
       </div>
+
+      {isServicePayloadType &&
+        (ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD') &&
+        servicePayload?.invoiceNumber && (
+          <div
+            role="status"
+            className={`surface flex flex-wrap items-center justify-between gap-3 p-4 ${
+              ticket.status === 'DONE'
+                ? 'border-success/30 bg-success/8'
+                : 'border-primary/30 bg-primary/8'
+            }`}
+          >
+            <div className="space-y-0.5 text-xs">
+              <p className="text-sm font-semibold text-fg">
+                {ticket.status === 'DONE'
+                  ? `Đã thanh toán & tự động ${ticket.type === 'SERVICE_RENEW' ? 'gia hạn' : 'thêm gói dịch vụ'}`
+                  : `Đã xuất hóa đơn ${servicePayload.invoiceNumber} — chờ thanh toán`}
+              </p>
+              <p className="text-fg-soft">
+                {ticket.status === 'DONE'
+                  ? `Hóa đơn: ${servicePayload.invoiceNumber}. Dịch vụ đã được cập nhật tự động.`
+                  : `Sau khi thanh toán (QR động tự động hoặc QR tĩnh chờ duyệt), hệ thống sẽ tự động ${
+                      ticket.type === 'SERVICE_RENEW' ? 'gia hạn gói' : 'thêm gói vào dự án'
+                    }.`}
+              </p>
+            </div>
+            <Link
+              to={`/invoices?q=${encodeURIComponent(servicePayload.invoiceNumber)}`}
+              className="btn btn-primary shrink-0 gap-1.5"
+            >
+              <span>{ticket.status === 'DONE' ? 'Xem hóa đơn' : 'Đi tới thanh toán'}</span>
+              <ArrowRight className="size-4 shrink-0" aria-hidden />
+            </Link>
+          </div>
+        )}
 
       {isServicePayloadType && servicePayload && (
         <div className="surface space-y-4 p-6">

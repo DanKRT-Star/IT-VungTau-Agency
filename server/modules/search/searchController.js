@@ -9,11 +9,11 @@ import Workspace from '#models/Workspace.js'
 import Ticket from '#modules/ticket/Ticket.js'
 import { buildStaffTicketScopeFilter } from '#modules/ticket/ticketService.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { getCustomerScope } from '#utils/customerAccess.js'
+import { getCustomerScope } from '#domain/customerAccess.js'
 import { buildSearchRegex, readSearchQuery } from '#utils/pagination.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import { fail, ok } from '#utils/response.js'
-import { getWorkspaceScope } from '#utils/workspaceAccess.js'
+import { getWorkspaceScope } from '#domain/workspaceAccess.js'
 
 const GROUP_LIMIT = 5
 const MIN_QUERY_LENGTH = 2

@@ -1,5 +1,5 @@
 import { send } from '#utils/response.js'
-import { getEffectivePermissions } from '#utils/permissions.js'
+import { getEffectivePermissions } from '#domain/permissions.js'
 import User from '#models/User.js'
 import { createPrincipalAuthHandlers } from '#services/principalAuthService.js'
 

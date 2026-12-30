@@ -3,7 +3,7 @@ import sanitizeHtml from 'sanitize-html'
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
 import User from '#models/User.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import {
   chatCustomerRoom,
   chatRoom,

@@ -10,7 +10,7 @@ process.env.ACCESS_TOKEN_SECRET = 'test-access-token-secret'
 process.env.OTP_ENABLED = 'false'
 
 const { default: app } = await import('../app.js')
-const { getPresetPermissions } = await import('../utils/permissions.js')
+const { getPresetPermissions } = await import('#domain/permissions.js')
 
 const model = (name) => mongoose.model(name)
 const oid = () => new mongoose.Types.ObjectId()

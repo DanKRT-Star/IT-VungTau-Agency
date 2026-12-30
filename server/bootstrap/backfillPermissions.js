@@ -1,6 +1,6 @@
 import User from '#models/User.js'
 import JobLock from '#models/JobLock.js'
-import { ROLE_PRESETS, SUPER_ROLE } from '#utils/permissions.js'
+import { ROLE_PRESETS, SUPER_ROLE } from '#domain/permissions.js'
 import logger from '#utils/logger.js'
 
 const TICKET_MIGRATION_ID = 'migration:ticket-permissions-v1'

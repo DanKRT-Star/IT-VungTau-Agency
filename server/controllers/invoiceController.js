@@ -3,12 +3,12 @@ import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
-import Project from '#models/Project.js'
-import { activateDraftProject } from '#services/invoicePaymentService.js'
+import { activateDraftProject, applyPendingTicketAction } from '#services/invoicePaymentService.js'
+import { notifyCustomer, notifyUsers } from '#modules/notification/notificationService.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
-import { findReversibleSettlement } from '#utils/invoiceBalance.js'
+import { findReversibleSettlement } from '#domain/invoiceBalance.js'
 import { fail, ok, okPaged } from '#utils/response.js'
-import { lockInvoice } from '#utils/invoiceLock.js'
+import { lockInvoice } from '#domain/invoiceLock.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
@@ -18,8 +18,8 @@ import {
   parsePagination,
   readSearchQuery,
 } from '#utils/pagination.js'
-import { hasPermission } from '#utils/permissions.js'
-import { isAdminUser } from '#utils/financeRules.js'
+import { hasPermission } from '#domain/permissions.js'
+import { isAdminUser } from '#domain/financeRules.js'
 
 // Người có project.view_all thấy mọi hóa đơn; người khác chỉ thấy hóa đơn do mình phụ trách lúc xuất (leadId snapshot trên hóa đơn,
 // không phụ thuộc dự án còn tồn tại hay không)
@@ -89,13 +89,6 @@ const getInvoiceById = asyncHandler(async (req, res) => {
     balance: balances.get(String(invoice._id)) ?? 0,
   })
 })
-
-const getUnpayError = async (user, reason) => {
-  if (!isAdminUser(user)) {
-    return { status: StatusCodes.FORBIDDEN, message: 'Chỉ quản trị viên được bỏ xác nhận thanh toán' }
-  }
-  return reason ? null : { status: StatusCodes.BAD_REQUEST, message: 'Vui lòng nhập lý do' }
-}
 
 class SettlementError extends Error {
   constructor(status, message) {
@@ -213,13 +206,18 @@ const updatePaymentStatus = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn')
   }
   const { paymentStatus } = req.body || {}
-  if (!['UNPAID', 'PAID'].includes(paymentStatus)) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Trạng thái thanh toán không hợp lệ')
+  if (paymentStatus !== 'PAID') {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      'Chỉ hỗ trợ xác nhận đã thanh toán hóa đơn; không cho phép chuyển về chưa thanh toán.'
+    )
   }
 
   const scope = await getInvoiceScope(req.user)
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
   let invoice
+  let pendingResult = null
   try {
     await mongoose.connection.transaction(async (session) => {
       invoice = await lockInvoice(req.params.id, session, scope)
@@ -229,39 +227,51 @@ const updatePaymentStatus = asyncHandler(async (req, res) => {
       if (previousStatus === 'VOID') {
         throw new SettlementError(StatusCodes.CONFLICT, 'Hóa đơn đã hủy, hãy mở lại dự án nếu cần thu tiền')
       }
-      if (previousStatus === 'DRAFT' && paymentStatus !== 'PAID') {
-        throw new SettlementError(StatusCodes.BAD_REQUEST, 'Hóa đơn nháp chỉ có thể xác nhận đã thu tiền')
-      }
-      if (previousStatus === 'PAID' && paymentStatus === 'UNPAID') {
-        const error = await getUnpayError(req.user, reason)
-        if (error) throw new SettlementError(error.status, error.message)
-        // Khóa ghi document Project để loại write-skew khi hủy dự án chạy song song với PAID -> UNPAID
-        const activeProject = await Project.findOneAndUpdate(
-          { _id: invoice.projectId, status: { $ne: 'CANCELLED' } },
-          { $inc: { __v: 1 } },
-          { session, returnDocument: 'after' }
-        )
-        if (!activeProject) {
-          throw new SettlementError(StatusCodes.CONFLICT, 'Dự án đã hủy, hãy mở lại dự án trước')
-        }
-        if (await InvoiceAdjustment.exists({ invoiceId: invoice._id }).session(session)) {
-          throw new SettlementError(StatusCodes.CONFLICT, 'Hóa đơn đã có phiếu điều chỉnh, không thể chuyển về chưa thanh toán')
-        }
-      }
-      invoice.paymentStatus = paymentStatus
-      invoice.paidAt = paymentStatus === 'PAID' ? new Date() : null
+      const now = new Date()
+      invoice.paymentStatus = 'PAID'
+      invoice.paidAt = now
       await invoice.save({ session })
-      if (paymentStatus === 'PAID' && invoice.sourceType === 'SALE') {
+      pendingResult = await applyPendingTicketAction({
+        invoice,
+        actor: req.user,
+        req,
+        session,
+        now,
+        sourceLabel: 'được xác nhận thanh toán thủ công',
+      })
+      if (invoice.sourceType === 'SALE') {
         await activateDraftProject(invoice, req.user, session)
       }
       await recordAuditLog({ req, session, action: 'INVOICE_PAYMENT_STATUS_UPDATE',
         targetType: 'Invoice', targetId: invoice._id, targetName: invoice.invoiceNumber,
         summary: `Cập nhật thanh toán hóa đơn ${invoice.invoiceNumber}`, reason: reason || null,
-        details: { before: previousStatus, after: paymentStatus } })
+        details: { before: previousStatus, after: 'PAID' } })
     })
   } catch (error) {
     if (error instanceof SettlementError) return fail(res, error.status, error.message)
     throw error
+  }
+
+  if (pendingResult?.completedTicketInfo) {
+    const info = pendingResult.completedTicketInfo
+    await notifyCustomer(info.customerId, {
+      type: 'TICKET_STATUS',
+      title: `Yêu cầu ${info.ticketNumber} đã hoàn thành tự động`,
+      body: info.summaryText,
+      link: `/tickets/${info.ticketId}`,
+    })
+    if (info.createdByType === 'user' && info.createdByUserId) {
+      await notifyUsers(
+        [info.createdByUserId],
+        {
+          type: 'TICKET_STATUS',
+          title: `Ticket ${info.ticketNumber} đã hoàn thành tự động`,
+          body: info.summaryText,
+          link: `/tickets/${info.ticketId}`,
+        },
+        { excludeUserId: req.user._id }
+      )
+    }
   }
 
   return ok(res, invoice)

@@ -35,7 +35,7 @@ type WorkspaceTab = 'board' | 'members'
 const NO_COLUMNS: Set<string> = new Set()
 
 const MEMBER_ROLE_LABEL: Record<WorkspaceMemberRole, string> = {
-  LEAD: 'Phụ trách (PM)',
+  LEAD: 'Phụ trách (KT)',
   MEMBER: 'Thành viên',
   VIEWER: 'Chỉ xem',
 }
@@ -853,7 +853,7 @@ export function BoardDetailPage() {
                               className="field h-8 min-w-36 py-0 text-xs"
                             >
                               <option value="LEAD" disabled={!isPmAccount}>
-                                Phụ trách (PM)
+                                Phụ trách (KT)
                               </option>
                               <option value="MEMBER">Thành viên</option>
                               <option value="VIEWER">Chỉ xem</option>

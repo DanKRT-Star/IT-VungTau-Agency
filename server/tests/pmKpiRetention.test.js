@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import mongoose from 'mongoose'
-import { buildPmKpi } from '../utils/staffKpi.js'
-import { retentionOutcome, buildRenewedDueKeys } from '../utils/retention.js'
+import { buildPmKpi } from '#domain/staffKpi.js'
+import { retentionOutcome, buildRenewedDueKeys } from '#domain/retention.js'
 import { SYSTEM_ACTOR_NAME } from '../utils/constants.js'
 
 const id = () => new mongoose.Types.ObjectId()

@@ -12,12 +12,12 @@ import {
   addVat,
   createRenewalEvent,
   serviceCycleAmounts,
-} from '#utils/financials.js'
-import { getActiveEventsFilter, getActiveProjectEvents } from '#utils/ledger.js'
-import { pickRenewalPricing } from '#utils/renewalPricing.js'
+} from '#domain/financials.js'
+import { getActiveEventsFilter, getActiveProjectEvents } from '#domain/ledger.js'
+import { pickRenewalPricing } from '#domain/renewalPricing.js'
 import { toIdString } from '#utils/ids.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
-import { calculateEndDate } from '#utils/serviceDates.js'
+import { calculateEndDate } from '#domain/serviceDates.js'
 import { formatVnDateKey } from '#utils/time.js'
 import { fail } from '#utils/response.js'
 import { MAX_RENEW_DURATION } from '#utils/constants.js'
@@ -463,6 +463,7 @@ export const applyRenewal = (project, item, duration, now, reason, updatedBy, pr
   const newEnd = calculateEndDate(base, duration, item.durationUnit)
 
   item.renewals.push({
+    ...(pricing.renewalId ? { _id: pricing.renewalId } : {}),
     duration,
     durationUnit: item.durationUnit,
     costPrice: pricing.costPrice,

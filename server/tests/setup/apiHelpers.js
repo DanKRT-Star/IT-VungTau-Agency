@@ -11,7 +11,7 @@ import Customer from '../../models/Customer.js'
 import Supporter from '../../models/Supporter.js'
 import Vendor from '../../models/Vendor.js'
 import Service from '../../models/Service.js'
-import { getPresetPermissions } from '../../utils/permissions.js'
+import { getPresetPermissions } from '#domain/permissions.js'
 import { clearTestDB } from './testDatabase.js'
 
 export const PASSWORD = 'TestPassword123!'

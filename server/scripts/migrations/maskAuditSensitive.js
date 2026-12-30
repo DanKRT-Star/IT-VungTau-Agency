@@ -1,6 +1,6 @@
 // Che CCCD / mã số thuế đã lỡ ghi nguyên văn trong AuditLog.details.changes (chạy một lần).
-//   node scripts/maskAuditSensitive.js          -> chỉ đếm, không sửa
-//   node scripts/maskAuditSensitive.js --apply  -> sửa thật (nên backup collection auditlogs trước)
+//   node scripts/migrations/maskAuditSensitive.js          -> chỉ đếm, không sửa
+//   node scripts/migrations/maskAuditSensitive.js --apply  -> sửa thật (nên backup collection auditlogs trước)
 import 'dotenv/config'
 import mongoose from 'mongoose'
 import AuditLog from '#models/AuditLog.js'

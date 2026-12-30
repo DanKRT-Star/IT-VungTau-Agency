@@ -42,6 +42,10 @@ const invoiceSchema = new mongoose.Schema(
     voidedAt: { type: Date, default: null },
     statusBeforeVoid: { type: String, enum: ['DRAFT', 'UNPAID', null], default: null },
     paidAt: { type: Date, default: null },
+    // Gắn với ticket SERVICE_RENEW / SERVICE_ADD đã duyệt: khi hóa đơn PAID sẽ tự động thực thi đúng một lần
+    sourceTicketId: { type: mongoose.Schema.Types.ObjectId, ref: 'Ticket', default: null, index: true },
+    pendingAction: { type: mongoose.Schema.Types.Mixed, default: null },
+    appliedAt: { type: Date, default: null },
     // Tăng mỗi lần thu / hoàn chênh lệch để hai thao tác đồng thời không cùng ghi
     settlementSeq: { type: Number, default: 0 },
   },
@@ -53,7 +57,14 @@ const invoiceSchema = new mongoose.Schema(
 // Hóa đơn ĐÃ thanh toán (PAID) không bao giờ được sửa nội dung: phải lập phiếu điều chỉnh (InvoiceAdjustment).
 invoiceSchema.pre('save', function () {
   if (this.isNew) return
-  const allowed = new Set(['paymentStatus', 'paidAt', 'voidedAt', 'statusBeforeVoid', 'updatedAt'])
+  const allowed = new Set([
+    'paymentStatus',
+    'paidAt',
+    'voidedAt',
+    'statusBeforeVoid',
+    'appliedAt',
+    'updatedAt',
+  ])
   const illegal = this.modifiedPaths().filter((p) => !allowed.has(p))
   if (illegal.length === 0) return
 

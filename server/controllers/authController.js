@@ -21,7 +21,7 @@ import {
   getPresetPermissions,
   hasPermission,
   normalizePermissions,
-} from '#utils/permissions.js'
+} from '#domain/permissions.js'
 import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {

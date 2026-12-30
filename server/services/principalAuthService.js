@@ -22,7 +22,7 @@ import {
   MAX_PASSWORD_BYTES,
   MIN_PASSWORD_LENGTH,
 } from '#utils/constants.js'
-import { getEffectivePermissions, hasPermission } from '#utils/permissions.js'
+import { getEffectivePermissions, hasPermission } from '#domain/permissions.js'
 import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 import { disconnectSessions } from '#modules/realtime/socketHub.js'
 import {

@@ -11,31 +11,31 @@ import Board from '#models/Board.js'
 import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Ticket, { TERMINAL_TICKET_STATUSES } from '#modules/ticket/Ticket.js'
-import { isAdminUser } from '#utils/financeRules.js'
+import { isAdminUser } from '#domain/financeRules.js'
 import { fail, ok, okMessage } from '#utils/response.js'
-import { getProjectScope, roleFromScope, serializeProject } from '#utils/projectAccess.js'
-import { lockInvoice } from '#utils/invoiceLock.js'
+import { getProjectScope, roleFromScope, serializeProject } from '#domain/projectAccess.js'
+import { lockInvoice } from '#domain/invoiceLock.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
-import { buildDefaultBoard } from '#utils/board.js'
+import { buildDefaultBoard } from '#domain/board.js'
 import {
   buildAddedItemsInvoiceData,
   buildInvoiceAdjustment,
   buildSaleInvoiceData,
   makeAdjustmentNumber,
   makeInvoiceNumber,
-} from '#utils/invoice.js'
+} from '#domain/invoice.js'
 import {
   calculateProjectInvoiceGrossTotal,
   createInitialSaleEvent,
   createServiceSaleEvent,
-} from '#utils/financials.js'
+} from '#domain/financials.js'
 import {
   buildSupersededEventCopies,
   getActiveProjectEvents,
   recordLedgerEvents,
-} from '#utils/ledger.js'
-import { applyAutoStatus } from '#utils/projectAutoStatus.js'
-import { calculateEndDate, resolveServiceItemEndDate } from '#utils/serviceDates.js'
+} from '#domain/ledger.js'
+import { applyAutoStatus } from '#domain/projectAutoStatus.js'
+import { calculateEndDate, resolveServiceItemEndDate } from '#domain/serviceDates.js'
 import { formatVND, unitLabel } from '#utils/format.js'
 import { parseDeadline } from '#utils/time.js'
 import { toIdString } from '#utils/ids.js'
@@ -60,7 +60,7 @@ import { UNCOLLECTED_STATUSES } from '#services/invoiceVoidService.js'
 import { getLinkedWorkspace } from '#services/workspaceService.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { getFinancialEditBlock } from '#utils/financeRules.js'
+import { getFinancialEditBlock } from '#domain/financeRules.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import {
   buildPaginationMeta,
@@ -69,8 +69,8 @@ import {
   parsePagination,
   readSearchQuery,
 } from '#utils/pagination.js'
-import { hasPermission } from '#utils/permissions.js'
-import { getCustomerScope } from '#utils/customerAccess.js'
+import { hasPermission } from '#domain/permissions.js'
+import { getCustomerScope } from '#domain/customerAccess.js'
 import { consumeTicketAtomically, validateTicketForExecution } from '#modules/ticket/ticketGuard.js'
 
 const normalizeWorkspaceName = (value) =>

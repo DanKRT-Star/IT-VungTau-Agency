@@ -165,24 +165,18 @@ export function InvoicePaper({
         >
           Xuất file PDF
         </button>
-        {canUpdatePayment && invoice.paymentStatus !== 'VOID' && (
+        {canUpdatePayment && invoice.paymentStatus !== 'VOID' && !isPaid && (
           <button
             type="button"
             disabled={updatingPayment}
-            onClick={() => onPaymentStatusChange(isPaid ? 'UNPAID' : 'PAID')}
-            className={`inline-flex items-center justify-center rounded-lg border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
-              isPaid
-                ? 'border-warning bg-warning text-warning hover:bg-warning focus-visible:outline-warning'
-                : 'border-success bg-success text-paper hover:bg-success focus-visible:outline-success'
-            }`}
+            onClick={() => onPaymentStatusChange('PAID')}
+            className="inline-flex items-center justify-center rounded-lg border border-success bg-success px-3 py-2 text-sm font-semibold text-paper transition-colors hover:bg-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success disabled:cursor-not-allowed disabled:opacity-50"
           >
             {updatingPayment
               ? 'Đang cập nhật...'
-              : isPaid
-                ? 'Đánh dấu chưa thanh toán'
-                : invoice.paymentStatus === 'DRAFT'
-                  ? 'Xác nhận đã thu tiền'
-                  : 'Đánh dấu đã thanh toán'}
+              : invoice.paymentStatus === 'DRAFT'
+                ? 'Xác nhận đã thu tiền'
+                : 'Đánh dấu đã thanh toán'}
           </button>
         )}
         <button

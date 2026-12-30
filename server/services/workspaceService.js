@@ -4,8 +4,8 @@ import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
 import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
-import { ensureBoard } from '#utils/board.js'
-import { canManageWorkspace } from '#utils/workspaceAccess.js'
+import { ensureBoard } from '#domain/board.js'
+import { canManageWorkspace } from '#domain/workspaceAccess.js'
 
 // Hàm dùng chung cho các controller của workspace và cho phía dự án (tạo dự án kèm workspace...).
 

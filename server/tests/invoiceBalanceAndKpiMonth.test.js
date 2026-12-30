@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { computeInvoiceBalance, findReversibleSettlement } from '../utils/invoiceBalance.js'
-import { getVnMonthKey, getVnMonthRange } from '../utils/kpiMonth.js'
-import { buildPmKpi } from '../utils/staffKpi.js'
+import { computeInvoiceBalance, findReversibleSettlement } from '#domain/invoiceBalance.js'
+import { getVnMonthKey, getVnMonthRange } from '#domain/kpiMonth.js'
+import { buildPmKpi } from '#domain/staffKpi.js'
 
 const invoice = { total: 10_000_000, paymentStatus: 'PAID' }
 const adj = (day, total, delta, paymentStatus = 'UNPAID') => ({

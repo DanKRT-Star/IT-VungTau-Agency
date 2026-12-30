@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import mongoose from 'mongoose'
 import { resolveCatalogItems } from '../services/projectService.js'
-import { buildSupersededEventCopies } from '../utils/ledger.js'
+import { buildSupersededEventCopies } from '#domain/ledger.js'
 
 const id = () => new mongoose.Types.ObjectId()
 

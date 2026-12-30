@@ -392,7 +392,7 @@ export function CardDetailModal({
               Trao đổi trong thẻ ({comments.length})
             </h3>
             <p className="mt-0.5 text-[11px] text-fg-muted">
-              Dành cho thành viên trong thẻ, PM và Admin trao đổi.
+              Dành cho thành viên trong thẻ, kĩ thuật phụ trách và Admin trao đổi.
             </p>
 
             <div className="scroll-dark mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
@@ -462,7 +462,7 @@ export function CardDetailModal({
               </form>
             ) : (
               <p className="mt-3 rounded-xl bg-surface/70 p-2.5 text-[11px] text-fg-muted">
-                Bạn cần được gán vào thẻ (hoặc là PM/Admin) để tham gia trao đổi.
+                Bạn cần được gán vào thẻ (hoặc là KT/Admin) để tham gia trao đổi.
               </p>
             )}
           </div>

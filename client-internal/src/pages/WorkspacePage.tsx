@@ -243,7 +243,7 @@ export function WorkspacePage() {
               {!hasFilter
                 ? canAccessAllWorkspaces
                   ? 'Chưa có workspace nào.'
-                  : 'Bạn chưa phụ trách hoặc được mời vào workspace nào. Hãy nhờ PM hoặc Admin thêm bạn vào workspace.'
+                  : 'Bạn chưa phụ trách hoặc được mời vào workspace nào. Hãy nhờ kĩ thuật phụ trách hoặc Admin thêm bạn vào workspace.'
                 : 'Không tìm thấy workspace phù hợp với tìm kiếm hoặc bộ lọc.'}
             </div>
           ) : (
