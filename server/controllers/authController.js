@@ -53,6 +53,14 @@ const toStaffUser = (user) => ({
   createdAt: user.createdAt,
 })
 
+const toStaffOptionUser = (user) => ({
+  _id: user._id,
+  displayName: user.displayName,
+  role: user.role,
+  isActive: user.isActive,
+  canBeLead: hasPermission(user, 'project.lead'),
+})
+
 const countManagedProjects = (userId) =>
   Project.countDocuments({ leadId: userId, archivedAt: null })
 
@@ -94,9 +102,7 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
   if (regex) {
     const orConditions = [
       { displayName: regex },
-      { username: regex },
-      { email: regex },
-      ...(isAdmin ? [{ phone: regex }] : []),
+      ...(isAdmin ? [{ username: regex }, { email: regex }, { phone: regex }] : []),
     ]
     const matchingRoles = STAFF_ROLES.filter(
       (role) => regex.test(role) || regex.test(STAFF_ROLE_SEARCH_LABELS[role])
@@ -107,8 +113,11 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
     filter.$or = orConditions
   }
 
+  const selectFields = isAdmin
+    ? '_id username email displayName phone role permissions isActive twoFactorEnabled createdAt'
+    : '_id displayName role permissions isActive'
   const listQuery = User.find(filter)
-    .select('_id username email displayName phone role permissions isActive createdAt')
+    .select(selectFields)
     .sort({ createdAt: -1, _id: -1 })
   if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
 
@@ -118,35 +127,50 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
   ])
 
   return send(res, {
-    users: users.map(isAdmin ? toStaffUser : toPublicUser),
+    users: users.map(isAdmin ? toStaffUser : toStaffOptionUser),
     pagination: buildPaginationMeta(paging, total),
   })
 })
 
 const createStaffAccount = asyncHandler(async (req, res) => {
-  const { username, password, email, displayName, role = 'dev', phone, permissions } = req.body
+  const { username, password, email, displayName, role = 'dev', phone, permissions } = req.body ?? {}
 
-  if (!username || !password || !email || !displayName) {
+  if (
+    typeof username !== 'string' ||
+    typeof password !== 'string' ||
+    typeof email !== 'string' ||
+    typeof displayName !== 'string' ||
+    !username.trim() ||
+    !password ||
+    !email.trim() ||
+    !displayName.trim()
+  ) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập đầy đủ thông tin bắt buộc.')
   }
-  if (String(password).length < MIN_PASSWORD_LENGTH) {
+  if (phone !== undefined && phone !== null && typeof phone !== 'string') {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Số điện thoại không hợp lệ.')
+  }
+  if (typeof role !== 'string') {
+    return fail(res, StatusCodes.BAD_REQUEST, ROLE_ERROR_MESSAGE)
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
     return fail(
       res,
       StatusCodes.BAD_REQUEST,
       `Mật khẩu phải có ít nhất ${MIN_PASSWORD_LENGTH} ký tự.`
     )
   }
-  if (Buffer.byteLength(String(password), 'utf8') > MAX_PASSWORD_BYTES) {
+  if (Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Mật khẩu quá dài.')
   }
-  if (!EMAIL_PATTERN.test(String(email).trim())) {
+  if (!EMAIL_PATTERN.test(email.trim())) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Email không hợp lệ.')
   }
 
-  const normalizedUsername = String(username).trim().toLowerCase()
-  const normalizedEmail = String(email).trim().toLowerCase()
-  const normalizedPhone = phone ? String(phone).trim() || undefined : undefined
-  const normalizedRole = String(role).trim().toLowerCase()
+  const normalizedUsername = username.trim().toLowerCase()
+  const normalizedEmail = email.trim().toLowerCase()
+  const normalizedPhone = phone ? phone.trim() || undefined : undefined
+  const normalizedRole = role.trim().toLowerCase()
   if (!STAFF_ROLES.includes(normalizedRole)) {
     return fail(res, StatusCodes.BAD_REQUEST, ROLE_ERROR_MESSAGE)
   }

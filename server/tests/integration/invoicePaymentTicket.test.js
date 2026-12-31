@@ -7,6 +7,7 @@ import Invoice from '../../models/Invoice.js'
 import InvoiceAdjustment from '../../models/InvoiceAdjustment.js'
 import InvoiceSettlement from '../../models/InvoiceSettlement.js'
 import Project from '../../models/Project.js'
+import User from '../../models/User.js'
 import Ticket from '../../modules/ticket/Ticket.js'
 import TicketMessage from '../../modules/ticket/TicketMessage.js'
 import {
@@ -402,16 +403,19 @@ describe('Portal Invoices & INVOICE_PAYMENT Ticket API', () => {
       201
     ).data
 
-    // Thanh toán thủ công trước khi duyệt ticket -> duyệt ticket phải báo 409
+    // Thanh toán thủ công trước khi duyệt ticket -> ticket tự động đóng DONE (M5), duyệt lại trả 400
     expectStatus(
       await admin.patch(`/api/v1/invoices/${unpaidInv._id}/payment-status`, {
         paymentStatus: 'PAID',
       }),
       200
     )
+    const closedTicket = await Ticket.findById(ticket1._id).lean()
+    assert.equal(closedTicket.status, 'DONE')
+    assert.ok(closedTicket.usedAt)
     expectStatus(
       await admin.patch(`/api/v1/tickets/${ticket1._id}/status`, { status: 'APPROVED' }),
-      409
+      400
     )
 
     // Tạo hóa đơn đã thanh toán kèm phiếu điều chỉnh tăng 500.000
@@ -584,5 +588,152 @@ describe('Portal Invoices & INVOICE_PAYMENT Ticket API', () => {
       403
     )
     expectStatus(await admin.get('/api/v1/tickets/eligible-invoices?customerId=bad-id'), 400)
+  })
+
+  it('guards stale expectedAmount/mismatched amount (M4), duplicate active index (M5), self-pay bypass (M6), and invoice.update_payment route access', async () => {
+    const { invoice: staleInv } = await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      invoiceNumber: 'INV-M4-01',
+      paymentStatus: 'UNPAID',
+      total: 2_000_000,
+    })
+
+    // M4: amount khác invoice.total không có ghi chú xác nhận -> 409
+    const partialTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'INVOICE_PAYMENT',
+        title: 'Chuyển thiếu INV-M4-01',
+        payload: {
+          invoiceId: String(staleInv._id),
+          paymentMethod: 'CASH',
+          amount: 1_500_000,
+        },
+      }),
+      201
+    ).data
+    expectStatus(
+      await admin.patch(`/api/v1/tickets/${partialTk._id}/status`, { status: 'APPROVED' }),
+      409
+    )
+    // Giả lập hóa đơn đổi giá sau lúc tạo ticket -> expectedAmount lệch -> 409 kể cả có ghi chú
+    const staleDoc = await Invoice.findById(staleInv._id)
+    staleDoc.total = 2_500_000
+    staleDoc.$locals.allowProjectCorrection = true
+    await staleDoc.save()
+    expectStatus(
+      await admin.patch(`/api/v1/tickets/${partialTk._id}/status`, {
+        status: 'APPROVED',
+        reviewNote: 'Cố duyệt khi giá đã đổi',
+      }),
+      409
+    )
+
+    // M5: tạo song song 2 ticket INVOICE_PAYMENT cùng hóa đơn -> unique partial index chặn chỉ 1 thành công
+    const { invoice: dupInv } = await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      invoiceNumber: 'INV-M5-01',
+      paymentStatus: 'UNPAID',
+      total: 1_000_000,
+    })
+    const [r1, r2] = await Promise.all([
+      portalA.post('/api/v1/portal/tickets', {
+        type: 'INVOICE_PAYMENT',
+        title: 'Race 1',
+        payload: { invoiceId: String(dupInv._id), paymentMethod: 'CASH', amount: 1_000_000 },
+      }),
+      portalA.post('/api/v1/portal/tickets', {
+        type: 'INVOICE_PAYMENT',
+        title: 'Race 2',
+        payload: { invoiceId: String(dupInv._id), paymentMethod: 'CASH', amount: 1_000_000 },
+      }),
+    ])
+    assert.deepEqual([r1.status, r2.status].sort((a, b) => a - b), [201, 409])
+
+    // M6: pmA tự tạo ticket INVOICE_PAYMENT thì không được tự gọi PATCH /invoices/:id/payment-status
+    const { invoice: selfInv } = await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      invoiceNumber: 'INV-M6-01',
+      paymentStatus: 'UNPAID',
+      total: 1_200_000,
+    })
+    expectStatus(
+      await pmA.post('/api/v1/tickets', {
+        type: 'INVOICE_PAYMENT',
+        customerId: String(customerA._id),
+        title: 'PM tạo hộ INV-M6-01',
+        payload: { invoiceId: String(selfInv._id), paymentMethod: 'CASH', amount: 1_200_000 },
+      }),
+      201
+    )
+    expectStatus(
+      await pmA.patch(`/api/v1/invoices/${selfInv._id}/payment-status`, { paymentStatus: 'PAID' }),
+      403
+    )
+
+    // M6 cũng chặn settlement dương nếu chính người tạo ticket đang chờ gọi thẳng
+    const { project: balProj, invoice: balInv } = await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      projectStatus: 'ACTIVE',
+      invoiceNumber: 'INV-M6-BAL',
+      paymentStatus: 'PAID',
+      total: 1_000_000,
+    })
+    await InvoiceAdjustment.create({
+      adjustmentNumber: 'ADJ-M6-BAL',
+      invoiceId: balInv._id,
+      invoiceNumber: balInv.invoiceNumber,
+      projectId: balProj._id,
+      projectName: balProj.projectName,
+      leadId: pmA.user._id,
+      customerId: customerA._id,
+      reason: 'Phụ thu',
+      before: { subtotal: 1_000_000, discountAmount: 0, vatAmount: 0, total: 1_000_000 },
+      after: { subtotal: 1_200_000, discountAmount: 0, vatAmount: 0, total: 1_200_000 },
+      delta: { subtotal: 200_000, discountAmount: 0, vatAmount: 0, total: 200_000 },
+    })
+    expectStatus(
+      await pmA.post('/api/v1/tickets', {
+        type: 'INVOICE_PAYMENT',
+        customerId: String(customerA._id),
+        title: 'PM tạo hộ chênh lệch',
+        payload: { invoiceId: String(balInv._id), paymentMethod: 'CASH', amount: 200_000 },
+      }),
+      201
+    )
+    expectStatus(
+      await pmA.post(`/api/v1/invoices/${balInv._id}/settlements`, { expectedAmount: 200_000 }),
+      403
+    )
+
+    // LOW ticketRoutes: user chỉ có ticket.view + ticket.view_all + invoice.update_payment + project.view_all vẫn duyệt được INVOICE_PAYMENT
+    const approver = await loginAs('dev')
+    await User.updateOne(
+      { _id: approver.user._id },
+      { $set: { permissions: ['ticket.view', 'ticket.view_all', 'invoice.update_payment', 'project.view_all'] } }
+    )
+    const { invoice: routeInv } = await createProjectAndInvoice({
+      customer: customerA,
+      leadId: pmA.user._id,
+      invoiceNumber: 'INV-ROUTE-01',
+      paymentStatus: 'UNPAID',
+      total: 500_000,
+    })
+    const routeTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'INVOICE_PAYMENT',
+        title: 'Duyệt bằng invoice.update_payment',
+        payload: { invoiceId: String(routeInv._id), paymentMethod: 'CASH', amount: 500_000 },
+      }),
+      201
+    ).data
+    const approvedByCustom = expectStatus(
+      await approver.patch(`/api/v1/tickets/${routeTk._id}/status`, { status: 'APPROVED' }),
+      200
+    ).data
+    assert.equal(approvedByCustom.status, 'DONE')
   })
 })

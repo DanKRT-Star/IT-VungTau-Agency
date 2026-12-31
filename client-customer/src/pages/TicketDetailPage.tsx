@@ -20,12 +20,17 @@ import type {
   TicketStatus,
 } from '../types/ticket'
 import { getApiErrorMessage } from '../utils/apiError'
-import { formatDate, formatVND, unitLabel } from '../utils/format'
+import { formatDate, formatDateTime, formatVND, unitLabel } from '../utils/format'
+import { isSafeHttpUrl } from '../utils/url'
 
 const TERMINAL_STATUSES: TicketStatus[] = ['DONE', 'REJECTED', 'CANCELLED']
 
 export function TicketDetailPage() {
   const { id: ticketId } = useParams<{ id: string }>()
+  return <TicketDetailContent key={ticketId ?? ''} ticketId={ticketId} />
+}
+
+function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
   const navigate = useNavigate()
   const customer = usePortalAuthStore((s) => s.customer)
   const refreshProfile = usePortalAuthStore((s) => s.refreshProfile)
@@ -151,6 +156,7 @@ export function TicketDetailPage() {
       : null
   const isServicePayloadType = [
     'PROJECT_CREATE',
+    'PROJECT_CANCEL',
     'SERVICE_ADD',
     'SERVICE_RENEW',
     'SERVICE_CANCEL',
@@ -176,6 +182,7 @@ export function TicketDetailPage() {
           {canEditProfileRequest && (
             <button
               type="button"
+              disabled={submitting}
               onClick={() => setShowEditProfile(true)}
               className="btn btn-ghost"
             >
@@ -186,6 +193,7 @@ export function TicketDetailPage() {
           {canEditPaymentRequest && (
             <button
               type="button"
+              disabled={submitting}
               onClick={() => setShowEditPayment(true)}
               className="btn btn-ghost"
             >
@@ -257,36 +265,48 @@ export function TicketDetailPage() {
 
       {isServicePayloadType &&
         (ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD') &&
-        servicePayload?.invoiceNumber && (
+        servicePayload?.invoiceNumber &&
+        (ticket.status === 'APPROVED' ||
+          ticket.status === 'DONE' ||
+          ticket.status === 'CANCELLED' ||
+          ticket.status === 'REJECTED') && (
           <div
             role="status"
             className={`surface flex flex-wrap items-center justify-between gap-3 p-4 ${
               ticket.status === 'DONE'
                 ? 'border-success/30 bg-success/8'
-                : 'border-primary/30 bg-primary/8'
+                : ticket.status === 'APPROVED'
+                  ? 'border-primary/30 bg-primary/8'
+                  : 'border-line bg-subtle/50'
             }`}
           >
             <div className="space-y-0.5 text-xs">
               <p className="text-sm font-semibold text-fg">
                 {ticket.status === 'DONE'
                   ? `Đã thanh toán & tự động ${ticket.type === 'SERVICE_RENEW' ? 'gia hạn' : 'thêm gói dịch vụ'}`
-                  : `Đã xuất hóa đơn ${servicePayload.invoiceNumber} — chờ thanh toán`}
+                  : ticket.status === 'APPROVED'
+                    ? `Đã xuất hóa đơn ${servicePayload.invoiceNumber} — chờ thanh toán`
+                    : `Hóa đơn ${servicePayload.invoiceNumber} đã bị hủy`}
               </p>
               <p className="text-fg-soft">
                 {ticket.status === 'DONE'
                   ? `Hóa đơn: ${servicePayload.invoiceNumber}. Dịch vụ đã được cập nhật tự động.`
-                  : `Sau khi thanh toán (QR động tự động hoặc QR tĩnh chờ duyệt), hệ thống sẽ tự động ${
-                      ticket.type === 'SERVICE_RENEW' ? 'gia hạn gói' : 'thêm gói vào dự án'
-                    }.`}
+                  : ticket.status === 'APPROVED'
+                    ? `Sau khi thanh toán (QR động tự động hoặc QR tĩnh chờ duyệt), hệ thống sẽ tự động ${
+                        ticket.type === 'SERVICE_RENEW' ? 'gia hạn gói' : 'thêm gói vào dự án'
+                      }.`
+                    : 'Yêu cầu đã bị hủy/từ chối nên hóa đơn liên kết không còn hiệu lực thanh toán.'}
               </p>
             </div>
-            <Link
-              to={`/invoices?q=${encodeURIComponent(servicePayload.invoiceNumber)}`}
-              className="btn btn-primary shrink-0 gap-1.5"
-            >
-              <span>{ticket.status === 'DONE' ? 'Xem hóa đơn' : 'Đi tới thanh toán'}</span>
-              <ArrowRight className="size-4 shrink-0" aria-hidden />
-            </Link>
+            {(ticket.status === 'APPROVED' || ticket.status === 'DONE') && (
+              <Link
+                to={`/invoices?q=${encodeURIComponent(servicePayload.invoiceNumber)}`}
+                className="btn btn-primary shrink-0 gap-1.5"
+              >
+                <span>{ticket.status === 'DONE' ? 'Xem hóa đơn' : 'Đi tới thanh toán'}</span>
+                <ArrowRight className="size-4 shrink-0" aria-hidden />
+              </Link>
+            )}
           </div>
         )}
 
@@ -337,9 +357,32 @@ export function TicketDetailPage() {
             </div>
           )}
 
+          {ticket.type === 'PROJECT_CANCEL' && (
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-subtle/40 p-4 text-sm sm:grid-cols-2">
+              <div>
+                <span className="text-xs text-fg-muted">Dự án yêu cầu hủy</span>
+                <div className="mt-0.5 font-medium text-fg">
+                  {servicePayload.projectName || ticket.project?.projectName || '-'}
+                </div>
+              </div>
+              <div>
+                <span className="text-xs text-fg-muted">Số gói dịch vụ đã ghi nhận</span>
+                <div className="mt-0.5 font-medium text-fg tabular-nums">
+                  {typeof servicePayload.itemCount === 'number' ? servicePayload.itemCount : '-'}
+                </div>
+              </div>
+              {servicePayload.reason && (
+                <div className="sm:col-span-2">
+                  <span className="text-xs text-fg-muted">Lý do khách gửi</span>
+                  <div className="mt-0.5 text-fg-soft">{servicePayload.reason}</div>
+                </div>
+              )}
+            </div>
+          )}
+
           {Array.isArray(servicePayload.items) && servicePayload.items.length > 0 && (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full min-w-120 text-left text-sm">
                 <thead className="border-b border-line bg-subtle text-xs text-fg-muted">
                   <tr>
                     <th className="px-3 py-2 font-medium">Gói dịch vụ</th>
@@ -385,6 +428,7 @@ export function TicketDetailPage() {
           )}
 
           {ticket.type !== 'SERVICE_CANCEL' &&
+            ticket.type !== 'PROJECT_CANCEL' &&
             typeof servicePayload.estimatedTotal === 'number' && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-subtle/40 px-4 py-3 text-sm">
                 <span className="text-fg-soft">Tổng tạm tính</span>
@@ -432,9 +476,7 @@ export function TicketDetailPage() {
             <div>
               <dt className="text-xs text-fg-muted">Thời gian thanh toán</dt>
               <dd className="mt-0.5 text-fg-soft">
-                {paymentPayload.paidAt
-                  ? new Date(paymentPayload.paidAt).toLocaleString('vi-VN')
-                  : '-'}
+                {formatDateTime(paymentPayload.paidAt)}
               </dd>
             </div>
             <div>
@@ -462,15 +504,21 @@ export function TicketDetailPage() {
               <div className="sm:col-span-2 lg:col-span-3">
                 <dt className="text-xs text-fg-muted">Link biên lai</dt>
                 <dd className="mt-0.5">
-                  <a
-                    href={paymentPayload.proofUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 break-all text-xs font-medium text-primary hover:underline"
-                  >
-                    <span>{paymentPayload.proofUrl}</span>
-                    <ExternalLink className="size-3.5 shrink-0" aria-hidden />
-                  </a>
+                  {isSafeHttpUrl(paymentPayload.proofUrl) ? (
+                    <a
+                      href={paymentPayload.proofUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 break-all text-xs font-medium text-primary hover:underline"
+                    >
+                      <span>{paymentPayload.proofUrl}</span>
+                      <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+                    </a>
+                  ) : (
+                    <span className="break-all text-xs text-fg-soft">
+                      {paymentPayload.proofUrl}
+                    </span>
+                  )}
                 </dd>
               </div>
             )}
@@ -482,7 +530,7 @@ export function TicketDetailPage() {
         <div className="surface space-y-3 p-6">
           <h2 className="text-base font-semibold text-fg">Thông tin đề xuất thay đổi</h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full min-w-120 text-left text-sm">
               <thead className="border-b border-line bg-subtle text-xs text-fg-muted">
                 <tr>
                   <th className="px-3 py-2 font-medium">Trường thông tin</th>
@@ -547,6 +595,8 @@ export function TicketDetailPage() {
           >
             <textarea
               rows={3}
+              maxLength={4000}
+              aria-label="Nội dung phản hồi"
               value={messageBody}
               onChange={(e) => setMessageBody(e.target.value)}
               placeholder="Nhập phản hồi hoặc thông tin bổ sung..."

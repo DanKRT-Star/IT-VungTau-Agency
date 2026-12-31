@@ -1,6 +1,7 @@
-import { Send, Trash2, X } from 'lucide-react'
+import { Send, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { PortalModal } from '../PortalModal'
 import { portalService } from '../../services/portalService'
 import { portalTicketService } from '../../services/portalTicketService'
 import type { PortalCatalogPackage, PortalCatalogService, PortalProject } from '../../types/portal'
@@ -13,10 +14,12 @@ import {
   isValidFullDomain,
 } from '../../utils/domain'
 import { formatVND, unitLabel } from '../../utils/format'
+import { getActiveItemsBlockingProjectCancel } from '../../utils/ticket'
 import { PortalPackagePicker } from './PortalPackagePicker'
 
 export type ServiceTicketRequestType =
   | 'PROJECT_CREATE'
+  | 'PROJECT_CANCEL'
   | 'SERVICE_ADD'
   | 'SERVICE_RENEW'
   | 'SERVICE_CANCEL'
@@ -33,6 +36,7 @@ interface Props {
 
 const DEFAULT_TITLES: Record<ServiceTicketRequestType, string> = {
   PROJECT_CREATE: 'Yêu cầu tạo dự án mới',
+  PROJECT_CANCEL: 'Yêu cầu hủy dự án',
   SERVICE_ADD: 'Yêu cầu thêm gói dịch vụ',
   SERVICE_RENEW: 'Yêu cầu gia hạn gói dịch vụ',
   SERVICE_CANCEL: 'Yêu cầu hủy gói dịch vụ',
@@ -74,6 +78,7 @@ export function ServiceTicketRequestModal({
   const [loadingData, setLoadingData] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [nowMs] = useState(() => Date.now())
 
   useEffect(() => {
     let active = true
@@ -143,17 +148,57 @@ export function ServiceTicketRequestModal({
     [projects, projectId]
   )
 
+  const projectCancelBlockedItems = useMemo(
+    () =>
+      selectedProject && type === 'PROJECT_CANCEL' && selectedProject.status !== 'DRAFT'
+        ? getActiveItemsBlockingProjectCancel(selectedProject.serviceItems, nowMs)
+        : [],
+    [selectedProject, type, nowMs]
+  )
+
+  const projectCancelStatusError = useMemo(() => {
+    if (!selectedProject || type !== 'PROJECT_CANCEL') return null
+    if (selectedProject.status === 'CANCELLED') return 'Dự án này đã bị hủy trước đó.'
+    if (selectedProject.status === 'COMPLETED') {
+      return 'Dự án đã hoàn thành, không thể gửi yêu cầu hủy.'
+    }
+    return null
+  }, [selectedProject, type])
+
+  const canSubmitProjectCancel =
+    type !== 'PROJECT_CANCEL' ||
+    (Boolean(selectedProject) &&
+      !projectCancelStatusError &&
+      projectCancelBlockedItems.length === 0)
+
+  const selectableProjects = useMemo(() => {
+    if (type === 'PROJECT_CANCEL') {
+      return projects.filter((p) => p.status !== 'CANCELLED' && p.status !== 'COMPLETED')
+    }
+    if (type === 'SERVICE_ADD' || type === 'SERVICE_RENEW') {
+      return projects.filter((p) => p.status !== 'CANCELLED' && p.status !== 'DRAFT')
+    }
+    if (type === 'SERVICE_CANCEL') {
+      return projects.filter((p) => p.status !== 'CANCELLED')
+    }
+    return projects
+  }, [projects, type])
+
   const eligibleItems = useMemo(() => {
     if (!selectedProject) return []
     if (type === 'SERVICE_RENEW') {
-      return selectedProject.serviceItems.filter((i) => i.status !== 'CANCELLED')
+      return selectedProject.serviceItems.filter(
+        (i) => i.status !== 'CANCELLED' && i.status !== 'PENDING_PAYMENT'
+      )
     }
     if (type === 'SERVICE_CANCEL') {
       return cancelAction === 'UNDO_CANCEL'
         ? selectedProject.serviceItems.filter(
             (i) => i.cancelAtEnd && ['ACTIVE', 'EXPIRING_SOON'].includes(i.status)
           )
-        : selectedProject.serviceItems.filter((i) => i.status !== 'CANCELLED')
+        : selectedProject.serviceItems.filter(
+            (i) => i.status !== 'CANCELLED' && i.status !== 'PENDING_PAYMENT'
+          )
     }
     return []
   }, [selectedProject, type, cancelAction])
@@ -308,9 +353,29 @@ export function ServiceTicketRequestModal({
           items: catalogItems,
         }
       }
+    } else if (type === 'PROJECT_CANCEL') {
+      if (!selectedProject) {
+        setError('Vui lòng chọn dự án cần yêu cầu hủy.')
+        return
+      }
+      if (projectCancelStatusError) {
+        setError(projectCancelStatusError)
+        return
+      }
+      if (projectCancelBlockedItems.length > 0) {
+        setError(
+          `Chỉ có thể hủy dự án khi tất cả gói dịch vụ đã được hủy hoặc hết hạn. Hiện còn ${projectCancelBlockedItems.length} gói chưa kết thúc.`
+        )
+        return
+      }
+      payload = description.trim() ? { reason: description.trim() } : {}
     } else if (type === 'SERVICE_ADD') {
       if (!projectId) {
         setError('Vui lòng chọn dự án cần thêm gói dịch vụ.')
+        return
+      }
+      if (catalogItems.length === 0) {
+        setError('Vui lòng chọn ít nhất một gói dịch vụ cần thêm.')
         return
       }
       payload = { items: catalogItems }
@@ -364,30 +429,14 @@ export function ServiceTicketRequestModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-canvas/75 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
+    <PortalModal
+      title="Gửi yêu cầu dự án / gói dịch vụ"
+      description="Yêu cầu của bạn sẽ được đội ngũ xem xét và duyệt trước khi thực hiện."
+      maxWidth="max-w-4xl"
+      busy={submitting}
+      onClose={onClose}
+      bodyClassName="p-6"
     >
-      <div className="surface my-8 max-h-[90vh] w-full max-w-4xl overflow-y-auto p-6 shadow-2xl">
-        <div className="mb-4 flex items-start justify-between gap-4 border-b border-line pb-3">
-          <div>
-            <h2 className="text-base font-semibold text-fg">Gửi yêu cầu dự án / gói dịch vụ</h2>
-            <p className="mt-1 text-xs text-fg-muted">
-              Yêu cầu của bạn sẽ được đội ngũ xem xét và duyệt trước khi thực hiện.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="btn btn-ghost"
-            aria-label="Đóng"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {error && (
             <div role="alert" className="alert-error py-2 text-xs">
@@ -410,6 +459,7 @@ export function ServiceTicketRequestModal({
                 <option value="SERVICE_ADD">Thêm gói dịch vụ</option>
                 <option value="SERVICE_RENEW">Gia hạn gói dịch vụ</option>
                 <option value="SERVICE_CANCEL">Hủy / rút hủy gói dịch vụ</option>
+                <option value="PROJECT_CANCEL">Yêu cầu hủy dự án</option>
               </select>
             </div>
 
@@ -429,7 +479,7 @@ export function ServiceTicketRequestModal({
                   className="field"
                 >
                   <option value="">-- Chọn dự án --</option>
-                  {projects.map((p) => (
+                  {selectableProjects.map((p) => (
                     <option key={p._id} value={p._id}>
                       {p.projectName}
                     </option>
@@ -637,8 +687,13 @@ export function ServiceTicketRequestModal({
                       id="portal-dev-fee"
                       type="number"
                       min={0}
+                      max={100_000_000_000}
                       value={proposedDevFee}
-                      onChange={(e) => setProposedDevFee(Math.max(0, Number(e.target.value) || 0))}
+                      onChange={(e) =>
+                        setProposedDevFee(
+                          Math.min(100_000_000_000, Math.max(0, Number(e.target.value) || 0))
+                        )
+                      }
                       className="field tabular-nums"
                     />
                   </div>
@@ -691,6 +746,7 @@ export function ServiceTicketRequestModal({
                             type="number"
                             min={1}
                             max={120}
+                            aria-label={`Thời lượng gói ${displayName}`}
                             value={entry.duration}
                             onChange={(e) => {
                               const val = Math.min(
@@ -741,6 +797,7 @@ export function ServiceTicketRequestModal({
                 </h3>
                 {type === 'SERVICE_CANCEL' && (
                   <select
+                    aria-label="Hành động hủy gói"
                     value={cancelAction}
                     onChange={(e) => {
                       const next = e.target.value as 'CANCEL' | 'UNDO_CANCEL'
@@ -794,13 +851,17 @@ export function ServiceTicketRequestModal({
                               type="number"
                               min={1}
                               max={120}
+                              aria-label={`Số kỳ gia hạn ${item.packageName}`}
                               value={sel.duration}
                               onChange={(e) =>
                                 setItemSelections((prev) => ({
                                   ...prev,
                                   [item._id]: {
                                     ...sel,
-                                    duration: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                                    duration: Math.min(
+                                      120,
+                                      Math.max(1, Math.floor(Number(e.target.value) || 1))
+                                    ),
                                   },
                                 }))
                               }
@@ -820,7 +881,52 @@ export function ServiceTicketRequestModal({
             </div>
           )}
 
-          {type !== 'SERVICE_CANCEL' && (
+          {type === 'PROJECT_CANCEL' && selectedProject && (
+            <div className="space-y-2 rounded-xl border border-line bg-subtle/40 p-4 text-xs">
+              <h3 className="text-xs font-semibold tracking-wider text-fg-soft uppercase">
+                Điều kiện hủy dự án: {selectedProject.projectName}
+              </h3>
+              {projectCancelStatusError ? (
+                <div role="alert" className="alert-error py-2 text-xs">
+                  {projectCancelStatusError}
+                </div>
+              ) : projectCancelBlockedItems.length > 0 ? (
+                <div role="alert" className="alert-warning space-y-1.5 py-2.5 text-xs">
+                  <p className="font-semibold">
+                    Chưa thể gửi yêu cầu hủy: còn {projectCancelBlockedItems.length} gói dịch vụ
+                    đang hoạt động hoặc chưa hết hạn.
+                  </p>
+                  <p>
+                    Vui lòng hủy hoặc chờ các gói sau hết hạn trước khi yêu cầu hủy dự án:
+                  </p>
+                  <ul className="list-inside list-disc space-y-0.5 text-fg-soft">
+                    {projectCancelBlockedItems.map((item) => (
+                      <li key={item._id}>{item.packageName}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-fg-soft">
+                  {selectedProject.status === 'DRAFT' ? (
+                    <>
+                      Dự án đang chờ thanh toán. Khi đội ngũ duyệt yêu cầu này, dự án và các hóa
+                      đơn chưa thanh toán sẽ chuyển sang trạng thái{' '}
+                      <strong className="text-fg">Đã hủy</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Tất cả gói dịch vụ của dự án đã được hủy hoặc đã hết hạn. Khi đội ngũ duyệt
+                      yêu cầu này, dự án sẽ chuyển sang trạng thái{' '}
+                      <strong className="text-fg">Đã hủy</strong> và các hóa đơn chưa thanh toán
+                      (nếu có) sẽ bị hủy theo.
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {type !== 'SERVICE_CANCEL' && type !== 'PROJECT_CANCEL' && (
             <div className="rounded-xl border border-line bg-subtle/40 px-4 py-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-fg-soft">Tổng tạm tính</span>
@@ -852,13 +958,16 @@ export function ServiceTicketRequestModal({
             <button type="button" onClick={onClose} disabled={submitting} className="btn btn-ghost">
               Hủy
             </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary">
+            <button
+              type="submit"
+              disabled={submitting || !canSubmitProjectCancel}
+              className="btn btn-primary"
+            >
               <Send className="size-4 shrink-0" aria-hidden />
               <span>{submitting ? 'Đang gửi...' : 'Gửi yêu cầu'}</span>
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </PortalModal>
   )
 }

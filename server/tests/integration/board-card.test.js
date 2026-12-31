@@ -1,6 +1,7 @@
 import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
+import Board from '../../models/Board.js'
 import Card from '../../models/Card.js'
 import { useTestDB, loginAs, expectStatus } from '../setup/apiHelpers.js'
 
@@ -123,5 +124,77 @@ describe('Board & Card API', () => {
         expectStatus(await pm.post(`${url}/comments`, { content: 'Ok nhé' }), 201)
         expectStatus(await dev.post(`${url}/comments`, { content: 'Không được' }), 403)
         assert.equal(expectStatus(await pm.get(url), 200).data.comments.length, 1)
+    })
+
+    it('Cluster C: enforces Board/Card optimistic concurrency (H11/M14), KPI history locks (H12), and task delete assignee check (M14)', async () => {
+        const admin = await loginAs('admin')
+        assert.equal(Board.schema.options.optimisticConcurrency, true)
+        assert.equal(Card.schema.options.optimisticConcurrency, true)
+
+        // H11: tạo 2 cột done rồi xóa song song -> luôn còn ít nhất 1 cột done
+        const extraDone = expectStatus(
+            await pm.post(`${base}/columns`, { name: 'Done 2', isDone: true }),
+            201
+        ).data.columns.find((c) => c.name === 'Done 2')
+        const origDone = columns.find((c) => c.isDone)
+        const [d1, d2] = await Promise.all([
+            pm.delete(`${base}/columns/${origDone._id}`),
+            pm.delete(`${base}/columns/${extraDone._id}`),
+        ])
+        assert.equal([d1.status, d2.status].filter((s) => s === 200).length, 1)
+        const afterCols = expectStatus(await pm.get(base), 200).data.columns
+        assert.ok(afterCols.filter((c) => c.isDone).length >= 1)
+        const activeDone = afterCols.find((c) => c.isDone)
+
+        // H12: bật isDone cho cột có thẻ updatedAt cũ -> dùng thời điểm hiện tại, không lùi về updatedAt
+        const oldCol = columns[0]
+        const cardOld = await createCard(pm, { title: 'Thẻ cũ' })
+        const twoMonthsAgo = new Date(Date.now() - 65 * 24 * 60 * 60 * 1000)
+        await Card.collection.updateOne(
+            { _id: (await Card.findById(cardOld._id))._id },
+            { $set: { updatedAt: twoMonthsAgo } }
+        )
+        expectStatus(await pm.patch(`${base}/columns/${oldCol._id}`, { isDone: true }), 200)
+        const stamped = await Card.findById(cardOld._id).lean()
+        assert.ok(stamped.completedAt.getTime() > twoMonthsAgo.getTime() + 30 * 24 * 60 * 60 * 1000)
+
+        // H12: thẻ đã hoàn thành ở tháng trước -> PM không thể tắt isDone của cột, không thể move ra khỏi done; Admin move phải có reason
+        const pastDoneCard = await createCard(pm, { columnId: activeDone._id, title: 'Đã xong tháng trước' })
+        const lastMonth = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000)
+        await Card.collection.updateOne(
+            { _id: (await Card.findById(pastDoneCard._id))._id },
+            { $set: { completedAt: lastMonth } }
+        )
+        expectStatus(await pm.patch(`${base}/columns/${activeDone._id}`, { isDone: false }), 403)
+        expectStatus(
+            await pm.patch(`${base}/cards/${pastDoneCard._id}/move`, { targetColumnId: columns[1]._id }),
+            403
+        )
+        expectStatus(
+            await admin.patch(`${base}/cards/${pastDoneCard._id}/move`, { targetColumnId: columns[1]._id }),
+            400
+        )
+        expectStatus(
+            await admin.patch(`${base}/cards/${pastDoneCard._id}/move`, {
+                targetColumnId: columns[1]._id,
+                reason: 'Mở lại theo yêu cầu khách',
+            }),
+            200
+        )
+        // Giữ previousCompletion -> xóa thẻ vẫn archive, không mất dấu KPI
+        const movedOut = await Card.findById(pastDoneCard._id).lean()
+        assert.ok(movedOut.previousCompletion?.completedAt)
+        expectStatus(await pm.delete(`${base}/cards/${pastDoneCard._id}`), 200)
+        const archived = await Card.findById(pastDoneCard._id).setOptions({ withArchived: true }).lean()
+        assert.ok(archived?.archivedAt)
+
+        // M14: dev tạo task rồi bị gỡ khỏi thẻ -> không thể xóa task đó nữa
+        const cardOwned = await createCard(dev, { columnId: columns[1]._id, title: 'Thẻ giao dev' })
+        const taskCreated = expectStatus(
+            await dev.post(`${base}/cards/${cardOwned._id}/tasks`, { title: 'Task của dev' }),
+            201
+        ).data.tasks[0]
+        expectStatus(await pm.patch(`${base}/cards/${cardOwned._id}`, { assignees: [] }), 200)
+        expectStatus(await dev.delete(`${base}/cards/${cardOwned._id}/tasks/${taskCreated._id}`), 403)
     })
 })

@@ -204,7 +204,7 @@ describe('Medium audit fixes regression suite (Groups A, B, C)', () => {
   it('Group B: marks renewal invoice DRAFT on DRAFT project, blocks cancel on CANCELLED, excludes DRAFT from MRR, survives unknown AuditLog targetType, catches numeric CCCD & bad vendorId', async () => {
     const service = await createService()
 
-    // 1. Tạo dự án DRAFT -> gia hạn tạo hóa đơn DRAFT (không phải UNPAID) & không tính vào MRR live
+    // 1. Tạo dự án DRAFT -> chặn gia hạn trước khi thanh toán hóa đơn gốc (409) & không tính vào MRR live
     const draft = expectStatus(
       await pm.post('/api/v1/projects', {
         customerId: String(customer._id),
@@ -214,15 +214,13 @@ describe('Medium audit fixes regression suite (Groups A, B, C)', () => {
       }),
       201
     ).data
+    assert.equal(draft.serviceItems[0].status, 'PENDING_PAYMENT')
     expectStatus(
       await pm.post(`/api/v1/projects/${draft._id}/items/${draft.serviceItems[0]._id}/renew`, {
         duration: 1,
       }),
-      200
+      409
     )
-    const { default: Invoice } = await import('../../models/Invoice.js')
-    const renewalInv = await Invoice.findOne({ projectId: draft._id, sourceType: 'RENEWAL' }).lean()
-    assert.equal(renewalInv.paymentStatus, 'DRAFT')
 
     const stats = expectStatus(await admin.get('/api/v1/stats/overview'), 200).data
     assert.equal(stats.summary.mrr ?? 0, 0)
@@ -437,25 +435,34 @@ describe('Medium audit fixes regression suite (Groups A, B, C)', () => {
       200
     )
 
-    // 2. Gia hạn -> xóa lần gia hạn duy nhất trên hóa đơn UNPAID -> hóa đơn chuyển VOID (không bị xóa cứng)
+    // 2. Gia hạn -> xuất hóa đơn UNPAID (chưa ghi renewal) -> thanh toán để áp dụng -> xóa gia hạn tạo InvoiceAdjustment và giữ nguyên hóa đơn PAID
     const itemId = project.serviceItems[0]._id
-    const renewed = expectStatus(
+    const renewRes = expectStatus(
       await pm.post(`/api/v1/projects/${project._id}/items/${itemId}/renew`, { duration: 1 }),
       200
-    ).data
-    const renewal = renewed.serviceItems[0].renewals[0]
-    const renewalInv = await Invoice.findOne({ projectId: project._id, sourceType: 'RENEWAL' })
+    )
+    assert.equal(renewRes.deferred, true)
+    assert.equal(renewRes.data.serviceItems[0].renewals.length, 0)
+    const renewalInv = await Invoice.findById(renewRes.invoice._id)
+    assert.equal(renewalInv.paymentStatus, 'UNPAID')
+    expectStatus(
+      await pm.patch(`/api/v1/invoices/${renewalInv._id}/payment-status`, { paymentStatus: 'PAID' }),
+      200
+    )
+    const afterPaidProject = await expectStatus(await pm.get(`/api/v1/projects/${project._id}`), 200).data
+    const renewal = afterPaidProject.serviceItems[0].renewals[0]
+    assert.ok(renewal)
     expectStatus(
       await admin.delete(`/api/v1/projects/${project._id}/items/${itemId}/renewals/${renewal._id}`, {
         reason: 'Nhập nhầm',
       }),
       200
     )
-    const afterVoidInv = await Invoice.findById(renewalInv._id).lean()
-    assert.ok(afterVoidInv)
-    assert.equal(afterVoidInv.paymentStatus, 'VOID')
-    assert.equal(afterVoidInv.total, 0)
-    assert.equal(afterVoidInv.items.length, 0)
+    const afterRemoveInv = await Invoice.findById(renewalInv._id).lean()
+    assert.ok(afterRemoveInv)
+    assert.equal(afterRemoveInv.paymentStatus, 'PAID')
+    const { default: InvoiceAdjustment } = await import('../../models/InvoiceAdjustment.js')
+    assert.equal(await InvoiceAdjustment.countDocuments({ invoiceId: renewalInv._id }), 1)
 
     // 3. Chặn xóa khách hàng khi còn ticket đang mở
     const cleanCustomer = await createCustomer({

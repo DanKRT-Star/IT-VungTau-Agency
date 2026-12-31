@@ -419,11 +419,23 @@ describe('Portal Customer Auth & Service Isolation API', () => {
       201
     )
     const itemId = createdA.data.serviceItems[0]._id
-
+    const { default: Invoice } = await import('../../models/Invoice.js')
+    const initInv = await Invoice.findOne({ projectId: createdA.data._id })
     expectStatus(
+      await admin.patch(`/api/v1/invoices/${initInv._id}/payment-status`, { paymentStatus: 'PAID' }),
+      200
+    )
+
+    const renewRes = expectStatus(
       await admin.post(`/api/v1/projects/${createdA.data._id}/items/${itemId}/renew`, {
         duration: 6,
         reason: 'Gia hạn thêm 6 tháng',
+      }),
+      200
+    )
+    expectStatus(
+      await admin.patch(`/api/v1/invoices/${renewRes.invoice._id}/payment-status`, {
+        paymentStatus: 'PAID',
       }),
       200
     )

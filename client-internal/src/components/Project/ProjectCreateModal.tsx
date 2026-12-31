@@ -52,7 +52,9 @@ function ProjectCreateModalBody({
   const { canAssignLead, canBeLead, canViewStaff } = usePermissions()
   const pmOptions = useMemo(
     () =>
-      staffAccounts.filter((a) => a.isActive && a.permissions?.includes(PERM.projectLead)),
+      staffAccounts.filter(
+        (a) => a.isActive && (a.canBeLead ?? a.permissions?.includes(PERM.projectLead) ?? false)
+      ),
     [staffAccounts]
   )
   useEffect(() => {
@@ -74,8 +76,8 @@ function ProjectCreateModalBody({
       pmOptions.map((pm) => ({
         value: pm._id,
         label: pm.displayName,
-        subLabel: pm.email,
-        keywords: pm.username,
+        subLabel: pm.email || undefined,
+        keywords: pm.username || undefined,
       })),
     [pmOptions]
   )
@@ -111,9 +113,6 @@ function ProjectCreateModalBody({
   const [overrideReason, setOverrideReason] = useState('')
   const [autoFillWarning, setAutoFillWarning] = useState('')
 
-  const ticketPayload = (selectedTicket?.payload ?? null) as
-    | (ServiceTicketPayload & { discount?: number })
-    | null
   const lockApprovedFields = Boolean(selectedTicket) && !(isAdmin && overrideTicket)
 
   // Khi tạo dự án từ ticket PROJECT_CREATE, mặc định PM phụ trách dự án là PM phụ trách khách hàng đó
@@ -193,10 +192,7 @@ function ProjectCreateModalBody({
       setMoney((prev) => ({
         websiteDevFee: Math.max(0, Math.round(Number(payload.websiteDevFee ?? 0))),
         websiteDevCost: prev.websiteDevCost,
-        discount:
-          payload.discount !== undefined
-            ? Math.max(0, Math.round(Number(payload.discount)))
-            : prev.discount,
+        discount: Math.max(0, Math.round(Number(payload.discount ?? 0))),
       }))
     },
     [services, vendorOf, domainStartDate, setItems]
@@ -478,7 +474,7 @@ function ProjectCreateModalBody({
                 </p>
                 {pmOptions.length === 0 && (
                   <p className="mt-1 text-xs text-warning">
-                    Chưa có nhân viên kĩ thuật phụ trách nào nào đang hoạt động. Hãy tạo tài khoản kĩ thuật phụ trách trước.
+                    Chưa có nhân viên kĩ thuật phụ trách nào đang hoạt động. Hãy tạo tài khoản kĩ thuật phụ trách trước.
                   </p>
                 )}
               </div>
@@ -715,10 +711,10 @@ function ProjectCreateModalBody({
               <ProjectMoneyFields
                 {...money}
                 lockFee={lockApprovedFields}
-                lockDiscount={lockApprovedFields && ticketPayload?.discount !== undefined}
+                lockDiscount={lockApprovedFields}
                 hint={
                   lockApprovedFields
-                    ? 'Phí làm web đã khóa theo ticket đã duyệt; chi phí làm web vẫn sửa được.'
+                    ? 'Phí làm web và giảm giá đã khóa theo ticket đã duyệt; chi phí làm web vẫn sửa được.'
                     : undefined
                 }
                 onChange={(patch) => {

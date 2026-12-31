@@ -38,6 +38,8 @@ export interface BoardCardItem {
   estimate: number | null
   // Thời điểm thẻ vào cột hoàn thành; null nếu chưa xong
   completedAt: string | null
+  // Cờ thẻ từng hoàn thành trước khi bị rời khỏi cột done (chỉ Admin được sửa deadline/ước lượng)
+  hasPreviousCompletion?: boolean
   order: number
   assignees: CardUserSummary[]
   tasks: CardTaskItem[]

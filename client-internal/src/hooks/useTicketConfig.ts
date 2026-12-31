@@ -1,35 +1,85 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+import { create } from 'zustand'
 import { ticketService } from '../services/ticketService'
 
-let cachedRequired: boolean | null = null
+interface TicketConfigState {
+  requireServiceTicket: boolean
+  loaded: boolean
+  loading: boolean
+  error: boolean
+  fetchConfig: () => Promise<void>
+  reset: () => void
+}
 
-export function useTicketConfig() {
-  const [requireServiceTicket, setRequireServiceTicket] = useState<boolean>(
-    cachedRequired ?? false
-  )
-  const [loading, setLoading] = useState(cachedRequired === null)
+let configEpoch = 0
+let inFlightConfig: Promise<void> | null = null
 
-  useEffect(() => {
-    let active = true
-    if (cachedRequired !== null) {
-      return
-    }
-    ticketService
+export const useTicketConfigStore = create<TicketConfigState>()((set, get) => ({
+  requireServiceTicket: false,
+  loaded: false,
+  loading: false,
+  error: false,
+
+  reset: () => {
+    configEpoch += 1
+    inFlightConfig = null
+    set({
+      requireServiceTicket: false,
+      loaded: false,
+      loading: false,
+      error: false,
+    })
+  },
+
+  fetchConfig: () => {
+    if (get().loaded) return Promise.resolve()
+    if (inFlightConfig) return inFlightConfig
+
+    const epoch = configEpoch
+    set({ loading: true, error: false })
+    inFlightConfig = ticketService
       .fetchTicketConfig()
       .then((cfg) => {
-        cachedRequired = Boolean(cfg.requireServiceTicket)
-        if (active) setRequireServiceTicket(cachedRequired)
+        if (epoch !== configEpoch) return
+        set({
+          requireServiceTicket: Boolean(cfg.requireServiceTicket),
+          loaded: true,
+          loading: false,
+          error: false,
+        })
       })
       .catch(() => {
-        if (active) setRequireServiceTicket(false)
+        if (epoch !== configEpoch) return
+        // Không lưu cache false khi lỗi mạng để lần mở sau tự thử lại
+        set({
+          requireServiceTicket: false,
+          loaded: false,
+          loading: false,
+          error: true,
+        })
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (epoch === configEpoch) {
+          inFlightConfig = null
+        }
       })
-    return () => {
-      active = false
-    }
-  }, [])
 
-  return { requireServiceTicket, loading }
+    return inFlightConfig
+  },
+}))
+
+export function useTicketConfig() {
+  const requireServiceTicket = useTicketConfigStore((s) => s.requireServiceTicket)
+  const loaded = useTicketConfigStore((s) => s.loaded)
+  const loading = useTicketConfigStore((s) => s.loading)
+  const error = useTicketConfigStore((s) => s.error)
+  const fetchConfig = useTicketConfigStore((s) => s.fetchConfig)
+
+  useEffect(() => {
+    if (!loaded && !loading) {
+      void fetchConfig()
+    }
+  }, [loaded, loading, fetchConfig])
+
+  return { requireServiceTicket, loading: !loaded && loading, error, retry: fetchConfig }
 }

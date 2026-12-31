@@ -12,7 +12,14 @@ export const PROJECT_STATUS_LABELS = {
   COMPLETED: 'Hoàn thành',
   CANCELLED: 'Đã hủy',
 }
-export const SERVICE_ITEM_STATUSES = ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'RENEWED', 'CANCELLED']
+export const SERVICE_ITEM_STATUSES = [
+  'PENDING_PAYMENT',
+  'ACTIVE',
+  'EXPIRING_SOON',
+  'EXPIRED',
+  'RENEWED',
+  'CANCELLED',
+]
 export const DURATION_UNITS = ['MONTH', 'YEAR']
 
 export const DEFAULT_VAT_RATE = 8

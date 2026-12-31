@@ -25,6 +25,7 @@ export const toPortalCustomer = (customer) => {
     email: plain.email,
     address: plain.address || '',
     portalEnabled: Boolean(plain.portalEnabled),
+    twoFactorEnabled: plain.twoFactorEnabled !== false,
     mustChangePassword: Boolean(plain.mustChangePassword),
     lastLoginAt: plain.lastLoginAt || null,
     supportStaff,

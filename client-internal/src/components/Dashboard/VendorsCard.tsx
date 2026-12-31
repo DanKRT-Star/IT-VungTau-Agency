@@ -9,7 +9,8 @@ export function VendorsCard({ data }: { data: StatsOverview }) {
       {data.vendors.length === 0 ? (
         <Empty />
       ) : (
-        <table className="w-full text-[13px]">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-105 text-[13px]">
           <thead className="table-head text-left">
             <tr>
               <th className={th}>Nhà cung cấp</th>
@@ -34,7 +35,8 @@ export function VendorsCard({ data }: { data: StatsOverview }) {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       )}
     </Card>
   )

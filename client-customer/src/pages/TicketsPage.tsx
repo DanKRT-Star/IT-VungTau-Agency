@@ -19,7 +19,7 @@ export function TicketsPage() {
   const [pagination, setPagination] = useState<PaginationMeta>({
     page: 1,
     pageSize: 20,
-    totalItems: 0,
+    total: 0,
     totalPages: 1,
   })
   const [loading, setLoading] = useState(true)
@@ -120,6 +120,7 @@ export function TicketsPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Tìm theo mã ticket hoặc tiêu đề..."
+              aria-label="Tìm theo mã ticket hoặc tiêu đề"
               className="field pl-9"
             />
           </div>
@@ -153,6 +154,7 @@ export function TicketsPage() {
             <option value="all">Tất cả loại</option>
             <option value="PROFILE_CHANGE">Đổi thông tin cá nhân</option>
             <option value="PROJECT_CREATE">Tạo dự án mới</option>
+            <option value="PROJECT_CANCEL">Yêu cầu hủy dự án</option>
             <option value="SERVICE_ADD">Thêm gói dịch vụ</option>
             <option value="SERVICE_RENEW">Gia hạn gói dịch vụ</option>
             <option value="SERVICE_CANCEL">Hủy gói dịch vụ</option>

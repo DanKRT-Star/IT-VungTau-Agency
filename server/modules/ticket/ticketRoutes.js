@@ -29,7 +29,12 @@ router.post('/', requirePermission('ticket.create'), createTicketOnBehalf)
 router.get('/:id', requirePermission('ticket.view'), getTicketById)
 router.patch(
   '/:id/status',
-  requireAnyPermission('ticket.manage', 'ticket.approve_profile', 'ticket.approve_service'),
+  requireAnyPermission(
+    'ticket.manage',
+    'ticket.approve_profile',
+    'ticket.approve_service',
+    'invoice.update_payment'
+  ),
   updateTicketStatus
 )
 router.post('/:id/messages', requirePermission('ticket.manage'), addStaffTicketMessage)

@@ -23,16 +23,12 @@ export const getDeleteProjectBlockReason = (
   project: Project,
   nowMs: number = Date.now()
 ): string | null => {
-  const isActive = project.status === 'ACTIVE'
+  if (project.status !== 'CANCELLED') {
+    return 'Chỉ có thể xóa dự án đã ở trạng thái Đã hủy'
+  }
   const hasUnexpiredItem = (project.serviceItems || []).some((item) =>
     isServiceItemUnexpired(item, nowMs)
   )
-  if (isActive && hasUnexpiredItem) {
-    return 'Không thể xóa dự án đang hoạt động và vẫn còn gói dịch vụ chưa hết hạn'
-  }
-  if (isActive) {
-    return 'Không thể xóa dự án đang ở trạng thái hoạt động'
-  }
   if (hasUnexpiredItem) {
     return 'Không thể xóa dự án khi vẫn còn gói dịch vụ chưa hết hạn'
   }

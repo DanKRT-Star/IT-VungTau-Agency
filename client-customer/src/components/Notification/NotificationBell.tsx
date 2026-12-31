@@ -1,18 +1,22 @@
 import { Bell, CheckCheck, MessageCircle, ReceiptText, TicketCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { portalNotificationService } from '../../services/notificationService'
 import { connectPortalSocket } from '../../services/socketClient'
 import { usePortalAuthStore } from '../../stores/usePortalAuthStore'
 import type { NotificationItem, NotificationType } from '../../types/notification'
+import { isSafeInternalLink } from '../../utils/url'
 
 const formatTimeAgo = (iso: string) => {
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return '-'
+  const diffSec = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000))
   if (diffSec < 60) return 'Vừa xong'
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)} phút trước`
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} giờ trước`
-  return new Date(iso).toLocaleDateString('vi-VN')
+  return parsed.toLocaleDateString('vi-VN')
 }
 
 const renderTypeIcon = (type: NotificationType) => {
@@ -27,10 +31,15 @@ const renderTypeIcon = (type: NotificationType) => {
 
 export function NotificationBell() {
   const navigate = useNavigate()
-  const accessToken = usePortalAuthStore((s) => s.accessToken)
+  const customerId = usePortalAuthStore((s) => s.customer?._id ?? null)
+  const isAuthenticated = usePortalAuthStore((s) => Boolean(s.accessToken && s.customer))
   const containerRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const markingAllRef = useRef(false)
 
   const [open, setOpen] = useState(false)
+  const [panelPos, setPanelPos] = useState<{ top: number; right: number }>({ top: 64, right: 12 })
   const [items, setItems] = useState<NotificationItem[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [hasMore, setHasMore] = useState(false)
@@ -39,7 +48,7 @@ export function NotificationBell() {
   const [loadingMore, setLoadingMore] = useState(false)
 
   useEffect(() => {
-    if (!accessToken) return
+    if (!isAuthenticated || !customerId) return
     let active = true
     const load = async () => {
       setLoading(true)
@@ -60,12 +69,35 @@ export function NotificationBell() {
     return () => {
       active = false
     }
-  }, [accessToken])
+  }, [isAuthenticated, customerId])
 
   useEffect(() => {
-    if (!accessToken) return
+    if (!isAuthenticated || !customerId) return
     const socket = connectPortalSocket()
     if (!socket) return
+
+    let active = true
+    let hasConnectedOnce = false
+
+    const resync = async () => {
+      try {
+        const res = await portalNotificationService.fetchNotifications({ limit: 20 })
+        if (!active) return
+        setItems((prev) => {
+          const freshById = new Map(res.items.map((row) => [row._id, row]))
+          const freshIds = new Set(res.items.map((row) => row._id))
+          return [...freshById.values(), ...prev.filter((row) => !freshIds.has(row._id))]
+        })
+        setUnreadCount(res.unreadCount)
+      } catch {
+        // Bỏ qua lỗi đồng bộ nền tạm thời
+      }
+    }
+
+    const onConnect = () => {
+      if (hasConnectedOnce) void resync()
+      hasConnectedOnce = true
+    }
 
     const onNew = (payload: { notification: NotificationItem; unreadCount: number }) => {
       setItems((prev) =>
@@ -96,52 +128,78 @@ export function NotificationBell() {
       setUnreadCount(0)
     }
 
+    socket.on('connect', onConnect)
     socket.on('notification:new', onNew)
     socket.on('notification:read', onRead)
     socket.on('notification:read_all', onReadAll)
+    if (socket.connected) onConnect()
 
     return () => {
+      active = false
+      socket.off('connect', onConnect)
       socket.off('notification:new', onNew)
       socket.off('notification:read', onRead)
       socket.off('notification:read_all', onReadAll)
     }
-  }, [accessToken])
+  }, [isAuthenticated, customerId])
 
   useEffect(() => {
     if (!open) return
-    const onPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+    const updatePosition = () => {
+      if (window.innerWidth < 640 || !buttonRef.current) {
+        setPanelPos({ top: 64, right: 12 })
+        return
+      }
+      const rect = buttonRef.current.getBoundingClientRect()
+      setPanelPos({
+        top: Math.round(rect.bottom + 8),
+        right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+      })
+    }
+    updatePosition()
+
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node
+      if (!containerRef.current?.contains(target) && !panelRef.current?.contains(target)) {
         setOpen(false)
       }
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
     }
-    document.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+      document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [open])
 
-  const handleItemClick = async (item: NotificationItem) => {
+  const handleItemClick = (item: NotificationItem) => {
     setOpen(false)
     if (!item.readAt) {
-      try {
-        const res = await portalNotificationService.markRead(item._id)
-        setItems((prev) =>
-          prev.map((row) => (row._id === item._id ? res.notification : row))
-        )
-        setUnreadCount(res.unreadCount)
-      } catch {
-        // Bỏ qua lỗi đánh dấu đã đọc, vẫn chuyển hướng
-      }
+      void portalNotificationService
+        .markRead(item._id)
+        .then((res) => {
+          setItems((prev) => prev.map((row) => (row._id === item._id ? res.notification : row)))
+          setUnreadCount(res.unreadCount)
+        })
+        .catch(() => {
+          // Bỏ qua lỗi đánh dấu đã đọc
+        })
     }
-    if (item.link) navigate(item.link)
+    if (isSafeInternalLink(item.link)) {
+      navigate(item.link)
+    }
   }
 
   const handleMarkAllRead = async () => {
+    if (markingAllRef.current) return
+    markingAllRef.current = true
     try {
       await portalNotificationService.markAllRead()
       const nowIso = new Date().toISOString()
@@ -149,6 +207,8 @@ export function NotificationBell() {
       setUnreadCount(0)
     } catch {
       toast.error('Không thể đánh dấu tất cả đã đọc.')
+    } finally {
+      markingAllRef.current = false
     }
   }
 
@@ -177,6 +237,7 @@ export function NotificationBell() {
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="relative btn btn-ghost size-9 px-0 py-0"
@@ -192,87 +253,99 @@ export function NotificationBell() {
         )}
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Danh sách thông báo"
-          className="fixed top-16 right-3 z-50 flex max-h-[min(32rem,calc(100dvh-5.5rem))] w-[min(23rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-line-strong bg-surface shadow-xl shadow-overlay/25 sm:absolute sm:top-full sm:right-0 sm:mt-2"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <h2 className="text-sm font-semibold text-fg">
-              Thông báo{unreadCount > 0 ? ` (${unreadCount})` : ''}
-            </h2>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={() => void handleMarkAllRead()}
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-              >
-                <CheckCheck className="size-3.5" aria-hidden />
-                <span>Đọc tất cả</span>
-              </button>
-            )}
-          </div>
-
-          <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
-            {loading && items.length === 0 ? (
-              <p className="p-6 text-center text-xs text-fg-muted">Đang tải thông báo...</p>
-            ) : items.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-1.5 p-8 text-center text-fg-muted">
-                <Bell className="size-6 opacity-50" aria-hidden />
-                <p className="text-xs">Bạn chưa có thông báo nào.</p>
-              </div>
-            ) : (
-              items.map((item) => {
-                const unread = !item.readAt
-                return (
-                  <button
-                    key={item._id}
-                    type="button"
-                    onClick={() => void handleItemClick(item)}
-                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-hover/70 ${
-                      unread ? 'bg-primary/5' : ''
-                    }`}
-                  >
-                    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface">
-                      {renderTypeIcon(item.type)}
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className={`text-xs leading-snug wrap-break-word ${unread ? 'font-semibold text-fg' : 'font-medium text-fg-soft'}`}>
-                          {item.title}
-                        </p>
-                        {unread && (
-                          <span className="mt-1 size-2 shrink-0 rounded-full bg-primary" aria-label="Chưa đọc" />
-                        )}
-                      </div>
-                      {item.body && (
-                        <p className="line-clamp-2 text-xs text-fg-muted">{item.body}</p>
-                      )}
-                      <p className="text-[11px] text-fg-muted tabular-nums">
-                        {formatTimeAgo(item.createdAt)}
-                      </p>
-                    </div>
-                  </button>
-                )
-              })
-            )}
-
-            {hasMore && (
-              <div className="p-2 text-center">
+      {open &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="dialog"
+            aria-label="Danh sách thông báo"
+            style={{ top: panelPos.top, right: panelPos.right }}
+            className="fixed z-50 flex max-h-[min(32rem,calc(100dvh-5.5rem))] w-[min(23rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-line-strong bg-surface shadow-xl shadow-overlay/25"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+              <h2 className="text-sm font-semibold text-fg">
+                Thông báo{unreadCount > 0 ? ` (${unreadCount})` : ''}
+              </h2>
+              {unreadCount > 0 && (
                 <button
                   type="button"
-                  disabled={loadingMore}
-                  onClick={() => void handleLoadMore()}
-                  className="btn btn-ghost w-full text-xs"
+                  onClick={() => void handleMarkAllRead()}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                 >
-                  {loadingMore ? 'Đang tải...' : 'Xem thông báo cũ hơn'}
+                  <CheckCheck className="size-3.5" aria-hidden />
+                  <span>Đọc tất cả</span>
                 </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+              )}
+            </div>
+
+            <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
+              {loading && items.length === 0 ? (
+                <p className="p-6 text-center text-xs text-fg-muted">Đang tải thông báo...</p>
+              ) : items.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-1.5 p-8 text-center text-fg-muted">
+                  <Bell className="size-6 opacity-50" aria-hidden />
+                  <p className="text-xs">Bạn chưa có thông báo nào.</p>
+                </div>
+              ) : (
+                items.map((item) => {
+                  const unread = !item.readAt
+                  return (
+                    <button
+                      key={item._id}
+                      type="button"
+                      onClick={() => handleItemClick(item)}
+                      className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-hover/70 ${
+                        unread ? 'bg-primary/5' : ''
+                      }`}
+                    >
+                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface">
+                        {renderTypeIcon(item.type)}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <p
+                            className={`text-xs leading-snug wrap-break-word ${
+                              unread ? 'font-semibold text-fg' : 'font-medium text-fg-soft'
+                            }`}
+                          >
+                            {item.title}
+                          </p>
+                          {unread && (
+                            <span
+                              role="img"
+                              className="mt-1 size-2 shrink-0 rounded-full bg-primary"
+                              aria-label="Chưa đọc"
+                            />
+                          )}
+                        </div>
+                        {item.body && (
+                          <p className="line-clamp-2 text-xs text-fg-muted">{item.body}</p>
+                        )}
+                        <p className="text-[11px] text-fg-muted tabular-nums">
+                          {formatTimeAgo(item.createdAt)}
+                        </p>
+                      </div>
+                    </button>
+                  )
+                })
+              )}
+
+              {hasMore && (
+                <div className="p-2 text-center">
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMore()}
+                    className="btn btn-ghost w-full text-xs"
+                  >
+                    {loadingMore ? 'Đang tải...' : 'Xem thông báo cũ hơn'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

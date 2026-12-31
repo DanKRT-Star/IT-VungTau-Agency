@@ -70,13 +70,11 @@ const inspectTicketOperationDiff = (ticket, expectedType, expectedAction, operat
       errorMessage = errorMessage || 'Phí làm web thực tế không khớp với ticket tạo dự án đã duyệt.'
       diffs.push(`Phí làm web: ${formatVND(approvedFee)} → ${formatVND(actualFee)}`)
     }
-    if (payload.discount !== undefined) {
-      const approvedDiscount = Math.round(Number(payload.discount ?? 0))
-      const actualDiscount = Math.round(Number(operation.discount ?? 0))
-      if (approvedDiscount !== actualDiscount) {
-        errorMessage = errorMessage || 'Giảm giá thực tế không khớp với ticket tạo dự án đã duyệt.'
-        diffs.push(`Giảm giá: ${formatVND(approvedDiscount)} → ${formatVND(actualDiscount)}`)
-      }
+    const approvedDiscount = Math.round(Number(payload.discount ?? 0))
+    const actualDiscount = Math.round(Number(operation.discount ?? 0))
+    if (approvedDiscount !== actualDiscount) {
+      errorMessage = errorMessage || 'Giảm giá thực tế không khớp với ticket tạo dự án đã duyệt.'
+      diffs.push(`Giảm giá: ${formatVND(approvedDiscount)} → ${formatVND(actualDiscount)}`)
     }
     const ticketItems = Array.isArray(payload.items) ? payload.items : []
     const actualItems = Array.isArray(operation.items) ? operation.items : []

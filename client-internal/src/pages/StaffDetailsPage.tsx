@@ -62,7 +62,13 @@ export function StaffDetailsPage() {
   const fetchCustomers = useCustomerStore((state) => state.fetchCustomers)
 
   // Mỗi khối thông tin cần đúng quyền xem tương ứng (backend kiểm tra lại từng API)
-  const { canViewAllKpi, canViewAllPresence, canViewAudit } = usePermissions()
+  const {
+    canViewAllKpi,
+    canViewAllPresence,
+    canViewAudit,
+    canViewProjects,
+    canViewCustomers,
+  } = usePermissions()
 
   // Không có quyền xem hiện diện thì hồ sơ lấy từ danh sách nhân sự thay vì từ API hiện diện
   const staff =
@@ -77,9 +83,18 @@ export function StaffDetailsPage() {
   // Tải danh sách dự án và khách hàng để lọc theo nhân sự (lead hoặc hỗ trợ)
   useEffect(() => {
     if (!token || !id) return
-    if (projects.length === 0) void fetchProjects()
-    if (customers.length === 0) void fetchCustomers()
-  }, [token, id, projects.length, customers.length, fetchProjects, fetchCustomers])
+    if (canViewProjects && projects.length === 0) void fetchProjects()
+    if (canViewCustomers && customers.length === 0) void fetchCustomers()
+  }, [
+    token,
+    id,
+    canViewProjects,
+    canViewCustomers,
+    projects.length,
+    customers.length,
+    fetchProjects,
+    fetchCustomers,
+  ])
 
   const [selectedDate, setSelectedDate] = useState(getTodayDateString)
   const [page, setPage] = useState(1)

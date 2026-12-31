@@ -125,9 +125,13 @@ describe('Project API', () => {
         expectStatus(await admin.delete(`${URL}/${project._id}`), 409)
     })
 
-    it('should delete and bulk delete draft projects', async () => {
+    it('should block deleting non-CANCELLED projects and delete/bulk-delete CANCELLED projects', async () => {
         const first = await createProject({ websiteDevFee: 0, serviceItems: [] }, { collect: false })
         const second = await createProject({ websiteDevFee: 0, serviceItems: [] }, { collect: false })
+
+        expectStatus(await admin.delete(`${URL}/${first._id}`), 409)
+        expectStatus(await admin.patch(`${URL}/${first._id}/status`, { status: 'CANCELLED', reason: 'Hủy 1' }), 200)
+        expectStatus(await admin.patch(`${URL}/${second._id}/status`, { status: 'CANCELLED', reason: 'Hủy 2' }), 200)
 
         expectStatus(await admin.delete(`${URL}/${first._id}`), 200)
         expectStatus(await admin.post(`${URL}/bulk-delete`, { ids: [second._id] }), 200)
@@ -136,14 +140,21 @@ describe('Project API', () => {
 
     // ---------------- Gói dịch vụ ----------------
 
-    it('should add service items and issue another invoice', async () => {
+    it('should issue deferred invoice on add service items and activate on payment', async () => {
         const project = await createProject()
         const body = expectStatus(await pm.post(`${URL}/${project._id}/items`, {
             items: [serviceItemOf(service)],
         }), 200)
 
-        assert.equal(body.data.serviceItems.length, 2)
+        assert.equal(body.deferred, true)
+        assert.equal(body.data.serviceItems.length, 1)
         assert.equal(await Invoice.countDocuments({ projectId: project._id }), 2)
+
+        expectStatus(await pm.patch(`/api/v1/invoices/${body.invoice._id}/payment-status`, {
+            paymentStatus: 'PAID',
+        }), 200)
+        const afterPaid = expectStatus(await pm.get(`${URL}/${project._id}`), 200).data
+        assert.equal(afterPaid.serviceItems.length, 2)
     })
 
     it('should take the package name from the catalog when omitted', async () => {
@@ -156,14 +167,25 @@ describe('Project API', () => {
         const body = expectStatus(
             await pm.post(`${URL}/${project._id}/items`, { items: [item] }), 200
         )
-        assert.equal(body.data.serviceItems[1].packageName, 'Basic')
+        expectStatus(await pm.patch(`/api/v1/invoices/${body.invoice._id}/payment-status`, {
+            paymentStatus: 'PAID',
+        }), 200)
+        const afterPaid = expectStatus(await pm.get(`${URL}/${project._id}`), 200).data
+        assert.equal(afterPaid.serviceItems[1].packageName, 'Basic')
     })
 
-    it('should renew an item then remove the renewal', async () => {
+    it('should issue deferred renewal invoice, apply on payment, then remove the renewal', async () => {
         const project = await createProject()
 
-        const renewed = expectStatus(await pm.post(itemUrl(project, '/renew'), { duration: 1 }), 200)
-        const [renewal] = renewed.data.serviceItems[0].renewals
+        const renewRes = expectStatus(await pm.post(itemUrl(project, '/renew'), { duration: 1 }), 200)
+        assert.equal(renewRes.deferred, true)
+        assert.equal(renewRes.data.serviceItems[0].renewals.length, 0)
+
+        expectStatus(await pm.patch(`/api/v1/invoices/${renewRes.invoice._id}/payment-status`, {
+            paymentStatus: 'PAID',
+        }), 200)
+        const afterPaid = expectStatus(await pm.get(`${URL}/${project._id}`), 200).data
+        const [renewal] = afterPaid.serviceItems[0].renewals
         assert.ok(renewal)
 
         expectStatus(await pm.delete(itemUrl(project, `/renewals/${renewal._id}`), { reason: 'Nhập nhầm' }), 403)

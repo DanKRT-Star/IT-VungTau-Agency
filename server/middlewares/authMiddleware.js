@@ -44,6 +44,7 @@ export const protectedRoute = async (req, res, next) => {
       !(await Session.exists({
         _id: decoded.sid,
         userId: user._id,
+        expiresAt: { $gt: new Date() },
         ...principalTypeFilter('user'),
       }))
     ) {
@@ -92,6 +93,7 @@ export const protectedCustomerRoute = async (req, res, next) => {
       !(await Session.exists({
         _id: decoded.sid,
         userId: customer._id,
+        expiresAt: { $gt: new Date() },
         ...principalTypeFilter('customer'),
       }))
     ) {

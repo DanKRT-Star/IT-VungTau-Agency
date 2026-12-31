@@ -8,6 +8,7 @@ import {
   findDuplicateCustomerMessage,
 } from '#services/customerProfileService.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
+import { getProjectCancelByTicketError } from '#services/projectService.js'
 import { MAX_RENEW_DURATION } from '#utils/constants.js'
 import { addVat } from '#domain/financials.js'
 import { toIdString } from '#utils/ids.js'
@@ -382,6 +383,64 @@ const buildEstimatedCatalogItems = async (rawItems = []) => {
   return { items: normalized, estimatedTotal, meta }
 }
 
+export const findPendingRenewalConflict = async ({
+  project,
+  itemIds = [],
+  excludeTicketId = null,
+  session = null,
+}) => {
+  const wantedIds = new Set(itemIds.map((id) => String(id)).filter(Boolean))
+  if (!project?._id || wantedIds.size === 0) return null
+
+  const nameOf = (itemId) => {
+    const matched = (project.serviceItems || []).find((entry) => String(entry._id) === String(itemId))
+    return matched?.packageName || ''
+  }
+
+  const invQuery = Invoice.find({
+    projectId: project._id,
+    paymentStatus: { $in: ['DRAFT', 'UNPAID'] },
+    appliedAt: null,
+    'pendingAction.type': 'SERVICE_RENEW',
+  })
+    .select('invoiceNumber pendingAction.items')
+    .lean()
+  if (session) invQuery.session(session)
+
+  const ticketFilter = {
+    type: 'SERVICE_RENEW',
+    projectId: project._id,
+    status: { $in: ACTIVE_PAYMENT_TICKET_STATUSES },
+    ...(excludeTicketId ? { _id: { $ne: excludeTicketId } } : {}),
+  }
+  const ticketQuery = Ticket.find(ticketFilter).select('ticketNumber payload.items').lean()
+  if (session) ticketQuery.session(session)
+
+  const [pendingInvoices, activeTickets] = await Promise.all([invQuery, ticketQuery])
+
+  for (const inv of pendingInvoices) {
+    const conflict = (inv.pendingAction?.items || []).find((entry) =>
+      wantedIds.has(String(entry?.itemId || ''))
+    )
+    if (conflict) {
+      const pkg = conflict.packageName || nameOf(conflict.itemId) || 'đã chọn'
+      return `Gói "${pkg}" đang có hóa đơn gia hạn ${inv.invoiceNumber} chờ thanh toán.`
+    }
+  }
+
+  for (const tk of activeTickets) {
+    const conflict = (tk.payload?.items || []).find((entry) =>
+      wantedIds.has(String(entry?.itemId || ''))
+    )
+    if (conflict) {
+      const pkg = conflict.packageName || nameOf(conflict.itemId) || 'đã chọn'
+      return `Gói "${pkg}" đang có yêu cầu gia hạn ${tk.ticketNumber} chờ xử lý.`
+    }
+  }
+
+  return null
+}
+
 export const validateServiceTicketPayload = async ({ type, project = null, rawPayload = null }) => {
   const input = rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload) ? rawPayload : {}
 
@@ -457,6 +516,7 @@ export const validateServiceTicketPayload = async ({ type, project = null, rawPa
       ...(rawHasExistingDomain === false && domainBaseName ? { domainBaseName } : {}),
       ...(projectName ? { projectName } : {}),
       websiteDevFee: Math.round(websiteDevFee),
+      discount: 0,
       items,
       estimatedTotal: Math.round(websiteDevFee) + estimatedTotal,
       priceDisclaimer: 'Giá tạm tính theo bảng giá hiện tại; giá chính thức lấy từ danh mục lúc thực hiện.',
@@ -466,6 +526,12 @@ export const validateServiceTicketPayload = async ({ type, project = null, rawPa
   if (type === 'SERVICE_ADD') {
     if (!project) {
       throw httpError(StatusCodes.BAD_REQUEST, 'Ticket thêm gói dịch vụ bắt buộc phải gắn dự án.')
+    }
+    if (project.status === 'DRAFT') {
+      throw httpError(
+        StatusCodes.CONFLICT,
+        'Dự án đang chờ thanh toán hóa đơn ban đầu, chưa thể yêu cầu thêm gói dịch vụ.'
+      )
     }
     if (project.status === 'CANCELLED') {
       throw httpError(StatusCodes.BAD_REQUEST, 'Dự án đã hủy, không thể yêu cầu thêm gói dịch vụ.')
@@ -484,6 +550,12 @@ export const validateServiceTicketPayload = async ({ type, project = null, rawPa
   if (type === 'SERVICE_RENEW') {
     if (!project) {
       throw httpError(StatusCodes.BAD_REQUEST, 'Ticket gia hạn dịch vụ bắt buộc phải gắn dự án.')
+    }
+    if (project.status === 'DRAFT') {
+      throw httpError(
+        StatusCodes.CONFLICT,
+        'Dự án đang chờ thanh toán hóa đơn ban đầu, chưa thể yêu cầu gia hạn dịch vụ.'
+      )
     }
     if (project.status === 'CANCELLED') {
       throw httpError(StatusCodes.BAD_REQUEST, 'Dự án đã hủy, không thể yêu cầu gia hạn dịch vụ.')
@@ -555,6 +627,13 @@ export const validateServiceTicketPayload = async ({ type, project = null, rawPa
         estimatedTotal: lineTotal,
       })
     }
+    const renewalConflict = await findPendingRenewalConflict({
+      project,
+      itemIds: items.map((entry) => entry.itemId),
+    })
+    if (renewalConflict) {
+      throw httpError(StatusCodes.CONFLICT, renewalConflict)
+    }
     return {
       items,
       estimatedTotal,
@@ -581,6 +660,12 @@ export const validateServiceTicketPayload = async ({ type, project = null, rawPa
       if (!projectItem) {
         throw httpError(StatusCodes.BAD_REQUEST, 'Không tìm thấy gói dịch vụ trong dự án.')
       }
+      if (projectItem.status === 'PENDING_PAYMENT') {
+        throw httpError(
+          StatusCodes.CONFLICT,
+          `Gói "${projectItem.packageName}" đang chờ thanh toán ban đầu, chưa thể yêu cầu hủy riêng lẻ.`
+        )
+      }
       if (action === 'CANCEL' && projectItem.status === 'CANCELLED') {
         throw httpError(
           StatusCodes.BAD_REQUEST,
@@ -605,6 +690,31 @@ export const validateServiceTicketPayload = async ({ type, project = null, rawPa
       throw httpError(StatusCodes.BAD_REQUEST, 'Vui lòng chọn ít nhất một gói dịch vụ.')
     }
     return { action, items }
+  }
+
+  if (type === 'PROJECT_CANCEL') {
+    if (!project) {
+      throw httpError(StatusCodes.BAD_REQUEST, 'Ticket hủy dự án bắt buộc phải gắn dự án.')
+    }
+    const blockError = getProjectCancelByTicketError(project)
+    if (blockError) {
+      throw httpError(blockError.status, blockError.message)
+    }
+    const existing = await Ticket.exists({
+      type: 'PROJECT_CANCEL',
+      projectId: project._id,
+      status: { $in: ACTIVE_PAYMENT_TICKET_STATUSES },
+    })
+    if (existing) {
+      throw httpError(StatusCodes.CONFLICT, 'Dự án này đã có yêu cầu hủy đang chờ xử lý.')
+    }
+    const reason = safeTrimmedString(input.reason).slice(0, 500)
+    return {
+      projectName: project.projectName,
+      previousStatus: project.status,
+      itemCount: (project.serviceItems || []).length,
+      ...(reason ? { reason } : {}),
+    }
   }
 
   return null

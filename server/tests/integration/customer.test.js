@@ -2,6 +2,11 @@ import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
 import Customer from '../../models/Customer.js'
+import OtpChallenge from '../../models/OtpChallenge.js'
+import Project from '../../models/Project.js'
+import Session from '../../models/Session.js'
+import User from '../../models/User.js'
+import { generateChallengeToken, hashChallengeToken, hashOtp } from '../../utils/otp.js'
 import {
     useTestDB, api, loginAs, createUser, createCustomer,
     expectStatus, fakeId,
@@ -119,5 +124,90 @@ describe('Customer API', () => {
             await admin.post(`${URL}/bulk-delete`, { ids: [String(a._id), String(b._id)] }), 200
         )
         assert.equal(await Customer.countDocuments(), 0)
+    })
+
+    it('blocks non-account-manager from changing portal customer email, revokes session/OTP on email change, and checks GET /auth/users projection', async () => {
+        const portalCust = await createCustomer({
+            fullName: 'Khách Portal',
+            email: 'old@example.com',
+            supportStaffIds: [pm.user._id],
+        })
+        expectStatus(
+            await admin.post(`${URL}/${portalCust._id}/portal-account`, {
+                username: 'khach.email.guard',
+                password: 'PortalPassword123!',
+            }),
+            201
+        )
+        await Customer.updateOne({ _id: portalCust._id }, { $set: { mustChangePassword: false } })
+        expectStatus(
+            await api().post('/api/v1/portal/auth/signin').send({
+                username: 'khach.email.guard',
+                password: 'PortalPassword123!',
+            }),
+            200
+        )
+        const tok = generateChallengeToken()
+        const tHash = hashChallengeToken(tok)
+        await OtpChallenge.create({
+            userId: portalCust._id,
+            principalType: 'customer',
+            tokenHash: tHash,
+            otpHash: hashOtp('123456', tHash),
+            expiresAt: new Date(Date.now() + 60000),
+            resendAvailableAt: new Date(Date.now() + 30000),
+        })
+
+        // M2: pm cannot change portal customer email
+        expectStatus(
+            await pm.put(`${URL}/${portalCust._id}`, { email: 'attacker@example.com' }),
+            403
+        )
+        // Admin changing portal customer email succeeds and revokes sessions + OTP challenges
+        expectStatus(
+            await admin.put(`${URL}/${portalCust._id}`, { email: 'new@example.com' }),
+            200
+        )
+        assert.equal(await Session.countDocuments({ userId: portalCust._id, principalType: 'customer' }), 0)
+        assert.equal(await OtpChallenge.countDocuments({ userId: portalCust._id, principalType: 'customer' }), 0)
+
+        // M3: bulkDeleteCustomers deletes clean customer and skips customer with project
+        const clean = await createCustomer()
+        const withProject = await createCustomer()
+        await Project.create({
+            projectName: 'keep-me.vn',
+            customerId: withProject._id,
+            leadId: pm.user._id,
+            websiteDevFee: 0,
+            status: 'ACTIVE',
+            serviceItems: [],
+        })
+        const bulkRes = expectStatus(
+            await admin.post(`${URL}/bulk-delete`, { ids: [String(clean._id), String(withProject._id)] }),
+            200
+        )
+        assert.deepEqual(bulkRes.data.deletedIds, [String(clean._id)])
+        assert.equal(bulkRes.data.failed.length, 1)
+        assert.equal(await Customer.findById(clean._id), null)
+        assert.ok(await Customer.findById(withProject._id))
+
+        // LOW GET /auth/users: admin gets twoFactorEnabled; pm only gets minimal fields and cannot probe username/email
+        await User.updateOne({ _id: sales._id }, { $set: { twoFactorEnabled: false } })
+        const adminList = expectStatus(await admin.get('/api/v1/auth/users?all=true'), 200)
+        const salesForAdmin = adminList.users.find((u) => String(u._id) === String(sales._id))
+        assert.equal(salesForAdmin.twoFactorEnabled, false)
+
+        const pmList = expectStatus(await pm.get('/api/v1/auth/users?all=true'), 200)
+        const salesForPm = pmList.users.find((u) => String(u._id) === String(sales._id))
+        assert.equal(salesForPm.displayName, sales.displayName)
+        assert.equal('username' in salesForPm, false)
+        assert.equal('email' in salesForPm, false)
+        assert.equal('permissions' in salesForPm, false)
+        assert.equal('twoFactorEnabled' in salesForPm, false)
+        const pmSearchByEmail = expectStatus(
+            await pm.get(`/api/v1/auth/users?q=${encodeURIComponent(sales.email)}`),
+            200
+        )
+        assert.equal(pmSearchByEmail.users.length, 0)
     })
 })

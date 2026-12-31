@@ -214,8 +214,8 @@ export function RenewItemModal({ projectId, item, onClose }: Props) {
             <IconX className="size-4 shrink-0" aria-hidden />
             <span>Hủy</span>
           </button>
-          <button type="submit" disabled={loading || duration < 1} className="btn btn-primary text-sm">
-            {loading ? 'Đang gia hạn...' : 'Xác nhận gia hạn'}
+          <button type="submit" disabled={loading || !Number.isFinite(duration) || duration < 1} className="btn btn-primary text-sm">
+            {loading ? 'Đang tạo hóa đơn...' : 'Xuất hóa đơn gia hạn'}
           </button>
         </div>
       </form>

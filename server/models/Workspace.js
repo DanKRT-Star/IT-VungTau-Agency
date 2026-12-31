@@ -22,9 +22,21 @@ workspaceSchema.index(
 )
 workspaceSchema.index({ archivedAt: 1, createdAt: -1, _id: -1 })
 
-// Dự án từng liên kết trước khi workspace bị lưu trữ (giữ KPI quá khứ của PM)
+// Dự án từng liên kết trước khi workspace bị lưu trữ (giữ tương thích dữ liệu cũ)
 workspaceSchema.add({
   formerProjectId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  // Lịch sử các khoảng thời gian liên kết dự án để KPI PM không đếm trùng khi đổi dự án
+  projectLinkHistory: {
+    type: [
+      {
+        _id: false,
+        projectId: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', required: true },
+        linkedAt: { type: Date, required: true },
+        unlinkedAt: { type: Date, default: null },
+      },
+    ],
+    default: [],
+  },
 })
 
 const Workspace = mongoose.model('Workspace', workspaceSchema)

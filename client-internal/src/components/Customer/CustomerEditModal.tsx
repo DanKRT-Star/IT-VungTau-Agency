@@ -22,9 +22,13 @@ interface EditFormProps {
 }
 
 function CustomerEditForm({ customer, onClose }: EditFormProps) {
-  const { updateCustomer, loading } = useCustomerStore()
+  const { updateCustomer, loading, error } = useCustomerStore()
   // Chỉ người có quyền "Xem mọi khách hàng" mới được chọn / đổi nhân viên phụ trách
   const canAssignSupport = useAuthStore((s) => hasPermission(s.user, PERM.customerViewAll))
+  const canManagePortalAccounts = useAuthStore((s) =>
+    hasPermission(s.user, PERM.customerAccountManage)
+  )
+  const lockPortalEmail = Boolean(customer.username) && !canManagePortalAccounts
   const currentStaff = (customer.supportStaffIds ?? []).filter(
     (item): item is SupportStaff => typeof item === 'object' && item !== null
   )
@@ -46,18 +50,24 @@ function CustomerEditForm({ customer, onClose }: EditFormProps) {
   const { register, handleSubmit, control } = methods
   const isBusiness = useWatch({ control, name: 'customerType' }) === 'business'
 
-  const submitCustomer = async ({ pmId, salesId, ...rest }: CustomerFormValues) => {
+  const submitCustomer = async ({ pmId, salesId, email, ...rest }: CustomerFormValues) => {
     await updateCustomer(customer._id, {
       ...rest,
+      ...(lockPortalEmail ? {} : { email }),
       ...(canAssignSupport && pmId && salesId ? { supportStaffIds: buildSupportStaffIds(pmId, salesId) } : {}),
     })
     if (!useCustomerStore.getState().error) onClose()
   }
 
   return (
-    <FormModal title="Sửa thông tin khách hàng" onClose={onClose} maxWidth="max-w-lg">
+    <FormModal title="Sửa thông tin khách hàng" onClose={onClose} maxWidth="max-w-lg" busy={loading}>
       <FormProvider {...methods}>
         <form onSubmit={handleSubmit(submitCustomer)} className="space-y-3">
+          {error && (
+            <div role="alert" className="alert-error py-2 text-xs">
+              {error}
+            </div>
+          )}
           <CustomerTypeSelect />
 
           <div>
@@ -86,9 +96,20 @@ function CustomerEditForm({ customer, onClose }: EditFormProps) {
                 required
                 type="email"
                 placeholder="Email"
+                disabled={lockPortalEmail}
+                title={
+                  lockPortalEmail
+                    ? 'Chỉ người có quyền quản lý tài khoản portal mới được đổi email nhận OTP.'
+                    : undefined
+                }
                 {...register('email')}
-                className="field"
+                className="field disabled:cursor-not-allowed disabled:opacity-60"
               />
+              {lockPortalEmail && (
+                <p className="mt-1 text-[11px] text-fg-muted">
+                  Khách đã có tài khoản portal — cần quyền quản lý tài khoản để đổi email nhận OTP.
+                </p>
+              )}
             </div>
           </div>
 

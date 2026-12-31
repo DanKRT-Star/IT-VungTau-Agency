@@ -98,6 +98,11 @@ describe('Toàn vẹn KPI, gói dịch vụ, workspace và chỉ tiêu', () => {
     it('4: thêm gói gửi hai lần chỉ ra một hóa đơn', async () => {
         const service = await createService()
         const project = await createProject()
+        const initInv = await Invoice.findOne({ projectId: project._id })
+        expectStatus(
+            await pm.patch(`/api/v1/invoices/${initInv._id}/payment-status`, { paymentStatus: 'PAID' }),
+            200
+        )
         const url = `/api/v1/projects/${project._id}/items`
         const body = { items: [serviceItemOf(service)] }
 
@@ -110,10 +115,21 @@ describe('Toàn vẹn KPI, gói dịch vụ, workspace và chỉ tiêu', () => {
     it('5: xóa lần gia hạn thì yêu cầu hủy và lý do được khôi phục', async () => {
         const service = await createService()
         const project = await createProject({ serviceItems: [serviceItemOf(service)] })
+        const initInv = await Invoice.findOne({ projectId: project._id })
+        expectStatus(
+            await pm.patch(`/api/v1/invoices/${initInv._id}/payment-status`, { paymentStatus: 'PAID' }),
+            200
+        )
         const url = `/api/v1/projects/${project._id}/items/${project.serviceItems[0]._id}`
 
         expectStatus(await pm.post(`${url}/cancel`, { reason: 'Khách không dùng nữa' }), 200)
-        expectStatus(await pm.post(`${url}/renew`, { duration: 1 }), 200)
+        const renewRes = expectStatus(await pm.post(`${url}/renew`, { duration: 1 }), 200)
+        expectStatus(
+            await pm.patch(`/api/v1/invoices/${renewRes.invoice._id}/payment-status`, {
+                paymentStatus: 'PAID',
+            }),
+            200
+        )
         const renewal = (await Project.findById(project._id)).serviceItems[0].renewals[0]
         expectStatus(await admin.delete(`${url}/renewals/${renewal._id}`, { reason: 'Nhập nhầm' }), 200)
 

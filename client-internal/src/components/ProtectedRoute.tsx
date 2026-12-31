@@ -11,8 +11,8 @@ export function ProtectedRoute({ anyPermission }: { anyPermission?: PermissionKe
   const initialized = useAuthStore((s) => s.initialized)
 
   useEffect(() => {
-    if (!accessToken) useAuthStore.getState().refreshSession()
-  }, [accessToken])
+    if (!initialized && !accessToken) void useAuthStore.getState().refreshSession()
+  }, [initialized, accessToken])
 
   // accessToken không được persist nên phải chờ refresh xong mới render trang
   if (!initialized && !accessToken) {

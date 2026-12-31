@@ -70,10 +70,7 @@ export function StaffAssignmentsSection({
       .map((project) => {
         const isLead = getId(project.leadId) === staffId
         const isMember = Boolean(
-          project.members?.some((m) => {
-            const member = m as { userId?: string; _id?: string }
-            return member.userId === staffId || member._id === staffId
-          })
+          project.members?.some((m) => getId(m.user) === staffId)
         )
         if (!isLead && !isMember) return null
 

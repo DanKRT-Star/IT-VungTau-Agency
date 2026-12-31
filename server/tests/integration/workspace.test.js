@@ -1,6 +1,7 @@
 import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
+import Card from '../../models/Card.js'
 import Workspace from '../../models/Workspace.js'
 import WorkspaceMember from '../../models/WorkspaceMember.js'
 import {
@@ -95,5 +96,58 @@ describe('Workspace API', () => {
 
         assert.equal(body.data.addedCount, 1)
         assert.equal(body.data.skipped.length, 1)
+    })
+
+    it('tracks projectLinkHistory without double-counting PM KPI (H13) and avoids overcounting concurrent addMembersBulk (M14)', async () => {
+        const pmB = await loginAs('pm')
+        const customer = await createCustomer({ supportStaffIds: [pm.user._id, pmB.user._id] })
+        const projA = expectStatus(await admin.post('/api/v1/projects', {
+            customerId: String(customer._id), projectName: 'Proj A', leadId: String(pm.user._id), websiteDevFee: 0,
+        }), 201).data
+        const projB = expectStatus(await admin.post('/api/v1/projects', {
+            customerId: String(customer._id), projectName: 'Proj B', leadId: String(pmB.user._id), websiteDevFee: 0,
+        }), 201).data
+
+        // Liên kết A -> hoàn thành 1 thẻ dưới A -> đổi sang B -> hoàn thành 1 thẻ dưới B
+        expectStatus(await admin.put(`${URL}/${workspaceId}/project`, { projectId: projA._id }), 200)
+        const board = expectStatus(await admin.get(`${URL}/${workspaceId}/board`), 200).data
+        const doneCol = board.columns.find((c) => c.isDone)
+        const tStart = new Date(Date.now() - 60_000)
+
+        const cardA = expectStatus(await admin.post(`${URL}/${workspaceId}/board/cards`, {
+            columnId: doneCol._id, title: 'Card under A',
+        }), 201).data
+        await new Promise((r) => setTimeout(r, 20))
+        expectStatus(await admin.put(`${URL}/${workspaceId}/project`, { projectId: projB._id }), 200)
+        await new Promise((r) => setTimeout(r, 20))
+        const cardB = expectStatus(await admin.post(`${URL}/${workspaceId}/board/cards`, {
+            columnId: doneCol._id, title: 'Card under B',
+        }), 201).data
+        assert.ok(cardA._id && cardB._id)
+
+        const from = tStart.toISOString()
+        const to = new Date(Date.now() + 60_000).toISOString()
+        const kpiA = expectStatus(await admin.get(`/api/v1/auth/users/${pm.user._id}/kpi?from=${from}&to=${to}`), 200).data
+        const kpiB = expectStatus(await admin.get(`/api/v1/auth/users/${pmB.user._id}/kpi?from=${from}&to=${to}`), 200).data
+        assert.equal(kpiA.metrics.teamCardsDone, 1)
+        assert.equal(kpiB.metrics.teamCardsDone, 1)
+
+        // Gỡ liên kết rồi xóa workspace có thẻ hoàn thành -> giữ nguyên formerProjectId (không ghi đè null)
+        expectStatus(await admin.delete(`${URL}/${workspaceId}/project`), 200)
+        expectStatus(await admin.delete(`${URL}/${workspaceId}`), 200)
+        const archivedWs = await Workspace.findById(workspaceId).lean()
+        assert.ok(archivedWs.archivedAt)
+        assert.equal(String(archivedWs.formerProjectId), String(projB._id))
+        assert.equal(await Card.countDocuments({ workspaceId }).setOptions({ withArchived: true }), 2)
+
+        // M14: addMembersBulk song song cùng user -> tổng addedCount qua 2 request phải đúng bằng 1
+        const ws2 = expectStatus(await pm.post(URL, { name: 'Bulk race' }), 201).data._id
+        const newDev = await createUser('dev')
+        const [r1, r2] = await Promise.all([
+            pm.post(`${URL}/${ws2}/members/bulk`, { members: [{ userId: String(newDev._id) }] }),
+            pm.post(`${URL}/${ws2}/members/bulk`, { members: [{ userId: String(newDev._id) }] }),
+        ])
+        assert.deepEqual([r1.status, r2.status].sort((a, b) => a - b), [200, 201])
+        assert.equal(r1.body.data.addedCount + r2.body.data.addedCount, 1)
     })
 })

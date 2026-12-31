@@ -60,7 +60,7 @@ export function ChatPage() {
 
   return (
     <div
-      className={`surface grid grid-cols-1 overflow-hidden max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:rounded-none! max-md:border-0! max-md:bg-transparent! max-md:shadow-none! max-md:backdrop-blur-none! md:h-[calc(100dvh-8rem)] md:min-h-128 md:grid-cols-[20rem_minmax(0,1fr)] ${
+      className={`surface grid grid-cols-1 overflow-hidden max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:rounded-none! max-md:border-0! max-md:bg-transparent! max-md:shadow-none! max-md:backdrop-blur-none! md:h-[calc(100dvh-8rem)] md:min-h-128 md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[20rem_minmax(0,1fr)] ${
         isOpen ? 'max-md:z-30' : ''
       }`}
     >

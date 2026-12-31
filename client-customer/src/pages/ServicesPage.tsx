@@ -26,6 +26,7 @@ import type {
 } from '../types/portal'
 import { getApiErrorMessage } from '../utils/apiError'
 import { formatDate, formatVND, getRemainingDaysMeta, unitLabel } from '../utils/format'
+import { getActiveItemsBlockingProjectCancel } from '../utils/ticket'
 
 const PROJECT_STATUS_META: Record<ProjectStatus, { label: string; className: string }> = {
   DRAFT: { label: 'Chờ thanh toán', className: 'border-warning/30 bg-warning/10 text-warning' },
@@ -36,6 +37,7 @@ const PROJECT_STATUS_META: Record<ProjectStatus, { label: string; className: str
 }
 
 const ITEM_STATUS_META: Record<ServiceItemStatus, { label: string; className: string }> = {
+  PENDING_PAYMENT: { label: 'Chờ thanh toán', className: 'border-warning/30 bg-warning/10 text-warning' },
   ACTIVE: { label: 'Đang hoạt động', className: 'border-success/30 bg-success/10 text-success' },
   EXPIRING_SOON: { label: 'Sắp hết hạn', className: 'border-warning/30 bg-warning/10 text-warning' },
   EXPIRED: { label: 'Đã hết hạn', className: 'border-danger/30 bg-danger/10 text-danger' },
@@ -55,10 +57,12 @@ function StatusPill({ label, className }: { label: string; className: string }) 
 
 function ServiceItemRow({
   item,
+  projectStatus,
   nowMs,
   onRequestAction,
 }: {
   item: PortalServiceItem
+  projectStatus: PortalProject['status']
   nowMs: number
   onRequestAction: (
     type: ServiceTicketRequestType,
@@ -68,8 +72,11 @@ function ServiceItemRow({
 }) {
   const [expanded, setExpanded] = useState(false)
   const statusMeta = ITEM_STATUS_META[item.status] ?? ITEM_STATUS_META.ACTIVE
+  const isPendingPayment = item.status === 'PENDING_PAYMENT'
   const remaining =
-    item.status === 'CANCELLED' ? null : getRemainingDaysMeta(item.endDate, nowMs)
+    item.status === 'CANCELLED' || isPendingPayment
+      ? null
+      : getRemainingDaysMeta(item.endDate, nowMs)
   const hasRenewals = item.renewals.length > 0
   const showCatalogPrice =
     item.renewalPricing.sellingPrice !== item.sellingPrice ||
@@ -100,7 +107,14 @@ function ServiceItemRow({
               Chu kỳ: <strong className="text-fg">{item.duration} {unitLabel(item.durationUnit)}</strong>
             </span>
             <span>
-              Hiệu lực: <strong className="text-fg">{formatDate(item.startDate)} → {formatDate(item.endDate)}</strong>
+              Hiệu lực:{' '}
+              {isPendingPayment ? (
+                <strong className="text-warning">Dự kiến kích hoạt sau khi thanh toán</strong>
+              ) : (
+                <strong className="text-fg">
+                  {formatDate(item.startDate)} → {formatDate(item.endDate)}
+                </strong>
+              )}
             </span>
             {remaining && <span className={remaining.className}>{remaining.label}</span>}
           </div>
@@ -108,34 +122,37 @@ function ServiceItemRow({
           {item.cancelAtEnd && item.cancelReason && (
             <p className="text-xs text-warning">Lý do yêu cầu hủy: {item.cancelReason}</p>
           )}
-          {item.status !== 'CANCELLED' && (
-            <div className="flex flex-wrap gap-2 pt-1.5">
-              <button
-                type="button"
-                onClick={() => onRequestAction('SERVICE_RENEW', item._id)}
-                className="btn btn-ghost px-2.5 py-1 text-xs"
-              >
-                Yêu cầu gia hạn
-              </button>
-              {item.cancelAtEnd ? (
+          {item.status !== 'CANCELLED' &&
+            !isPendingPayment &&
+            projectStatus !== 'CANCELLED' &&
+            projectStatus !== 'DRAFT' && (
+              <div className="flex flex-wrap gap-2 pt-1.5">
                 <button
                   type="button"
-                  onClick={() => onRequestAction('SERVICE_CANCEL', item._id, 'UNDO_CANCEL')}
+                  onClick={() => onRequestAction('SERVICE_RENEW', item._id)}
                   className="btn btn-ghost px-2.5 py-1 text-xs"
                 >
-                  Rút yêu cầu hủy
+                  Yêu cầu gia hạn
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onRequestAction('SERVICE_CANCEL', item._id, 'CANCEL')}
-                  className="btn btn-ghost px-2.5 py-1 text-xs text-danger"
-                >
-                  Yêu cầu hủy
-                </button>
-              )}
-            </div>
-          )}
+                {item.cancelAtEnd && ['ACTIVE', 'EXPIRING_SOON'].includes(item.status) ? (
+                  <button
+                    type="button"
+                    onClick={() => onRequestAction('SERVICE_CANCEL', item._id, 'UNDO_CANCEL')}
+                    className="btn btn-ghost px-2.5 py-1 text-xs"
+                  >
+                    Rút yêu cầu hủy
+                  </button>
+                ) : !item.cancelAtEnd ? (
+                  <button
+                    type="button"
+                    onClick={() => onRequestAction('SERVICE_CANCEL', item._id, 'CANCEL')}
+                    className="btn btn-ghost px-2.5 py-1 text-xs text-danger"
+                  >
+                    Yêu cầu hủy
+                  </button>
+                ) : null}
+              </div>
+            )}
         </div>
 
         <div className="shrink-0 text-left md:text-right">
@@ -157,6 +174,7 @@ function ServiceItemRow({
         <div className="mt-3 border-t border-line pt-2.5">
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
             className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
           >
@@ -348,6 +366,7 @@ function ServicesPageContent({ initialQuery }: { initialQuery: string }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Tìm theo tên dự án hoặc tên gói dịch vụ..."
+              aria-label="Tìm theo tên dự án hoặc tên gói dịch vụ"
               className="field pl-9"
             />
           </div>
@@ -439,20 +458,55 @@ function ServicesPageContent({ initialQuery }: { initialQuery: string }) {
                   </div>
                 </div>
 
-                {project.status !== 'CANCELLED' && (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTicketModal({ type: 'SERVICE_ADD', projectId: project._id })
-                      }
-                      className="btn btn-ghost text-xs"
-                    >
-                      <Plus className="size-4 shrink-0" aria-hidden />
-                      <span>Thêm gói dịch vụ</span>
-                    </button>
-                  </div>
-                )}
+                {project.status !== 'CANCELLED' &&
+                  (() => {
+                    const canRequestCancelStatus = ['DRAFT', 'ACTIVE', 'PAUSED'].includes(
+                      project.status
+                    )
+                    const blockingItems =
+                      canRequestCancelStatus && project.status !== 'DRAFT'
+                        ? getActiveItemsBlockingProjectCancel(project.serviceItems, nowMs)
+                        : []
+                    const canCancelProject = canRequestCancelStatus && blockingItems.length === 0
+                    return (
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {canRequestCancelStatus && blockingItems.length > 0 && (
+                          <span className="text-xs text-fg-muted">
+                            Còn {blockingItems.length} gói chưa hủy / chưa hết hạn
+                          </span>
+                        )}
+                        {canRequestCancelStatus && (
+                          <button
+                            type="button"
+                            disabled={!canCancelProject}
+                            onClick={() =>
+                              setTicketModal({ type: 'PROJECT_CANCEL', projectId: project._id })
+                            }
+                            title={
+                              canCancelProject
+                                ? 'Gửi yêu cầu hủy dự án'
+                                : 'Chỉ có thể hủy dự án khi tất cả gói dịch vụ đã được hủy hoặc hết hạn'
+                            }
+                            className="btn btn-ghost text-xs text-danger disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            Yêu cầu hủy dự án
+                          </button>
+                        )}
+                        {project.status !== 'DRAFT' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTicketModal({ type: 'SERVICE_ADD', projectId: project._id })
+                            }
+                            className="btn btn-ghost text-xs"
+                          >
+                            <Plus className="size-4 shrink-0" aria-hidden />
+                            <span>Thêm gói dịch vụ</span>
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })()}
 
                 {project.serviceItems.length === 0 ? (
                   <p className="text-sm text-fg-muted">Dự án này chưa có gói dịch vụ đi kèm.</p>
@@ -462,6 +516,7 @@ function ServicesPageContent({ initialQuery }: { initialQuery: string }) {
                       <ServiceItemRow
                         key={item._id}
                         item={item}
+                        projectStatus={project.status}
                         nowMs={nowMs}
                         onRequestAction={(type, itemId, cancelAction) =>
                           setTicketModal({
@@ -487,7 +542,7 @@ function ServicesPageContent({ initialQuery }: { initialQuery: string }) {
           initialProjectId={ticketModal.projectId}
           initialItemId={ticketModal.itemId}
           initialCancelAction={ticketModal.cancelAction}
-          projects={projects}
+          projects={submittedQuery || statusFilter !== 'all' ? undefined : projects}
           onClose={() => setTicketModal(null)}
           onCreated={(created) => {
             setTicketModal(null)

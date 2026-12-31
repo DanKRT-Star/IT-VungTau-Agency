@@ -95,6 +95,7 @@ export function TicketsPage() {
                   <option value="PROFILE_CHANGE">Đổi thông tin KH</option>
                   <option value="OTHER">Hỗ trợ khác</option>
                   <option value="PROJECT_CREATE">Tạo dự án mới</option>
+                  <option value="PROJECT_CANCEL">Hủy dự án</option>
                   <option value="SERVICE_ADD">Thêm gói dịch vụ</option>
                   <option value="SERVICE_RENEW">Gia hạn gói</option>
                   <option value="SERVICE_CANCEL">Hủy gói</option>

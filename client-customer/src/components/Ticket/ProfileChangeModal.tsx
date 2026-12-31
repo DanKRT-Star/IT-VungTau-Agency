@@ -1,6 +1,7 @@
-import { Send, X } from 'lucide-react'
+import { Send } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { PortalModal } from '../PortalModal'
 import { portalTicketService } from '../../services/portalTicketService'
 import type { CustomerType, PortalCustomer } from '../../types/portal'
 import type { PortalTicket } from '../../types/ticket'
@@ -140,36 +141,19 @@ export function ProfileChangeModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-canvas/75 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
+    <PortalModal
+      title={
+        editingTicket
+          ? 'Cập nhật yêu cầu đổi thông tin'
+          : 'Yêu cầu thay đổi thông tin tài khoản'
+      }
+      description="Thay đổi cần được quản trị viên duyệt trước khi áp dụng và cập nhật sang hóa đơn chưa thanh toán. Nhân viên phụ trách không thể tự thay đổi tại đây."
+      maxWidth="max-w-2xl"
+      busy={submitting}
+      onClose={onClose}
+      bodyClassName="p-6"
     >
-      <div className="surface flex max-h-[90vh] w-full max-w-2xl flex-col p-6 shadow-2xl">
-        <div className="mb-4 flex items-start justify-between gap-4 border-b border-line pb-3">
-          <div>
-            <h2 className="text-base font-semibold text-fg">
-              {editingTicket
-                ? 'Cập nhật yêu cầu đổi thông tin'
-                : 'Yêu cầu thay đổi thông tin tài khoản'}
-            </h2>
-            <p className="mt-1 text-xs text-fg-muted">
-              Thay đổi cần được quản trị viên duyệt trước khi áp dụng và cập nhật sang hóa đơn chưa
-              thanh toán. Nhân viên phụ trách không thể tự thay đổi tại đây.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="btn btn-ghost"
-            aria-label="Đóng"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 overflow-y-auto pr-1">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {error && (
             <div role="alert" className="alert-error py-2 text-xs">
               {error}
@@ -191,8 +175,9 @@ export function ProfileChangeModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="label">Loại khách hàng</label>
+              <label className="label" htmlFor="profile-req-type">Loại khách hàng</label>
               <select
+                id="profile-req-type"
                 value={form.customerType}
                 onChange={(e) => updateField('customerType', e.target.value as CustomerType)}
                 className="field"
@@ -202,10 +187,11 @@ export function ProfileChangeModal({
               </select>
             </div>
             <div>
-              <label className="label">
+              <label className="label" htmlFor="profile-req-name">
                 {form.customerType === 'business' ? 'Tên doanh nghiệp *' : 'Họ và tên *'}
               </label>
               <input
+                id="profile-req-name"
                 required
                 value={form.fullName}
                 onChange={(e) => updateField('fullName', e.target.value)}
@@ -213,8 +199,9 @@ export function ProfileChangeModal({
               />
             </div>
             <div>
-              <label className="label">Số điện thoại *</label>
+              <label className="label" htmlFor="profile-req-phone">Số điện thoại *</label>
               <input
+                id="profile-req-phone"
                 required
                 value={form.phone}
                 onChange={(e) => updateField('phone', e.target.value)}
@@ -222,8 +209,9 @@ export function ProfileChangeModal({
               />
             </div>
             <div>
-              <label className="label">Email *</label>
+              <label className="label" htmlFor="profile-req-email">Email *</label>
               <input
+                id="profile-req-email"
                 required
                 type="email"
                 value={form.email}
@@ -232,8 +220,9 @@ export function ProfileChangeModal({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="label">Địa chỉ</label>
+              <label className="label" htmlFor="profile-req-address">Địa chỉ</label>
               <input
+                id="profile-req-address"
                 value={form.address}
                 onChange={(e) => updateField('address', e.target.value)}
                 className="field"
@@ -242,8 +231,9 @@ export function ProfileChangeModal({
 
             {form.customerType === 'individual' ? (
               <div>
-                <label className="label">Số CCCD (12 chữ số) *</label>
+                <label className="label" htmlFor="profile-req-cccd">Số CCCD (12 chữ số) *</label>
                 <input
+                  id="profile-req-cccd"
                   required
                   value={form.cccd}
                   onChange={(e) => updateField('cccd', e.target.value)}
@@ -253,8 +243,9 @@ export function ProfileChangeModal({
             ) : (
               <>
                 <div>
-                  <label className="label">Mã số thuế *</label>
+                  <label className="label" htmlFor="profile-req-tax">Mã số thuế *</label>
                   <input
+                    id="profile-req-tax"
                     required
                     value={form.taxCode}
                     onChange={(e) => updateField('taxCode', e.target.value)}
@@ -262,8 +253,9 @@ export function ProfileChangeModal({
                   />
                 </div>
                 <div>
-                  <label className="label">Người đại diện *</label>
+                  <label className="label" htmlFor="profile-req-rep-name">Người đại diện *</label>
                   <input
+                    id="profile-req-rep-name"
                     required
                     value={form.representativeName}
                     onChange={(e) => updateField('representativeName', e.target.value)}
@@ -271,8 +263,9 @@ export function ProfileChangeModal({
                   />
                 </div>
                 <div>
-                  <label className="label">SĐT người đại diện *</label>
+                  <label className="label" htmlFor="profile-req-rep-phone">SĐT người đại diện *</label>
                   <input
+                    id="profile-req-rep-phone"
                     required
                     value={form.representativePhone}
                     onChange={(e) => updateField('representativePhone', e.target.value)}
@@ -307,7 +300,6 @@ export function ProfileChangeModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </PortalModal>
   )
 }

@@ -158,8 +158,18 @@ const updateMemberRole = asyncHandler(async (req, res) => {
   if (row.role !== nextRole) {
     const previousRole = row.role
     let blocked = false
+    let missingDuringRace = false
     await mongoose.connection.transaction(async (session) => {
-      const current = await WorkspaceMember.findById(row._id).session(session)
+      blocked = false
+      missingDuringRace = false
+      if (nextRole === 'VIEWER') {
+        await Workspace.updateOne({ _id: workspaceId }, { $inc: { __v: 1 } }, { session })
+      }
+      const current = await WorkspaceMember.findOne({ _id: row._id, workspaceId }).session(session)
+      if (!current) {
+        missingDuringRace = true
+        return
+      }
       blocked = req.workspaceAccess.role !== 'ADMIN' && (await isLastLead(workspaceId, current, session))
       if (blocked) return
       current.role = nextRole
@@ -178,6 +188,9 @@ const updateMemberRole = asyncHandler(async (req, res) => {
         )
       }
     })
+    if (missingDuringRace) {
+      return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thành viên trong workspace')
+    }
     if (blocked) return fail(res, StatusCodes.CONFLICT, LAST_LEAD_MESSAGE)
     await logMemberAction(
       req,
@@ -204,6 +217,8 @@ const removeMember = asyncHandler(async (req, res) => {
   let removed = null
   let blocked = false
   await mongoose.connection.transaction(async (session) => {
+    // Luôn khóa Workspace kể cả khi Admin xóa để tuần tự hóa với createCard / updateCard gán thành viên
+    await Workspace.updateOne({ _id: workspaceId }, { $inc: { __v: 1 } }, { session })
     removed = await WorkspaceMember.findOne({ _id: req.params.memberId, workspaceId }).session(session)
     if (!removed) return
     blocked = req.workspaceAccess.role !== 'ADMIN' && (await isLastLead(workspaceId, removed, session))
@@ -296,11 +311,13 @@ const addMembersBulk = asyncHandler(async (req, res) => {
     }
   }
 
+  let added = []
   if (toInsert.length > 0) {
     try {
-      await WorkspaceMember.insertMany(toInsert, { ordered: false })
+      const inserted = await WorkspaceMember.insertMany(toInsert, { ordered: false })
+      added = inserted.map((doc) => ({ userId: doc.userId, role: doc.role }))
     } catch (error) {
-      // 11000: có người vừa được thêm ở request khác (race), bỏ qua; writeErrors rỗng hoặc mã lỗi khác thì ném tiếp
+      // 11000: có người vừa được thêm ở request khác (race), bỏ qua và không đếm dư vào added
       const onlyDupWriteErrors =
         Array.isArray(error?.writeErrors) &&
         error.writeErrors.length > 0 &&
@@ -308,18 +325,27 @@ const addMembersBulk = asyncHandler(async (req, res) => {
       if (!(error?.code === 11000 && !Array.isArray(error?.writeErrors)) && !onlyDupWriteErrors) {
         throw error
       }
+      if (Array.isArray(error?.writeErrors)) {
+        const dupIndices = new Set(error.writeErrors.map((e) => e.index))
+        for (let idx = 0; idx < toInsert.length; idx += 1) {
+          if (dupIndices.has(idx)) {
+            skipped.push({ userId: String(toInsert[idx].userId), reason: 'Đã có trong workspace' })
+          } else {
+            added.push({ userId: toInsert[idx].userId, role: toInsert[idx].role })
+          }
+        }
+      } else if (Array.isArray(error?.insertedDocs)) {
+        const insertedSet = new Set(error.insertedDocs.map((doc) => String(doc.userId)))
+        for (const doc of toInsert) {
+          if (insertedSet.has(String(doc.userId))) {
+            added.push({ userId: doc.userId, role: doc.role })
+          } else {
+            skipped.push({ userId: String(doc.userId), reason: 'Đã có trong workspace' })
+          }
+        }
+      }
     }
   }
-
-  // Xác nhận lại trong DB ai đã thực sự nằm trong workspace
-  const insertedIds = toInsert.map((doc) => doc.userId)
-  const nowInDb = new Set(
-    (await WorkspaceMember.find({ workspaceId, userId: { $in: insertedIds } })
-      .select('userId')
-      .lean()
-    ).map((row) => String(row.userId))
-  )
-  const added = toInsert.filter((doc) => nowInDb.has(String(doc.userId)))
 
   if (added.length > 0) {
     const names = added.map((doc) => displayNameOf(userById.get(String(doc.userId))))

@@ -1,7 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { LogOut } from 'lucide-react'
 import { useAuthStore } from '../../stores/useAuthStore'
-import { resetAllStores } from '../../stores/resetAllStores'
 
 interface LogoutButtonProps {
   label?: string
@@ -14,8 +13,6 @@ export function LogoutButton({ label = 'Đăng xuất', className = 'btn btn-dan
 
   const handleSignOut = async () => {
     await useAuthStore.getState().signOut()
-    // xóa toàn bộ dữ liệu của người trước (kể cả khóa localStorage cũ)
-    resetAllStores()
     navigate('/login', { replace: true })
   }
 

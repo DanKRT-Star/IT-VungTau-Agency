@@ -166,13 +166,13 @@ export function PaymentTransactionsPanel({ onOpenInvoice }: { onOpenInvoice?: (i
 
           <div className="surface space-y-1 p-4 text-xs">
             <p className="text-fg-muted">Tài khoản QR tĩnh (dự phòng thủ công)</p>
-            {availability.staticBank.accountNo ? (
+            {availability.staticBank?.accountNo ? (
               <>
                 <p className="text-sm font-semibold text-fg">
-                  {availability.staticBank.bankName || 'Ngân hàng'} ·{' '}
+                  {availability.staticBank?.bankName || 'Ngân hàng'} ·{' '}
                   <span className="font-mono">{availability.staticBank.accountNo}</span>
                 </p>
-                {availability.staticBank.accountName && (
+                {availability.staticBank?.accountName && (
                   <p className="text-fg-soft">{availability.staticBank.accountName}</p>
                 )}
               </>

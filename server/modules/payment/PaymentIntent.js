@@ -30,6 +30,14 @@ const paymentIntentSchema = new mongoose.Schema(
 )
 
 paymentIntentSchema.index({ invoiceId: 1, status: 1, paymentKind: 1 })
+paymentIntentSchema.index(
+  { invoiceId: 1, paymentKind: 1 },
+  {
+    name: 'uniq_pending_payment_intent_per_invoice_kind',
+    unique: true,
+    partialFilterExpression: { status: 'PENDING' },
+  }
+)
 
 const PaymentIntent = mongoose.model('PaymentIntent', paymentIntentSchema)
 

@@ -181,9 +181,19 @@ export function ProjectTable({
                 {p.serviceItems && p.serviceItems.length > 0 && (
                   <ul className="space-y-1 border-t pt-2 text-xs">
                     {p.serviceItems.map((item, itemIdx) => {
-                      const remaining = getRemainingDaysCeil(item.endDate, nowMs, {
-                        warnDays: 30,
-                      })
+                      const isPending = p.status === 'DRAFT' || item.status === 'PENDING_PAYMENT'
+                      const isInactive =
+                        p.status === 'CANCELLED' ||
+                        item.status === 'CANCELLED' ||
+                        item.status === 'EXPIRED'
+                      const remaining = isPending
+                        ? { label: 'Chưa áp dụng', className: 'text-fg-muted' }
+                        : isInactive
+                          ? {
+                              label: item.status === 'EXPIRED' ? 'Đã hết hạn' : 'Đã hủy',
+                              className: 'text-fg-muted',
+                            }
+                          : getRemainingDaysCeil(item.endDate, nowMs, { warnDays: 30 })
                       return (
                         <li key={item._id || itemIdx} className="flex items-center justify-between gap-2">
                           <span className="truncate font-medium text-fg-soft">
@@ -293,9 +303,19 @@ export function ProjectTable({
                     ) : (
                       <ul className="space-y-1.5 text-xs tabular-nums">
                         {p.serviceItems.map((item, itemIdx) => {
-                          const remaining = getRemainingDaysCeil(item.endDate, nowMs, {
-                            warnDays: 30,
-                          })
+                          const isPending = p.status === 'DRAFT' || item.status === 'PENDING_PAYMENT'
+                          const isInactive =
+                            p.status === 'CANCELLED' ||
+                            item.status === 'CANCELLED' ||
+                            item.status === 'EXPIRED'
+                          const remaining = isPending
+                            ? { label: 'Chưa áp dụng', className: 'text-fg-muted' }
+                            : isInactive
+                              ? {
+                                  label: item.status === 'EXPIRED' ? 'Đã hết hạn' : 'Đã hủy',
+                                  className: 'text-fg-muted',
+                                }
+                              : getRemainingDaysCeil(item.endDate, nowMs, { warnDays: 30 })
                           return (
                             <li key={item._id || itemIdx} className={remaining.className}>
                               {remaining.label}

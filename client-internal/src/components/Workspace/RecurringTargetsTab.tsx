@@ -1,4 +1,4 @@
-import { Pencil as IconPencil, Plus as IconPlus, Save as IconSave, Trash2 as IconTrash2, X as IconX } from 'lucide-react'
+import { Archive as IconArchive, Pencil as IconPencil, Plus as IconPlus, Save as IconSave, Trash2 as IconTrash2, X as IconX } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useTargetStore } from '../../stores/useTargetStore'
 import type {
@@ -64,8 +64,8 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
   const [editEndDate, setEditEndDate] = useState('')
 
   useEffect(() => {
-    void fetchTargets(frequency)
-  }, [frequency, fetchTargets])
+    void fetchTargets(useTargetStore.getState().frequency)
+  }, [fetchTargets])
 
   const viewingTarget = viewingTargetId
     ? items.find((item) => item._id === viewingTargetId) || null
@@ -290,7 +290,7 @@ export function RecurringTargetsTab({ canManage, staffOptions, currentUserId }: 
                           disabled={submitting}
                           onClick={() => void handleArchive(item)}
                           className="gap-1.5 btn btn-danger text-xs" title={'Lưu trữ'}>
-                          <IconSave className="size-4 shrink-0" aria-hidden />
+                          <IconArchive className="size-4 shrink-0" aria-hidden />
                           <span className="max-sm:sr-only">Lưu trữ</span>
                         </button>
                       </>

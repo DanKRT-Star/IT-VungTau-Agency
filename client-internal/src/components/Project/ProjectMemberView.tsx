@@ -5,6 +5,7 @@ import type { Project, ProjectServiceItem } from '../../types/project'
 import { ProjectMembersSection } from './ProjectMembersSection'
 
 const ITEM_STATUS_LABEL: Record<string, string> = {
+  PENDING_PAYMENT: 'Chờ thanh toán',
   ACTIVE: 'Đang hoạt động',
   EXPIRING_SOON: 'Sắp hết hạn',
   EXPIRED: 'Hết hạn',

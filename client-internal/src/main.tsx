@@ -24,6 +24,11 @@ const router = createBrowserRouter([
   {
     element: <ProtectedRoute />,
     errorElement: <RouteError />,
+    hydrateFallbackElement: (
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-fg-muted">
+        Đang tải...
+      </div>
+    ),
     children: [
       {
         path: '/',

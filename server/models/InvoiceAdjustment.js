@@ -59,12 +59,23 @@ const invoiceAdjustmentSchema = new mongoose.Schema(
 invoiceAdjustmentSchema.pre('save', function () {
   if (!this.isNew) throw new Error('Phiếu điều chỉnh là bất biến, không được sửa.')
 })
+const immutableAdjustment = () => {
+  throw new Error('Phiếu điều chỉnh là bất biến, không được sửa hoặc xóa.')
+}
 invoiceAdjustmentSchema.pre(
-  ['updateOne', 'updateMany', 'findOneAndUpdate', 'deleteOne', 'deleteMany', 'findOneAndDelete'],
-  function () {
-    throw new Error('Phiếu điều chỉnh là bất biến, không được sửa hoặc xóa.')
-  }
+  [
+    'updateOne',
+    'updateMany',
+    'replaceOne',
+    'findOneAndUpdate',
+    'findOneAndReplace',
+    'deleteOne',
+    'deleteMany',
+    'findOneAndDelete',
+  ],
+  immutableAdjustment
 )
+invoiceAdjustmentSchema.pre('deleteOne', { document: true, query: false }, immutableAdjustment)
 
 const InvoiceAdjustment = mongoose.model('InvoiceAdjustment', invoiceAdjustmentSchema)
 

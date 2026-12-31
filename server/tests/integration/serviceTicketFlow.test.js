@@ -635,23 +635,43 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
         return updatedProj.serviceItems[0].renewals[0]
       }
 
-      // 1. Khách chuyển tiền TRƯỚC hạn (25/05/2026) dù webhook đến trễ -> cộng từ hạn cũ 01/06/2026 -> 01/07/2026
+      const pad = (n) => String(n).padStart(2, '0')
+      const toVnDateStr = (ms) => {
+        const vn = new Date(ms + 7 * 60 * 60 * 1000)
+        return `${vn.getUTCFullYear()}-${pad(vn.getUTCMonth() + 1)}-${pad(vn.getUTCDate())} ${pad(vn.getUTCHours())}:${pad(vn.getUTCMinutes())}:${pad(vn.getUTCSeconds())}`
+      }
+      const addOneMonthIso = (date) => {
+        const vn = new Date(date.getTime() + 7 * 60 * 60 * 1000)
+        const day = vn.getUTCDate()
+        vn.setUTCDate(1)
+        vn.setUTCMonth(vn.getUTCMonth() + 1)
+        const lastDay = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth() + 1, 0)).getUTCDate()
+        vn.setUTCDate(Math.min(day, lastDay))
+        return new Date(vn.getTime() - 7 * 60 * 60 * 1000).toISOString()
+      }
+
+      // 1. Khách chuyển tiền TRƯỚC hạn (10 giờ trước, hạn là 2 giờ trước) dù webhook đến trễ -> cộng từ hạn cũ
+      const baseMs = Math.floor(Date.now() / 1000) * 1000
+      const txBeforeMs = baseMs - 10 * 60 * 60 * 1000
+      const endBeforeDate = new Date(baseMs - 2 * 60 * 60 * 1000)
       const beforeExpiry = await renewViaWebhook({
-        initialEndIso: '2026-06-01T00:00:00.000Z',
-        txDateStr: '2026-05-25 10:00:00',
+        initialEndIso: endBeforeDate.toISOString(),
+        txDateStr: toVnDateStr(txBeforeMs),
         txId: 990001,
       })
-      assert.equal(beforeExpiry.renewedAt.toISOString(), '2026-05-25T03:00:00.000Z')
-      assert.equal(beforeExpiry.newEndDate.toISOString(), '2026-07-01T00:00:00.000Z')
+      assert.equal(beforeExpiry.renewedAt.toISOString(), new Date(txBeforeMs).toISOString())
+      assert.equal(beforeExpiry.newEndDate.toISOString(), addOneMonthIso(endBeforeDate))
 
-      // 2. Khách chuyển tiền SAU khi quá hạn (15/06/2026) và webhook retry muộn -> cộng từ txDate 15/06 -> 15/07
+      // 2. Khách chuyển tiền SAU khi quá hạn (2 giờ trước, hạn là 18 giờ trước) -> cộng từ txDate
+      const txAfterMs = baseMs - 2 * 60 * 60 * 1000
+      const endAfterDate = new Date(baseMs - 18 * 60 * 60 * 1000)
       const afterExpiry = await renewViaWebhook({
-        initialEndIso: '2026-06-01T00:00:00.000Z',
-        txDateStr: '2026-06-15 10:00:00',
+        initialEndIso: endAfterDate.toISOString(),
+        txDateStr: toVnDateStr(txAfterMs),
         txId: 990002,
       })
-      assert.equal(afterExpiry.renewedAt.toISOString(), '2026-06-15T03:00:00.000Z')
-      assert.equal(afterExpiry.newEndDate.toISOString(), '2026-07-15T03:00:00.000Z')
+      assert.equal(afterExpiry.renewedAt.toISOString(), new Date(txAfterMs).toISOString())
+      assert.equal(afterExpiry.newEndDate.toISOString(), addOneMonthIso(new Date(txAfterMs)))
     } finally {
       for (const key of sepayEnvKeys) {
         if (savedEnv[key] === undefined) delete process.env[key]
@@ -791,12 +811,21 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
       400
     )
 
-    // Khi flag=false, gia hạn trực tiếp được; xóa gia hạn vẫn chỉ Admin + bắt buộc lý do
-    const renewed = expectStatus(
+    // Khi flag=false, gia hạn trực tiếp xuất hóa đơn chờ thanh toán; thanh toán xong mới có renewal; xóa gia hạn vẫn chỉ Admin + bắt buộc lý do
+    const renewRes = expectStatus(
       await pm.post(`/api/v1/projects/${project._id}/items/${item._id}/renew`, { duration: 1 }),
       200
     )
-    const renewal = renewed.data.serviceItems[0].renewals[0]
+    assert.equal(renewRes.deferred, true)
+    assert.equal(renewRes.data.serviceItems[0].renewals.length, 0)
+    expectStatus(
+      await pm.patch(`/api/v1/invoices/${renewRes.invoice._id}/payment-status`, {
+        paymentStatus: 'PAID',
+      }),
+      200
+    )
+    const renewedProject = expectStatus(await pm.get(`/api/v1/projects/${project._id}`), 200).data
+    const renewal = renewedProject.serviceItems[0].renewals[0]
     expectStatus(
       await pm.delete(`/api/v1/projects/${project._id}/items/${item._id}/renewals/${renewal._id}`, {
         reason: 'Nhập nhầm',
@@ -814,14 +843,22 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
       200
     )
 
-    // Khi flag=false: thêm gói trực tiếp không truyền ticketId vẫn được; ticket SERVICE_ADD đã xuất hóa đơn vẫn chặn thực thi tay (409)
+    // Khi flag=false: thêm gói trực tiếp xuất hóa đơn chờ thanh toán; thanh toán xong mới thêm gói; ticket SERVICE_ADD đã xuất hóa đơn vẫn chặn thực thi tay (409)
     const addedRes = expectStatus(
       await pm.post(`/api/v1/projects/${project._id}/items`, {
         items: [serviceItemOf(service)],
       }),
       200
     )
-    const secondItem = addedRes.data.serviceItems[addedRes.data.serviceItems.length - 1]
+    assert.equal(addedRes.deferred, true)
+    expectStatus(
+      await pm.patch(`/api/v1/invoices/${addedRes.invoice._id}/payment-status`, {
+        paymentStatus: 'PAID',
+      }),
+      200
+    )
+    const afterAddProject = expectStatus(await pm.get(`/api/v1/projects/${project._id}`), 200).data
+    const secondItem = afterAddProject.serviceItems[afterAddProject.serviceItems.length - 1]
 
     const ticketRes = expectStatus(
       await portalA.post('/api/v1/portal/tickets', {
@@ -1198,10 +1235,10 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
     })
     const noteTicket = expectStatus(
       await portalA.post('/api/v1/portal/tickets', {
-        type: 'SERVICE_RENEW',
+        type: 'SERVICE_ADD',
         projectId: String(project._id),
         title: 'Ticket có ghi chú nội bộ',
-        payload: { items: [{ itemId: String(item._id), duration: 2 }] },
+        payload: { items: [{ packageId: String(service.packages[0]._id), duration: 2 }] },
       }),
       201
     )
@@ -1354,6 +1391,568 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
         overrideReason: 'Cố ghi đè action',
       }),
       400
+    )
+  })
+
+  it('allows PROJECT_CANCEL ticket only when all packages are cancelled or expired, enforces approval & maker-checker, and voids uncollected invoices', async () => {
+    const { default: AuditLog } = await import('../../models/AuditLog.js')
+    const { project } = await createApprovedProject([
+      serviceItemOf(service, { duration: 1 }),
+      serviceItemOf(service, { duration: 1 }),
+    ])
+    const [item1, item2] = project.serviceItems
+
+    // Thiếu projectId -> 400
+    expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CANCEL',
+        title: 'Thiếu dự án',
+      }),
+      400
+    )
+
+    // Dự án còn gói đang ACTIVE -> chặn 409 (kể cả khi đã bật cancelAtEnd)
+    await Project.updateOne(
+      { _id: project._id, 'serviceItems._id': item1._id },
+      { $set: { 'serviceItems.$.cancelAtEnd': true } }
+    )
+    expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CANCEL',
+        projectId: String(project._id),
+        title: 'Hủy khi còn gói chạy',
+      }),
+      409
+    )
+
+    // 1 gói CANCELLED, 1 gói EXPIRING_SOON chưa hết hạn -> vẫn chặn 409
+    await Project.updateOne(
+      { _id: project._id },
+      {
+        $set: {
+          'serviceItems.0.status': 'CANCELLED',
+          'serviceItems.1.status': 'EXPIRING_SOON',
+          'serviceItems.1.endDate': new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+        },
+      }
+    )
+    expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CANCEL',
+        projectId: String(project._id),
+        title: 'Hủy khi gói 2 sắp hết hạn',
+      }),
+      409
+    )
+
+    // Dự án COMPLETED -> chặn 409 kể cả khi các gói đã hết hạn
+    await Project.updateOne(
+      { _id: project._id },
+      {
+        $set: {
+          status: 'COMPLETED',
+          'serviceItems.1.status': 'EXPIRED',
+          'serviceItems.1.endDate': new Date(Date.now() - 24 * 60 * 60 * 1000),
+        },
+      }
+    )
+    expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CANCEL',
+        projectId: String(project._id),
+        title: 'Hủy dự án đã hoàn thành',
+      }),
+      409
+    )
+
+    // Đưa về ACTIVE với item1 CANCELLED, item2 còn ACTIVE nhưng đã quá endDate -> cho phép gửi yêu cầu (201)
+    await Project.updateOne(
+      { _id: project._id },
+      {
+        $set: {
+          status: 'ACTIVE',
+          'serviceItems.0.status': 'CANCELLED',
+          'serviceItems.1.status': 'ACTIVE',
+          'serviceItems.1.endDate': new Date(Date.now() - 2 * 60 * 60 * 1000),
+        },
+      }
+    )
+
+    const cancelReq = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CANCEL',
+        projectId: String(project._id),
+        title: 'Yêu cầu hủy dự án Hải Âu',
+        description: 'Ngừng kinh doanh mảng này',
+        payload: { reason: 'Ngừng kinh doanh mảng này' },
+      }),
+      201
+    ).data
+    assert.equal(cancelReq.payload.previousStatus, 'ACTIVE')
+    assert.equal(cancelReq.payload.itemCount, 2)
+
+    // Không cho tạo trùng ticket PROJECT_CANCEL đang mở
+    expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CANCEL',
+        projectId: String(project._id),
+        title: 'Yêu cầu hủy trùng',
+      }),
+      409
+    )
+
+    // PM không có quyền duyệt PROJECT_CANCEL -> 403
+    expectStatus(
+      await pm.patch(`/api/v1/tickets/${cancelReq._id}/status`, { status: 'APPROVED' }),
+      403
+    )
+
+    // Không cho chuyển thủ công sang DONE -> 400
+    expectStatus(
+      await admin.patch(`/api/v1/tickets/${cancelReq._id}/status`, { status: 'DONE' }),
+      400
+    )
+
+    // Nếu trước lúc duyệt có gói được gia hạn (endDate tương lai) -> chặn duyệt 409
+    await Project.updateOne(
+      { _id: project._id, 'serviceItems._id': item2._id },
+      {
+        $set: {
+          'serviceItems.$.status': 'ACTIVE',
+          'serviceItems.$.endDate': new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      }
+    )
+    expectStatus(
+      await admin.patch(`/api/v1/tickets/${cancelReq._id}/status`, { status: 'APPROVED' }),
+      409
+    )
+    assert.equal((await Project.findById(project._id).lean()).status, 'ACTIVE')
+
+    // Đưa item2 về EXPIRED và tạo thêm 1 hóa đơn deferred chưa thu để kiểm tra tự hủy hóa đơn
+    await Project.updateOne(
+      { _id: project._id, 'serviceItems._id': item2._id },
+      {
+        $set: {
+          'serviceItems.$.status': 'EXPIRED',
+          'serviceItems.$.endDate': new Date(Date.now() - 24 * 60 * 60 * 1000),
+        },
+      }
+    )
+    const addTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'SERVICE_ADD',
+        projectId: String(project._id),
+        title: 'Thêm gói chưa thanh toán',
+        payload: { items: [{ packageId: String(service.packages[0]._id), duration: 1 }] },
+      }),
+      201
+    ).data
+    const approvedAdd = await approveTicket(pm, addTk._id)
+
+    // Admin duyệt PROJECT_CANCEL -> dự án CANCELLED, hóa đơn chưa thu VOID, ticket DONE & ghi audit log
+    const approvedCancel = expectStatus(
+      await admin.patch(`/api/v1/tickets/${cancelReq._id}/status`, {
+        status: 'APPROVED',
+        reviewNote: 'Đồng ý hủy dự án',
+      }),
+      200
+    ).data
+    assert.equal(approvedCancel.status, 'DONE')
+    assert.ok(approvedCancel.usedAt)
+
+    const finalProject = await Project.findById(project._id).lean()
+    assert.equal(finalProject.status, 'CANCELLED')
+    const voidedInv = await Invoice.findById(approvedAdd.payload.invoiceId).lean()
+    assert.equal(voidedInv.paymentStatus, 'VOID')
+
+    const statusAudit = await AuditLog.findOne({
+      action: 'PROJECT_STATUS_CHANGE',
+      targetId: project._id,
+      'details.ticketNumber': cancelReq.ticketNumber,
+    }).lean()
+    assert.ok(statusAudit)
+
+    // Dự án đã CANCELLED thì không cho tạo yêu cầu hủy mới -> 409
+    expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CANCEL',
+        projectId: String(project._id),
+        title: 'Hủy lại lần nữa',
+      }),
+      409
+    )
+
+    // Dự án DRAFT (chưa thanh toán) kèm gói PENDING_PAYMENT vẫn được phép yêu cầu hủy và xóa sau khi hủy
+    const draftCreateTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CREATE',
+        title: 'Tạo dự án nháp để hủy',
+        payload: {
+          projectName: 'Web Nháp Cần Hủy',
+          websiteDevFee: 2000000,
+          items: [{ packageId: String(service.packages[0]._id), duration: 1 }],
+        },
+      }),
+      201
+    ).data
+    await approveTicket(admin, draftCreateTk._id)
+    const draftProj = expectStatus(
+      await admin.post('/api/v1/projects', {
+        customerId: String(customerA._id),
+        projectName: 'Web Nháp Cần Hủy',
+        leadId: String(pm.user._id),
+        websiteDevFee: 2000000,
+        serviceItems: [serviceItemOf(service, { duration: 1 })],
+        ticketId: draftCreateTk._id,
+      }),
+      201
+    ).data
+    assert.equal(draftProj.status, 'DRAFT')
+    assert.equal(draftProj.serviceItems[0].status, 'PENDING_PAYMENT')
+
+    // Chưa hủy -> không được xóa (409)
+    expectStatus(await admin.delete(`/api/v1/projects/${draftProj._id}`), 409)
+
+    const draftCancelTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CANCEL',
+        projectId: String(draftProj._id),
+        title: 'Không muốn làm nữa',
+      }),
+      201
+    ).data
+    const approvedDraftCancel = expectStatus(
+      await admin.patch(`/api/v1/tickets/${draftCancelTk._id}/status`, {
+        status: 'APPROVED',
+        reviewNote: 'Đồng ý hủy dự án nháp',
+      }),
+      200
+    ).data
+    assert.equal(approvedDraftCancel.status, 'DONE')
+
+    const cancelledDraft = await Project.findById(draftProj._id).lean()
+    assert.equal(cancelledDraft.status, 'CANCELLED')
+    assert.equal(cancelledDraft.serviceItems[0].status, 'CANCELLED')
+    assert.equal((await Invoice.findOne({ projectId: draftProj._id }).lean()).paymentStatus, 'VOID')
+
+    // Đã hủy -> xóa được (200)
+    expectStatus(await admin.delete(`/api/v1/projects/${draftProj._id}`), 200)
+  })
+
+  it('hardens deferred billing: never resurrects cancelled-ticket invoices on reopen, blocks DRAFT/overlapping renewals, and logs MISMATCH on SePay conflict', async () => {
+    const { default: PaymentTransaction } = await import('../../modules/payment/PaymentTransaction.js')
+    const sepayEnvKeys = [
+      'SEPAY_ENABLED',
+      'SEPAY_API_KEY',
+      'SEPAY_BANK_NAME',
+      'SEPAY_BANK_BIN',
+      'SEPAY_VA_ACCOUNT_NO',
+      'SEPAY_ACCOUNT_NAME',
+      'SEPAY_MONTHLY_LIMIT',
+    ]
+    const savedEnv = Object.fromEntries(sepayEnvKeys.map((k) => [k, process.env[k]]))
+    process.env.SEPAY_ENABLED = 'true'
+    process.env.SEPAY_API_KEY = 'test-cluster1-sepay-key'
+    process.env.SEPAY_BANK_NAME = 'BIDV'
+    process.env.SEPAY_BANK_BIN = '970418'
+    process.env.SEPAY_VA_ACCOUNT_NO = '96247ITVT77'
+    process.env.SEPAY_ACCOUNT_NAME = 'NGUYEN VAN A'
+    process.env.SEPAY_MONTHLY_LIMIT = '45'
+
+    try {
+      // 1. Dự án DRAFT: chặn tạo và duyệt SERVICE_ADD / SERVICE_RENEW
+      const createProjTk = expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'PROJECT_CREATE',
+          title: 'Dự án nháp test chặn',
+          payload: {
+            projectName: 'Web Nháp',
+            websiteDevFee: 1000000,
+            items: [{ packageId: String(service.packages[0]._id), duration: 1 }],
+          },
+        }),
+        201
+      ).data
+      await approveTicket(admin, createProjTk._id)
+      const draftProject = expectStatus(
+        await admin.post('/api/v1/projects', {
+          customerId: String(customerA._id),
+          projectName: 'Web Nháp',
+          leadId: String(pm.user._id),
+          websiteDevFee: 1000000,
+          serviceItems: [serviceItemOf(service, { duration: 1 })],
+          ticketId: createProjTk._id,
+        }),
+        201
+      ).data
+      assert.equal(draftProject.status, 'DRAFT')
+
+      expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'SERVICE_ADD',
+          projectId: String(draftProject._id),
+          title: 'Thêm gói trên dự án nháp',
+          payload: { items: [{ packageId: String(service.packages[0]._id), duration: 1 }] },
+        }),
+        409
+      )
+      expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'SERVICE_RENEW',
+          projectId: String(draftProject._id),
+          title: 'Gia hạn trên dự án nháp',
+          payload: { items: [{ itemId: String(draftProject.serviceItems[0]._id), duration: 1 }] },
+        }),
+        409
+      )
+
+      // Ticket cũ tồn tại sẵn trên dự án DRAFT cũng bị chặn duyệt
+      const legacyDraftTicket = await Ticket.create({
+        ticketNumber: 'TK-20261230-DRFT01',
+        type: 'SERVICE_ADD',
+        customerId: customerA._id,
+        projectId: draftProject._id,
+        title: 'Legacy add trên DRAFT',
+        payload: { items: [{ packageId: String(service.packages[0]._id), duration: 1 }] },
+        createdByType: 'customer',
+        createdByCustomerId: customerA._id,
+        status: 'OPEN',
+      })
+      expectStatus(
+        await pm.patch(`/api/v1/tickets/${legacyDraftTicket._id}/status`, { status: 'APPROVED' }),
+        409
+      )
+
+      // 2. Dự án ACTIVE: chặn gia hạn chồng & không hồi sinh hóa đơn của ticket đã hủy khi mở lại dự án
+      const { project } = await createApprovedProject([serviceItemOf(service, { duration: 1 })])
+      const item = project.serviceItems[0]
+
+      const firstRenew = expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'SERVICE_RENEW',
+          projectId: String(project._id),
+          title: 'Gia hạn lần 1',
+          payload: { items: [{ itemId: String(item._id), duration: 1 }] },
+        }),
+        201
+      ).data
+      // Đang OPEN -> chặn tạo ticket gia hạn trùng
+      expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'SERVICE_RENEW',
+          projectId: String(project._id),
+          title: 'Gia hạn trùng khi OPEN',
+          payload: { items: [{ itemId: String(item._id), duration: 1 }] },
+        }),
+        409
+      )
+      const approvedFirst = await approveTicket(pm, firstRenew._id)
+      // Đang có hóa đơn chờ thanh toán -> vẫn chặn tạo ticket gia hạn trùng
+      expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'SERVICE_RENEW',
+          projectId: String(project._id),
+          title: 'Gia hạn trùng khi chờ thu',
+          payload: { items: [{ itemId: String(item._id), duration: 1 }] },
+        }),
+        409
+      )
+      // Ticket legacy OPEN khác cũng bị chặn duyệt khi gói đang có hóa đơn gia hạn chờ thu
+      const legacyRenewTk = await Ticket.create({
+        ticketNumber: 'TK-20261230-DUPREN',
+        type: 'SERVICE_RENEW',
+        customerId: customerA._id,
+        projectId: project._id,
+        title: 'Legacy renew trùng',
+        payload: { items: [{ itemId: item._id, packageName: item.packageName, duration: 1 }] },
+        createdByType: 'customer',
+        createdByCustomerId: customerA._id,
+        status: 'OPEN',
+      })
+      expectStatus(
+        await pm.patch(`/api/v1/tickets/${legacyRenewTk._id}/status`, { status: 'APPROVED' }),
+        409
+      )
+      await Ticket.deleteOne({ _id: legacyRenewTk._id })
+
+      // Hủy ticket firstRenew -> hóa đơn VOID vĩnh viễn (statusBeforeVoid = null, pendingAction = null)
+      expectStatus(
+        await pm.patch(`/api/v1/tickets/${firstRenew._id}/status`, {
+          status: 'CANCELLED',
+          reason: 'Khách đổi ý',
+        }),
+        200
+      )
+      const cancelledTkInv = await Invoice.findById(approvedFirst.payload.invoiceId).lean()
+      assert.equal(cancelledTkInv.paymentStatus, 'VOID')
+      assert.equal(cancelledTkInv.voidedPermanently, true)
+      assert.equal(cancelledTkInv.statusBeforeVoid, null)
+      assert.equal(cancelledTkInv.pendingAction, null)
+
+      // Sau khi hủy xong, được phép tạo ticket gia hạn mới
+      const secondRenew = expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'SERVICE_RENEW',
+          projectId: String(project._id),
+          title: 'Gia hạn lần 2',
+          payload: { items: [{ itemId: String(item._id), duration: 2 }] },
+        }),
+        201
+      ).data
+      const approvedSecond = await approveTicket(pm, secondRenew._id)
+
+      // Hủy dự án rồi mở lại -> hóa đơn của secondRenew khôi phục UNPAID, hóa đơn của firstRenew vẫn VOID vĩnh viễn
+      expectStatus(
+        await admin.patch(`/api/v1/projects/${project._id}/status`, {
+          status: 'CANCELLED',
+          reason: 'Tạm dừng hợp đồng',
+        }),
+        200
+      )
+      expectStatus(
+        await admin.patch(`/api/v1/projects/${project._id}/status`, {
+          status: 'ACTIVE',
+          reason: 'Khách quay lại',
+        }),
+        200
+      )
+      assert.equal((await Invoice.findById(approvedFirst.payload.invoiceId).lean()).paymentStatus, 'VOID')
+      assert.equal((await Invoice.findById(approvedSecond.payload.invoiceId).lean()).paymentStatus, 'UNPAID')
+
+      // 3. SePay webhook khi gói đích bị CANCELLED sau lúc xuất hóa đơn (chưa VOID) -> lưu MISMATCH, không PAID, không rollback mất dấu
+      const secondInv = await Invoice.findById(approvedSecond.payload.invoiceId).lean()
+      const intentRes = expectStatus(
+        await portalA.post(`/api/v1/portal/invoices/${secondInv._id}/payment-intent`),
+        200
+      ).data
+      await Project.updateOne(
+        { _id: project._id, 'serviceItems._id': item._id },
+        { $set: { 'serviceItems.$.status': 'CANCELLED' } }
+      )
+      const hookRes = expectStatus(
+        await api()
+          .post('/api/v1/payments/sepay/webhook')
+          .set('Authorization', 'Apikey test-cluster1-sepay-key')
+          .send({
+            id: 889911,
+            gateway: 'BIDV',
+            transactionDate: '2026-12-30 15:00:00',
+            accountNumber: '7660296971',
+            subAccount: '96247ITVT77',
+            transferType: 'in',
+            transferAmount: secondInv.total,
+            referenceCode: 'CONFLICT-RENEW',
+            content: `TT ${intentRes.paymentCode}`,
+          }),
+        200
+      ).data
+      assert.equal(hookRes.status, 'MISMATCH')
+      const savedTx = await PaymentTransaction.findOne({ providerTxId: '889911' }).lean()
+      assert.ok(savedTx)
+      assert.equal(savedTx.status, 'MISMATCH')
+      assert.equal(savedTx.invoiceNumber, secondInv.invoiceNumber)
+      const invAfterConflict = await Invoice.findById(secondInv._id).lean()
+      assert.equal(invAfterConflict.paymentStatus, 'UNPAID')
+      assert.equal(invAfterConflict.appliedAt, null)
+      assert.equal((await Project.findById(project._id).lean()).serviceItems[0].renewals.length, 0)
+    } finally {
+      for (const key of sepayEnvKeys) {
+        if (savedEnv[key] === undefined) delete process.env[key]
+        else process.env[key] = savedEnv[key]
+      }
+    }
+  })
+
+  it('Cluster B: locks discount on PROJECT_CREATE (H9), blocks sales cancelling APPROVED ticket (H10), supersedes PENDING intents, and locks Project.__v in approveDeferredServiceTicket (H8)', async () => {
+    const { default: PaymentIntent } = await import('../../modules/payment/PaymentIntent.js')
+    const sales = await loginAs('sales')
+    const { default: Customer } = await import('../../models/Customer.js')
+    await Customer.updateOne(
+      { _id: customerA._id },
+      { $addToSet: { supportStaffIds: sales.user._id } }
+    )
+
+    // H9: PROJECT_CREATE không có discount -> mặc định khóa discount = 0 đối với PM
+    const createTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROJECT_CREATE',
+        title: 'Tạo web mới kiểm tra discount',
+        payload: {
+          projectName: 'no-free-discount.vn',
+          websiteDevFee: 10_000_000,
+          items: [{ packageId: String(service.packages[0]._id), duration: 1 }],
+        },
+      }),
+      201
+    ).data
+    assert.equal(createTk.payload.discount, 0)
+    await approveTicket(admin, createTk._id)
+
+    expectStatus(
+      await pm.post('/api/v1/projects', {
+        projectName: 'no-free-discount.vn',
+        customerId: String(customerA._id),
+        leadId: String(pm.user._id),
+        websiteDevFee: 10_000_000,
+        discount: 5_000_000,
+        ticketId: createTk._id,
+        serviceItems: [serviceItemOf(service)],
+      }),
+      400
+    )
+
+    // H8 + H10: duyệt SERVICE_RENEW tăng Project.__v, sales không hủy được ticket APPROVED, pm hủy thì VOID + SUPERSEDED intent
+    const { project } = await createApprovedProject()
+    const item = project.serviceItems[0]
+    const versionBefore = (await Project.findById(project._id).lean()).__v
+    const renewTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'SERVICE_RENEW',
+        projectId: String(project._id),
+        title: 'Gia hạn kiểm tra H8/H10',
+        payload: { items: [{ itemId: String(item._id), duration: 1 }] },
+      }),
+      201
+    ).data
+    const approvedRenew = await approveTicket(pm, renewTk._id)
+    const versionAfter = (await Project.findById(project._id).lean()).__v
+    assert.ok(versionAfter > versionBefore)
+
+    const linkedInv = await Invoice.findById(approvedRenew.payload.invoiceId).lean()
+    await PaymentIntent.create({
+      invoiceId: linkedInv._id,
+      customerId: customerA._id,
+      paymentCode: 'ITVTH10TEST',
+      paymentKind: 'INVOICE',
+      expectedAmount: linkedInv.total,
+      status: 'PENDING',
+    })
+
+    // Sales chỉ có ticket.manage -> bị chặn hủy ticket đã APPROVED
+    expectStatus(
+      await sales.patch(`/api/v1/tickets/${renewTk._id}/status`, {
+        status: 'CANCELLED',
+        reason: 'Sales tự hủy',
+      }),
+      403
+    )
+    assert.equal((await Invoice.findById(linkedInv._id).lean()).paymentStatus, 'UNPAID')
+
+    // PM (người có quyền duyệt) hủy -> hóa đơn VOID vĩnh viễn + PaymentIntent PENDING chuyển SUPERSEDED
+    expectStatus(
+      await pm.patch(`/api/v1/tickets/${renewTk._id}/status`, {
+        status: 'CANCELLED',
+        reason: 'PM xác nhận khách hủy gia hạn',
+      }),
+      200
+    )
+    const invVoided = await Invoice.findById(linkedInv._id).lean()
+    assert.equal(invVoided.paymentStatus, 'VOID')
+    assert.equal(invVoided.voidedPermanently, true)
+    assert.equal(
+      (await PaymentIntent.findOne({ paymentCode: 'ITVTH10TEST' }).lean()).status,
+      'SUPERSEDED'
     )
   })
 })

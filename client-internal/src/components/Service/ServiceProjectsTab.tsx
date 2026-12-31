@@ -77,7 +77,12 @@ export function ServiceProjectsTab({ rows, tlds, domainMode }: Props) {
                 label: row.status,
                 tone: 'neutral' as const,
               }
-              const remaining = getCalendarRemainingDaysMeta(row.endDate, new Date(), 15)
+              const isPending = row.status === 'PENDING_PAYMENT'
+              const isCancelled = row.status === 'CANCELLED'
+              const remaining =
+                isPending || isCancelled
+                  ? null
+                  : getCalendarRemainingDaysMeta(row.endDate, new Date(), 15)
               return (
                 <Link
                   key={row.key}
@@ -125,7 +130,12 @@ export function ServiceProjectsTab({ rows, tlds, domainMode }: Props) {
                   label: row.status,
                   tone: 'neutral' as const,
                 }
-                const remaining = getCalendarRemainingDaysMeta(row.endDate, new Date(), 15)
+                const isPending = row.status === 'PENDING_PAYMENT'
+              const isCancelled = row.status === 'CANCELLED'
+              const remaining =
+                isPending || isCancelled
+                  ? null
+                  : getCalendarRemainingDaysMeta(row.endDate, new Date(), 15)
                 return (
                   <Tr key={row.key} index={idx}>
                     <Td>

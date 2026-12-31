@@ -8,6 +8,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { notificationService } from '../../services/notificationService'
@@ -46,10 +47,13 @@ const renderTypeIcon = (type: NotificationType) => {
 
 export function NotificationBell() {
   const navigate = useNavigate()
-  const accessToken = useAuthStore((s) => s.accessToken)
+  const isAuthenticated = useAuthStore((s) => Boolean(s.accessToken))
   const containerRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
 
   const [open, setOpen] = useState(false)
+  const [panelPos, setPanelPos] = useState<{ top: number; right: number }>({ top: 64, right: 12 })
   const [items, setItems] = useState<NotificationItem[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [hasMore, setHasMore] = useState(false)
@@ -59,7 +63,7 @@ export function NotificationBell() {
 
   // Tải số thông báo chưa đọc & danh sách mới nhất
   useEffect(() => {
-    if (!accessToken) return
+    if (!isAuthenticated) return
     let active = true
     const load = async () => {
       setLoading(true)
@@ -80,13 +84,39 @@ export function NotificationBell() {
     return () => {
       active = false
     }
-  }, [accessToken])
+  }, [isAuthenticated])
 
-  // Nhận thông báo realtime qua Socket.io
+  // Nhận thông báo realtime qua Socket.io và đồng bộ lại khi reconnect (giữ các trang cũ đã tải)
   useEffect(() => {
-    if (!accessToken) return
+    if (!isAuthenticated) return
     const socket = connectInternalSocket()
     if (!socket) return
+
+    let active = true
+    let hasConnectedOnce = false
+
+    const resync = async () => {
+      try {
+        const res = await notificationService.fetchNotifications({ limit: 20 })
+        if (!active) return
+        setItems((prev) => {
+          const freshById = new Map(res.items.map((row) => [row._id, row]))
+          const freshIds = new Set(res.items.map((row) => row._id))
+          const older = prev.filter((row) => !freshIds.has(row._id))
+          return [...freshById.values(), ...older]
+        })
+        setUnreadCount(res.unreadCount)
+      } catch {
+        // Bỏ qua lỗi đồng bộ nền tạm thời
+      }
+    }
+
+    const onConnect = () => {
+      if (hasConnectedOnce) {
+        void resync()
+      }
+      hasConnectedOnce = true
+    }
 
     const onNew = (payload: { notification: NotificationItem; unreadCount: number }) => {
       setItems((prev) =>
@@ -117,32 +147,57 @@ export function NotificationBell() {
       setUnreadCount(0)
     }
 
+    socket.on('connect', onConnect)
     socket.on('notification:new', onNew)
     socket.on('notification:read', onRead)
     socket.on('notification:read_all', onReadAll)
+    if (socket.connected) onConnect()
 
     return () => {
+      active = false
+      socket.off('connect', onConnect)
       socket.off('notification:new', onNew)
       socket.off('notification:read', onRead)
       socket.off('notification:read_all', onReadAll)
     }
-  }, [accessToken])
+  }, [isAuthenticated])
 
-  // Đóng popover khi click ra ngoài hoặc nhấn Escape
+  // Đóng popover khi bấm ra ngoài hoặc nhấn Escape + cập nhật vị trí portal
   useEffect(() => {
     if (!open) return
-    const onPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+    const updatePosition = () => {
+      if (window.innerWidth < 640 || !buttonRef.current) {
+        setPanelPos({ top: 64, right: 12 })
+        return
+      }
+      const rect = buttonRef.current.getBoundingClientRect()
+      setPanelPos({
+        top: Math.round(rect.bottom + 8),
+        right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+      })
+    }
+    updatePosition()
+
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node
+      if (
+        !containerRef.current?.contains(target) &&
+        !panelRef.current?.contains(target)
+      ) {
         setOpen(false)
       }
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
     }
-    document.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+      document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [open])
@@ -196,6 +251,7 @@ export function NotificationBell() {
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="relative btn btn-ghost size-9 px-0 py-0"
@@ -211,12 +267,15 @@ export function NotificationBell() {
         )}
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Danh sách thông báo"
-          className="fixed top-16 right-3 z-50 flex max-h-[min(32rem,calc(100dvh-5.5rem))] w-[min(23rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-line-strong bg-surface shadow-xl shadow-overlay/25 sm:absolute sm:top-full sm:right-0 sm:mt-2"
-        >
+      {open &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="dialog"
+            aria-label="Danh sách thông báo"
+            style={{ top: panelPos.top, right: panelPos.right }}
+            className="fixed z-50 flex max-h-[min(32rem,calc(100dvh-5.5rem))] w-[min(23rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-line-strong bg-surface shadow-xl shadow-overlay/25"
+          >
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <h2 className="text-sm font-semibold text-fg">
               Thông báo{unreadCount > 0 ? ` (${unreadCount})` : ''}
@@ -290,7 +349,8 @@ export function NotificationBell() {
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

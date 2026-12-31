@@ -118,6 +118,7 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
               className="field h-10 min-w-44"
             >
               <option value="">Tất cả</option>
+              <option value="DRAFT">Chờ thanh toán</option>
               <option value="UNPAID">Chưa thanh toán</option>
               <option value="PAID">Đã thanh toán</option>
               <option value="VOID">Đã hủy</option>

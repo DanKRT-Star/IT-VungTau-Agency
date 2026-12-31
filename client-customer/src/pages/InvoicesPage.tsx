@@ -27,7 +27,7 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
   const [pagination, setPagination] = useState<PaginationMeta>({
     page: 1,
     pageSize: 20,
-    totalItems: 0,
+    total: 0,
     totalPages: 1,
   })
   const [loading, setLoading] = useState(true)
@@ -47,8 +47,16 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
 
   useEffect(() => {
     const socket = getPortalSocket()
+    let hasConnectedOnce = false
+    const onConnect = () => {
+      if (hasConnectedOnce) triggerRefresh()
+      hasConnectedOnce = true
+    }
+    socket.on('connect', onConnect)
     socket.on('invoice:paid', triggerRefresh)
+    if (socket.connected) hasConnectedOnce = true
     return () => {
+      socket.off('connect', onConnect)
       socket.off('invoice:paid', triggerRefresh)
     }
   }, [triggerRefresh])
@@ -113,7 +121,7 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
       </div>
 
       {summary && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="surface p-4">
             <div className="text-xs text-fg-muted">Tổng hóa đơn</div>
             <div className="mt-1 text-2xl font-semibold text-fg tabular-nums">
@@ -152,6 +160,7 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Tìm theo mã hóa đơn hoặc tên dự án..."
+              aria-label="Tìm theo mã hóa đơn hoặc tên dự án"
               className="field pl-9"
             />
           </div>
@@ -200,8 +209,8 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
             const hasBalanceDue = invoice.paymentStatus === 'PAID' && invoice.balance > 0
             const canPay =
               !invoice.pendingPaymentTicket &&
-              (invoice.paymentStatus === 'DRAFT' ||
-                invoice.paymentStatus === 'UNPAID' ||
+              (((invoice.paymentStatus === 'DRAFT' || invoice.paymentStatus === 'UNPAID') &&
+                invoice.total > 0) ||
                 hasBalanceDue)
 
             return (

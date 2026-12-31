@@ -46,6 +46,7 @@ export function ChatWindow({ conversation, conversationId, onBack, onRead }: Pro
         hasMore={chat.hasMore}
         loadingMore={chat.loadingMore}
         onLoadMore={() => void chat.loadMore()}
+        scrollContainerRef={chat.scrollContainerRef}
         bottomRef={chat.bottomRef}
       />
       {/* Mobile dùng LiquidBottomBar morph thành Chat Composer nên chỉ hiện composer riêng trên desktop */}

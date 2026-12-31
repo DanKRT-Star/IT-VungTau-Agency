@@ -28,6 +28,7 @@ export const serializeCard = (card, commentCount = undefined) => {
     deadline: data.deadline || null,
     estimate: data.estimate ?? null,
     completedAt: data.completedAt || null,
+    hasPreviousCompletion: Boolean(data.previousCompletion?.completedAt),
     order: data.order,
     assignees: data.assignees || [],
     tasks,

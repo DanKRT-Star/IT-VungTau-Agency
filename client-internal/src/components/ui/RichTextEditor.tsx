@@ -91,18 +91,18 @@ function Toolbar({ editor }: { editor: Editor }) {
       </ToolButton>
       <Divider />
       <ToolButton
-        title="Tiêu đề lớn"
+        title="Tiêu đề lớn (H2)"
         active={editor.isActive('heading', { level: 2 })}
         onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
       >
-        H1
+        H2
       </ToolButton>
       <ToolButton
-        title="Tiêu đề nhỏ"
+        title="Tiêu đề nhỏ (H3)"
         active={editor.isActive('heading', { level: 3 })}
         onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
       >
-        H2
+        H3
       </ToolButton>
       <Divider />
       <ToolButton
@@ -243,7 +243,7 @@ export function RichTextEditor({
     ],
     content: toEditorHtml(value),
     editable,
-    shouldRerenderOnTransaction: true,
+    shouldRerenderOnTransaction: false,
     editorProps: {
       attributes: { 'aria-label': 'Nội dung mô tả', role: 'textbox', 'aria-multiline': 'true' },
     },

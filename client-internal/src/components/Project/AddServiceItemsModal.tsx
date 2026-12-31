@@ -117,7 +117,7 @@ export function AddServiceItemsModal({ project, initialTicketId, onClose }: Prop
   return (
     <FormModal
       title={`Thêm gói mới cho dự án: ${project.projectName}`}
-      description="Dùng khi khách hàng đăng ký thêm gói dịch vụ mới phát sinh sau khi tạo dự án. Hệ thống sẽ xuất hóa đơn mới và ghi nhận doanh thu tại thời điểm hiện tại."
+      description="Hệ thống sẽ xuất hóa đơn mới chờ thanh toán. Gói dịch vụ chỉ được thêm và bắt đầu tính hạn sau khi hóa đơn được thanh toán."
       onClose={onClose}
       maxWidth="max-w-5xl"
       busy={loading}
@@ -221,7 +221,7 @@ export function AddServiceItemsModal({ project, initialTicketId, onClose }: Prop
             disabled={loading || items.length === 0}
             className="btn btn-primary text-sm"
           >
-            {loading ? 'Đang thêm...' : `Xác nhận thêm (${items.length})`}
+            {loading ? 'Đang tạo hóa đơn...' : `Xuất hóa đơn thêm gói (${items.length})`}
           </button>
         </footer>
       </form>

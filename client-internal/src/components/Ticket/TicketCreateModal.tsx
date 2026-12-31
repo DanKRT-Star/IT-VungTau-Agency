@@ -15,6 +15,7 @@ import type {
 } from '../../types/ticket'
 import { getApiErrorMessage } from '../../utils/apiError'
 import { formatDate, formatVND } from '../../utils/format'
+import { getActiveItemsBlockingProjectCancel } from '../../utils/ticket'
 import {
   buildPreviewDomainName,
   isDomain,
@@ -120,6 +121,7 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
   const [proofUrl, setProofUrl] = useState('')
   const [autoTitle, setAutoTitle] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
+  const [nowMs] = useState(() => Date.now())
 
   const invoiceFetchKey = type === 'INVOICE_PAYMENT' && customerId ? customerId : ''
 
@@ -364,6 +366,29 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
     [customerProjects, projectId]
   )
 
+  const projectCancelBlockedItems = useMemo(
+    () =>
+      selectedProject && type === 'PROJECT_CANCEL' && selectedProject.status !== 'DRAFT'
+        ? getActiveItemsBlockingProjectCancel(selectedProject.serviceItems, nowMs)
+        : [],
+    [selectedProject, type, nowMs]
+  )
+
+  const projectCancelStatusError = useMemo(() => {
+    if (!selectedProject || type !== 'PROJECT_CANCEL') return null
+    if (selectedProject.status === 'CANCELLED') return 'Dự án này đã bị hủy trước đó.'
+    if (selectedProject.status === 'COMPLETED') {
+      return 'Dự án đã hoàn thành, không thể tạo yêu cầu hủy.'
+    }
+    return null
+  }, [selectedProject, type])
+
+  const canSubmitProjectCancel =
+    type !== 'PROJECT_CANCEL' ||
+    (Boolean(selectedProject) &&
+      !projectCancelStatusError &&
+      projectCancelBlockedItems.length === 0)
+
   const eligibleProjectItems = useMemo(() => {
     if (!selectedProject) return []
     const items = selectedProject.serviceItems || []
@@ -493,9 +518,29 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
           items: catalogItems,
         }
       }
+    } else if (type === 'PROJECT_CANCEL') {
+      if (!selectedProject) {
+        setLocalError('Vui lòng chọn dự án cần yêu cầu hủy.')
+        return
+      }
+      if (projectCancelStatusError) {
+        setLocalError(projectCancelStatusError)
+        return
+      }
+      if (projectCancelBlockedItems.length > 0) {
+        setLocalError(
+          `Chỉ có thể hủy dự án khi tất cả gói dịch vụ đã được hủy hoặc hết hạn. Hiện còn ${projectCancelBlockedItems.length} gói chưa kết thúc.`
+        )
+        return
+      }
+      payload = description.trim() ? { reason: description.trim() } : {}
     } else if (type === 'SERVICE_ADD') {
       if (!projectId) {
         setLocalError('Vui lòng chọn dự án cần thêm gói dịch vụ.')
+        return
+      }
+      if (catalogItems.length === 0) {
+        setLocalError('Vui lòng chọn ít nhất một gói dịch vụ cần thêm.')
         return
       }
       payload = { items: catalogItems }
@@ -646,6 +691,7 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
               <option value="OTHER">Hỗ trợ khác</option>
               <option value="PROFILE_CHANGE">Đổi thông tin khách hàng (Admin duyệt)</option>
               <option value="PROJECT_CREATE">Tạo dự án mới (Admin duyệt)</option>
+              <option value="PROJECT_CANCEL">Hủy dự án (Admin duyệt)</option>
               <option value="SERVICE_ADD">Thêm gói dịch vụ (KT Lead / Admin duyệt)</option>
               <option value="SERVICE_RENEW">Gia hạn gói dịch vụ (KT Lead / Admin duyệt)</option>
               <option value="SERVICE_CANCEL">Hủy / bỏ hủy gói (KT Lead / Admin duyệt)</option>
@@ -657,6 +703,7 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
         </div>
 
         {(type === 'OTHER' ||
+          type === 'PROJECT_CANCEL' ||
           type === 'SERVICE_ADD' ||
           type === 'SERVICE_RENEW' ||
           type === 'SERVICE_CANCEL') &&
@@ -987,6 +1034,46 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
                 Tạm tính: {formatVND(estimatedCatalogTotal)}
               </strong>
             </div>
+          </div>
+        )}
+
+        {type === 'PROJECT_CANCEL' && selectedProject && (
+          <div className="space-y-2 rounded-xl border border-line bg-subtle/40 p-4 text-xs">
+            <h3 className="text-xs font-semibold tracking-wider text-fg-soft uppercase">
+              Điều kiện hủy dự án: {selectedProject.projectName}
+            </h3>
+            {projectCancelStatusError ? (
+              <div role="alert" className="alert-error py-2 text-xs">
+                {projectCancelStatusError}
+              </div>
+            ) : projectCancelBlockedItems.length > 0 ? (
+              <div role="alert" className="alert-warning space-y-1.5 py-2.5 text-xs">
+                <p className="font-semibold">
+                  Chưa thể tạo yêu cầu hủy: còn {projectCancelBlockedItems.length} gói dịch vụ đang
+                  hoạt động hoặc chưa hết hạn.
+                </p>
+                <ul className="list-inside list-disc space-y-0.5 text-fg-soft">
+                  {projectCancelBlockedItems.map((item, idx) => (
+                    <li key={item._id || idx}>{item.packageName}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-fg-soft">
+                {selectedProject.status === 'DRAFT' ? (
+                  <>
+                    Dự án đang chờ thanh toán. Khi Admin duyệt ticket, dự án và các hóa đơn chưa
+                    thanh toán sẽ chuyển sang <strong className="text-fg">Đã hủy</strong>.
+                  </>
+                ) : (
+                  <>
+                    Tất cả gói dịch vụ của dự án đã được hủy hoặc đã hết hạn. Khi Admin duyệt
+                    ticket, dự án sẽ chuyển sang <strong className="text-fg">Đã hủy</strong> và hủy
+                    các hóa đơn chưa thu (nếu có).
+                  </>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -1405,7 +1492,11 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
             <IconX className="size-4 shrink-0" aria-hidden />
             <span>Hủy</span>
           </button>
-          <button type="submit" disabled={submitting} className="gap-1.5 btn btn-primary text-sm">
+          <button
+            type="submit"
+            disabled={submitting || !canSubmitProjectCancel}
+            className="gap-1.5 btn btn-primary text-sm"
+          >
             <IconPlus className="size-4 shrink-0" aria-hidden />
             <span>{submitting ? 'Đang tạo...' : 'Tạo ticket'}</span>
           </button>

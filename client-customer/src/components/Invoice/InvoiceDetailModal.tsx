@@ -1,9 +1,10 @@
-import { CreditCard, ExternalLink, X } from 'lucide-react'
+import { CreditCard, ExternalLink } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import Logo from '../../assets/Logo.png'
+import { PortalModal } from '../PortalModal'
 import { portalInvoiceService } from '../../services/portalInvoiceService'
+import { getPortalSocket } from '../../services/socketClient'
 import {
   PORTAL_INVOICE_STATUS_META,
   type PortalInvoice,
@@ -28,14 +29,20 @@ export function InvoiceDetailModal({
   const [detail, setDetail] = useState<PortalInvoiceDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [reloadTick, setReloadTick] = useState(0)
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+    const socket = getPortalSocket()
+    const onInvoicePaid = (payload?: { invoiceId?: string }) => {
+      if (String(payload?.invoiceId) === String(invoiceId)) {
+        setReloadTick((t) => t + 1)
+      }
     }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+    socket.on('invoice:paid', onInvoicePaid)
+    return () => {
+      socket.off('invoice:paid', onInvoicePaid)
+    }
+  }, [invoiceId])
 
   useEffect(() => {
     let active = true
@@ -55,7 +62,7 @@ export function InvoiceDetailModal({
     return () => {
       active = false
     }
-  }, [invoiceId])
+  }, [invoiceId, reloadTick])
 
   const invoice = detail || initialInvoice
   const statusMeta = invoice
@@ -64,24 +71,22 @@ export function InvoiceDetailModal({
   const canPay =
     invoice &&
     !invoice.pendingPaymentTicket &&
-    (invoice.paymentStatus === 'DRAFT' ||
-      invoice.paymentStatus === 'UNPAID' ||
+    (((invoice.paymentStatus === 'DRAFT' || invoice.paymentStatus === 'UNPAID') &&
+      invoice.total > 0) ||
       (invoice.paymentStatus === 'PAID' && invoice.balance > 0))
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={invoice ? `Hóa đơn ${invoice.invoiceNumber}` : 'Chi tiết hóa đơn'}
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-canvas/80 p-4 backdrop-blur-sm"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
+  return (
+    <PortalModal
+      title={invoice ? `Hóa đơn ${invoice.invoiceNumber}` : 'Chi tiết hóa đơn'}
+      maxWidth="max-w-3xl"
+      showHeader={false}
+      ariaLabel={invoice ? `Hóa đơn ${invoice.invoiceNumber}` : 'Chi tiết hóa đơn'}
+      onClose={onClose}
+      bodyClassName="space-y-5 p-5 sm:p-7"
     >
-      <div className="surface my-6 w-full max-w-3xl space-y-5 p-5 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
           <div className="flex items-center gap-3">
-            <img src={Logo} alt="IT VungTau Agency" className="size-12 rounded-full object-contain" />
+            <img src={Logo} width={48} height={48} alt="IT VungTau Agency" className="size-12 shrink-0 rounded-full object-contain" />
             <div>
               <p className="text-xs font-semibold tracking-wider text-fg-muted uppercase">
                 IT Vũng Tàu Agency
@@ -115,7 +120,7 @@ export function InvoiceDetailModal({
               className="rounded-lg p-1.5 text-fg-muted transition-colors hover:bg-hover hover:text-fg"
               aria-label="Đóng"
             >
-              <X className="size-4" />
+              <span aria-hidden="true">✕</span>
             </button>
           </div>
         </div>
@@ -330,8 +335,6 @@ export function InvoiceDetailModal({
         ) : (
           <p className="py-6 text-center text-sm text-fg-muted">Đang tải hóa đơn...</p>
         )}
-      </div>
-    </div>,
-    document.body
+    </PortalModal>
   )
 }

@@ -1,17 +1,8 @@
-import {
-  Check,
-  CheckCircle2,
-  Copy,
-  Info,
-  Loader2,
-  QrCode,
-  ReceiptText,
-  X,
-} from 'lucide-react'
+import { Check, CheckCircle2, Copy, Info, Loader2, QrCode, ReceiptText } from 'lucide-react'
 import QRCode from 'qrcode'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { PortalModal } from '../PortalModal'
 import { portalInvoiceService } from '../../services/portalInvoiceService'
 import { portalTicketService } from '../../services/portalTicketService'
 import { getPortalSocket } from '../../services/socketClient'
@@ -20,30 +11,22 @@ import type {
   PortalPaymentAvailability,
   PortalPaymentIntent,
 } from '../../types/invoice'
-import type { InvoicePaymentMethod, PortalTicket } from '../../types/ticket'
-import { getApiErrorMessage } from '../../utils/apiError'
+import type { PortalTicket } from '../../types/ticket'
+import { getApiErrorMessage, getErrorStatus } from '../../utils/apiError'
 import { formatVND } from '../../utils/format'
+import { InvoicePaymentForm, type InvoicePaymentFormValues } from './InvoicePaymentForm'
 
-// Tự động nhận ảnh QR tĩnh khi bạn thả file static-qr.png / .jpg / .jpeg / .webp vào client-customer/src/assets/
-const STATIC_QR_MODULES = import.meta.glob<string>(
+// Lazy-load ảnh QR tĩnh để không làm nặng bundle khi khách thanh toán QR tự động
+const STATIC_QR_LOADERS = import.meta.glob<string>(
   '../../assets/static-qr.{png,jpg,jpeg,webp}',
-  { eager: true, import: 'default' }
+  { import: 'default' }
 )
-const STATIC_QR_SRC = Object.values(STATIC_QR_MODULES)[0] ?? null
 
 interface Props {
   invoice: PortalInvoice
   onClose: () => void
   onTicketCreated: (ticket: PortalTicket) => void
   onPaid: () => void
-}
-
-const toLocalDateTimeInput = () => {
-  const date = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours()
-  )}:${pad(date.getMinutes())}`
 }
 
 function CopyRow({
@@ -58,12 +41,25 @@ function CopyRow({
   mono?: boolean
 }) {
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    },
+    []
+  )
+
+  const canCopy = copyValue !== undefined ? copyValue.length > 0 : value.length > 0
+
   const handleCopy = async () => {
+    if (!canCopy) return
     try {
       await navigator.clipboard.writeText(copyValue ?? value)
       setCopied(true)
       toast.success(`Đã sao chép ${label.toLowerCase()}`)
-      window.setTimeout(() => setCopied(false), 1600)
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      timerRef.current = window.setTimeout(() => setCopied(false), 1600)
     } catch {
       toast.error('Không sao chép được, vui lòng bôi đen để copy.')
     }
@@ -77,7 +73,7 @@ function CopyRow({
           {value || '-'}
         </div>
       </div>
-      {value && (
+      {canCopy && (
         <button
           type="button"
           onClick={() => void handleCopy()}
@@ -101,39 +97,65 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
   const expectedAmount = Math.round(isBalancePayment ? invoice.balance : invoice.total)
   const defaultStaticMemo = `Thanh toan ${invoice.invoiceNumber}`
 
+  const mountedRef = useRef(true)
+  const intentInFlightRef = useRef(false)
+  const initialSettlementCountRef = useRef<number | null>(null)
+
   const [config, setConfig] = useState<PortalPaymentAvailability | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
   const [tab, setTab] = useState<'auto' | 'static'>('auto')
   const [intent, setIntent] = useState<PortalPaymentIntent | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
+  const [staticQrSrc, setStaticQrSrc] = useState<string | null>(null)
   const [intentLoading, setIntentLoading] = useState(false)
   const [intentError, setIntentError] = useState<string | null>(null)
+  const [pollingStoppedReason, setPollingStoppedReason] = useState<string | null>(null)
   const [paidSuccess, setPaidSuccess] = useState<{ amount: number } | null>(null)
 
-  // Form gửi ticket cho nhánh QR tĩnh / thủ công
   const [showTicketForm, setShowTicketForm] = useState(false)
-  const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>('BANK_TRANSFER')
-  const [amount, setAmount] = useState(String(expectedAmount > 0 ? expectedAmount : ''))
-  const [paidAt, setPaidAt] = useState(() => toLocalDateTimeInput())
-  const [bankName, setBankName] = useState('')
-  const [senderName, setSenderName] = useState('')
-  const [senderAccountLast4, setSenderAccountLast4] = useState('')
-  const [transactionRef, setTransactionRef] = useState('')
-  const [transferNote, setTransferNote] = useState(defaultStaticMemo)
-  const [proofUrl, setProofUrl] = useState('')
-  const [description, setDescription] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose()
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
     }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose, submitting])
+  }, [])
+
+  // Ghi nhận số lần thu/hoàn ban đầu để kiểm tra thanh toán BALANCE chính xác
+  useEffect(() => {
+    if (!isBalancePayment) return
+    let active = true
+    void portalInvoiceService
+      .getInvoiceById(invoice._id)
+      .then((detail) => {
+        if (active) initialSettlementCountRef.current = detail.settlements.length
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [invoice._id, isBalancePayment])
+
+  // Lazy load ảnh QR tĩnh khi chuyển sang tab static
+  useEffect(() => {
+    if (tab !== 'static' || staticQrSrc) return
+    const loader = Object.values(STATIC_QR_LOADERS)[0]
+    if (!loader) return
+    let active = true
+    void loader()
+      .then((url) => {
+        if (active) setStaticQrSrc(url)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [tab, staticQrSrc])
 
   const loadDynamicIntent = useCallback(async () => {
+    if (intentInFlightRef.current) return
+    intentInFlightRef.current = true
     setIntentLoading(true)
     setIntentError(null)
     try {
@@ -143,14 +165,25 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
         margin: 2,
         errorCorrectionLevel: 'M',
       })
+      if (!mountedRef.current) return
       setIntent(data)
       setQrDataUrl(dataUrl)
       setConfig(data.availability)
     } catch (err) {
+      if (!mountedRef.current) return
       setIntentError(getApiErrorMessage(err, 'Không tạo được mã QR thanh toán tự động'))
       setTab('static')
+      if (getErrorStatus(err) === 409) {
+        void portalInvoiceService
+          .fetchPaymentConfig()
+          .then((fresh) => {
+            if (mountedRef.current) setConfig(fresh)
+          })
+          .catch(() => {})
+      }
     } finally {
-      setIntentLoading(false)
+      intentInFlightRef.current = false
+      if (mountedRef.current) setIntentLoading(false)
     }
   }, [invoice._id])
 
@@ -162,9 +195,6 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
         const cfg = await portalInvoiceService.fetchPaymentConfig()
         if (!active) return
         setConfig(cfg)
-        if (cfg.staticBank.bankName) {
-          setBankName((prev) => prev || cfg.staticBank.bankName)
-        }
         if (cfg.autoQrEnabled) {
           setTab('auto')
           await loadDynamicIntent()
@@ -186,13 +216,18 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
 
   // Lắng nghe xác nhận tự động qua Socket.io (kèm kiểm tra dự phòng mỗi 12 giây)
   useEffect(() => {
-    if (paidSuccess) return
+    if (paidSuccess || pollingStoppedReason) return
     const socket = getPortalSocket()
-    const onInvoicePaid = (payload: { invoiceId?: string; amount?: number }) => {
-      if (String(payload?.invoiceId) === String(invoice._id)) {
-        setPaidSuccess({ amount: Number(payload?.amount ?? expectedAmount) })
-        onPaid()
-      }
+    const expectedKind = isBalancePayment ? 'BALANCE' : 'INVOICE'
+    const onInvoicePaid = (payload: {
+      invoiceId?: string
+      amount?: number
+      paymentKind?: string
+    }) => {
+      if (String(payload?.invoiceId) !== String(invoice._id)) return
+      if (payload?.paymentKind && payload.paymentKind !== expectedKind) return
+      setPaidSuccess({ amount: Number(payload?.amount ?? expectedAmount) })
+      onPaid()
     }
     socket.on('invoice:paid', onInvoicePaid)
 
@@ -202,15 +237,29 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
         void portalInvoiceService
           .getInvoiceById(invoice._id)
           .then((detail) => {
+            if (!mountedRef.current) return
+            if (detail.paymentStatus === 'VOID') {
+              setPollingStoppedReason('Hóa đơn này đã bị hủy, vui lòng ngừng chuyển khoản.')
+              return
+            }
             const done = isBalancePayment
-              ? detail.balance <= 0
+              ? detail.paymentStatus === 'PAID' &&
+                detail.balance <= 0 &&
+                initialSettlementCountRef.current !== null &&
+                detail.settlements.length > initialSettlementCountRef.current
               : detail.paymentStatus === 'PAID'
             if (done) {
               setPaidSuccess({ amount: expectedAmount })
               onPaid()
             }
           })
-          .catch(() => {})
+          .catch((err) => {
+            if (!mountedRef.current) return
+            const status = getErrorStatus(err)
+            if (status === 401 || status === 403 || status === 404) {
+              setPollingStoppedReason('Không thể tiếp tục kiểm tra trạng thái hóa đơn này.')
+            }
+          })
       }, 12000)
     }
 
@@ -218,7 +267,7 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
       socket.off('invoice:paid', onInvoicePaid)
       if (timer !== null) window.clearInterval(timer)
     }
-  }, [paidSuccess, invoice._id, expectedAmount, isBalancePayment, tab, intent, onPaid])
+  }, [paidSuccess, pollingStoppedReason, invoice._id, expectedAmount, isBalancePayment, tab, intent, onPaid])
 
   const staticBank = useMemo(
     () =>
@@ -230,37 +279,7 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
     [config]
   )
 
-  const handleSubmitTicket = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setFormError(null)
-    const numericAmount = Number(amount)
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setFormError('Vui lòng nhập số tiền thanh toán hợp lệ.')
-      return
-    }
-    const parsedPaidAt = paidAt ? new Date(paidAt) : null
-    if (!parsedPaidAt || Number.isNaN(parsedPaidAt.getTime())) {
-      setFormError('Vui lòng chọn thời gian thanh toán hợp lệ.')
-      return
-    }
-    const trimmedRef = transactionRef.trim()
-    const trimmedNote = transferNote.trim()
-    const trimmedSender = senderName.trim()
-    const trimmedProof = proofUrl.trim()
-
-    if (
-      paymentMethod === 'BANK_TRANSFER' &&
-      !trimmedRef &&
-      !trimmedNote &&
-      !trimmedSender &&
-      !trimmedProof
-    ) {
-      setFormError(
-        'Vui lòng nhập ít nhất một thông tin đối soát (mã giao dịch, nội dung chuyển khoản, tên người chuyển hoặc link biên lai).'
-      )
-      return
-    }
-
+  const handleSubmitTicket = async (values: InvoicePaymentFormValues): Promise<string | null> => {
     setSubmitting(true)
     try {
       const created = await portalTicketService.createTicket({
@@ -268,374 +287,251 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
         title: isBalancePayment
           ? `Xác nhận thanh toán chênh lệch hóa đơn ${invoice.invoiceNumber}`
           : `Xác nhận thanh toán hóa đơn ${invoice.invoiceNumber}`,
-        description: description.trim(),
+        description: values.description,
         payload: {
           invoiceId: invoice._id,
-          paymentMethod,
-          amount: Math.round(numericAmount),
-          paidAt: parsedPaidAt.toISOString(),
-          bankName: bankName.trim(),
-          senderName: trimmedSender,
-          senderAccountLast4: senderAccountLast4.trim(),
-          transactionRef: trimmedRef,
-          transferNote: trimmedNote,
-          proofUrl: trimmedProof,
+          paymentMethod: values.paymentMethod,
+          amount: values.amount,
+          paidAt: values.paidAt,
+          bankName: values.bankName,
+          senderName: values.senderName,
+          senderAccountLast4: values.senderAccountLast4,
+          transactionRef: values.transactionRef,
+          transferNote: values.transferNote,
+          proofUrl: values.proofUrl,
         },
       })
       toast.success('Đã gửi yêu cầu xác nhận thanh toán')
       onTicketCreated(created)
+      return null
     } catch (err) {
-      setFormError(getApiErrorMessage(err, 'Không thể gửi yêu cầu thanh toán'))
+      return getApiErrorMessage(err, 'Không thể gửi yêu cầu thanh toán')
     } finally {
       setSubmitting(false)
     }
   }
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Thanh toán hóa đơn ${invoice.invoiceNumber}`}
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-canvas/80 p-4 backdrop-blur-sm"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose()
-      }}
+  return (
+    <PortalModal
+      title={`Thanh toán hóa đơn ${invoice.invoiceNumber}`}
+      description={`Dự án: ${invoice.projectName} · ${
+        isBalancePayment ? 'Khoản chênh lệch cần thu' : 'Tổng cần thanh toán'
+      }: ${formatVND(expectedAmount)}`}
+      maxWidth="max-w-2xl"
+      busy={submitting}
+      onClose={onClose}
+      bodyClassName="space-y-4 p-5 sm:p-6"
     >
-      <div className="surface my-6 w-full max-w-2xl space-y-4 p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+      {paidSuccess ? (
+        <div className="space-y-4 py-6 text-center">
+          <CheckCircle2 className="mx-auto size-12 text-success" aria-hidden />
           <div>
-            <h2 className="text-lg font-semibold text-fg">
-              Thanh toán hóa đơn {invoice.invoiceNumber}
-            </h2>
-            <p className="mt-0.5 text-xs text-fg-muted">
-              Dự án: {invoice.projectName} ·{' '}
-              {isBalancePayment ? 'Khoản chênh lệch cần thu' : 'Tổng cần thanh toán'}:{' '}
-              <strong className="text-primary tabular-nums">{formatVND(expectedAmount)}</strong>
+            <h3 className="text-lg font-semibold text-fg">Thanh toán đã được xác nhận!</h3>
+            <p className="mt-1 text-sm text-fg-soft">
+              Hệ thống đã ghi nhận tự động{' '}
+              <strong className="tabular-nums">{formatVND(paidSuccess.amount)}</strong> cho hóa
+              đơn <span className="font-mono font-semibold">{invoice.invoiceNumber}</span>.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="rounded-lg p-1.5 text-fg-muted transition-colors hover:bg-hover hover:text-fg"
-            aria-label="Đóng"
-          >
-            <X className="size-4" />
+          <button type="button" onClick={onClose} className="btn btn-primary">
+            Hoàn tất
           </button>
         </div>
-
-        {paidSuccess ? (
-          <div className="space-y-4 py-6 text-center">
-            <CheckCircle2 className="mx-auto size-12 text-success" aria-hidden />
-            <div>
-              <h3 className="text-lg font-semibold text-fg">Thanh toán đã được xác nhận!</h3>
-              <p className="mt-1 text-sm text-fg-soft">
-                Hệ thống đã ghi nhận tự động{' '}
-                <strong className="tabular-nums">{formatVND(paidSuccess.amount)}</strong> cho hóa
-                đơn <span className="font-mono font-semibold">{invoice.invoiceNumber}</span>.
-              </p>
-            </div>
-            <button type="button" onClick={onClose} className="btn btn-primary">
-              Hoàn tất
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-subtle/50 p-1">
+            <button
+              type="button"
+              disabled={!configLoading && !config?.autoQrEnabled}
+              onClick={() => {
+                setTab('auto')
+                if (!intent && !intentLoading) void loadDynamicIntent()
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                tab === 'auto'
+                  ? 'bg-surface text-primary shadow-xs'
+                  : 'text-fg-muted hover:text-fg disabled:cursor-not-allowed disabled:opacity-50'
+              }`}
+            >
+              <QrCode className="size-4 shrink-0" aria-hidden />
+              <span>QR tự động</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('static')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                tab === 'static'
+                  ? 'bg-surface text-primary shadow-xs'
+                  : 'text-fg-muted hover:text-fg'
+              }`}
+            >
+              <ReceiptText className="size-4 shrink-0" aria-hidden />
+              <span>QR tĩnh / Thủ công</span>
             </button>
           </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-subtle/50 p-1">
-              <button
-                type="button"
-                disabled={!configLoading && !config?.autoQrEnabled}
-                onClick={() => {
-                  setTab('auto')
-                  if (!intent && !intentLoading) void loadDynamicIntent()
-                }}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                  tab === 'auto'
-                    ? 'bg-surface text-primary shadow-xs'
-                    : 'text-fg-muted hover:text-fg disabled:cursor-not-allowed disabled:opacity-50'
-                }`}
-              >
-                <QrCode className="size-4 shrink-0" aria-hidden />
-                <span>QR tự động</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('static')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                  tab === 'static'
-                    ? 'bg-surface text-primary shadow-xs'
-                    : 'text-fg-muted hover:text-fg'
-                }`}
-              >
-                <ReceiptText className="size-4 shrink-0" aria-hidden />
-                <span>QR tĩnh / Thủ công</span>
-              </button>
+
+          {pollingStoppedReason && (
+            <div role="alert" className="alert-error py-2 text-xs">
+              {pollingStoppedReason}
             </div>
+          )}
 
-            {configLoading ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-sm text-fg-muted">
-                <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
-                <span>Đang tải phương thức thanh toán...</span>
-              </div>
-            ) : tab === 'auto' ? (
-              <div className="space-y-4">
-                {intentError && (
-                  <div role="alert" className="alert-error py-2 text-xs">
-                    {intentError}
-                  </div>
-                )}
+          {configLoading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-fg-muted">
+              <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+              <span>Đang tải phương thức thanh toán...</span>
+            </div>
+          ) : tab === 'auto' ? (
+            <div className="space-y-4">
+              {intentError && (
+                <div role="alert" className="alert-error py-2 text-xs">
+                  {intentError}
+                </div>
+              )}
 
-                {intentLoading || !intent || !qrDataUrl ? (
-                  <div className="flex items-center justify-center gap-2 py-12 text-sm text-fg-muted">
-                    <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
-                    <span>Đang tạo mã VietQR...</span>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-[240px_1fr] sm:items-start">
-                    <div className="flex flex-col items-center gap-2.5 rounded-xl border border-line bg-white p-3.5 text-center">
+              {intentLoading || !intent || !qrDataUrl ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-sm text-fg-muted">
+                  <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+                  <span>Đang tạo mã VietQR...</span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-[240px_1fr] sm:items-start">
+                  <div className="flex flex-col items-center gap-2.5 text-center">
+                    <div className="rounded-xl border border-line bg-white p-3.5">
                       <img
                         src={qrDataUrl}
+                        width={208}
+                        height={208}
                         alt={`Mã VietQR thanh toán ${invoice.invoiceNumber}`}
                         className="size-52 object-contain"
                       />
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-medium text-primary">
-                        <Loader2 className="size-3 animate-spin" aria-hidden />
-                        Đang chờ nhận tiền tự động...
-                      </span>
                     </div>
-
-                    <div className="space-y-2">
-                      <CopyRow label="Ngân hàng" value={intent.bankName} />
-                      <CopyRow label="Số tài khoản nhận (VA)" value={intent.accountNo} mono />
-                      {intent.accountName && (
-                        <CopyRow label="Chủ tài khoản" value={intent.accountName} />
-                      )}
-                      <CopyRow
-                        label="Số tiền chính xác"
-                        value={formatVND(intent.expectedAmount)}
-                        copyValue={String(intent.expectedAmount)}
-                        mono
-                      />
-                      <CopyRow
-                        label="Nội dung chuyển khoản (bắt buộc giữ nguyên)"
-                        value={intent.paymentCode}
-                        mono
-                      />
-                      <p className="pt-1 text-[11px] leading-relaxed text-fg-muted">
-                        Quét bằng app ngân hàng để tự điền số tiền và nội dung. Hóa đơn sẽ tự
-                        động chuyển sang <strong>Đã thanh toán</strong> sau vài giây khi tiền về.
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {config && !config.autoQrEnabled && config.disabledReason && (
-                  <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
-                    <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-                    <span>{config.disabledReason}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-[220px_1fr] sm:items-start">
-                  <div className="flex flex-col items-center justify-center rounded-xl border border-line bg-white p-3 text-center">
-                    {STATIC_QR_SRC ? (
-                      <img
-                        src={STATIC_QR_SRC}
-                        alt="Mã QR chuyển khoản tĩnh"
-                        className="size-48 object-contain"
-                      />
-                    ) : (
-                      <div className="flex size-48 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 text-xs text-gray-500">
-                        <QrCode className="size-8 text-gray-400" aria-hidden />
-                        <span>Chưa có ảnh QR tĩnh.</span>
-                        <span className="text-[11px]">
-                          Bạn có thể nhập trực tiếp thông tin ngân hàng bên cạnh.
-                        </span>
-                      </div>
-                    )}
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[11px] font-medium text-primary">
+                      <Loader2 className="size-3 animate-spin" aria-hidden />
+                      Đang chờ nhận tiền tự động...
+                    </span>
                   </div>
 
                   <div className="space-y-2">
-                    <CopyRow
-                      label="Ngân hàng"
-                      value={staticBank.bankName || 'Chưa cấu hình (liên hệ hỗ trợ)'}
-                    />
-                    <CopyRow
-                      label="Số tài khoản"
-                      value={staticBank.accountNo || 'Chưa cấu hình'}
-                      mono
-                    />
-                    {staticBank.accountName && (
-                      <CopyRow label="Chủ tài khoản" value={staticBank.accountName} />
+                    <CopyRow label="Ngân hàng" value={intent.bankName} />
+                    <CopyRow label="Số tài khoản nhận (VA)" value={intent.accountNo} mono />
+                    {intent.accountName && (
+                      <CopyRow label="Chủ tài khoản" value={intent.accountName} />
                     )}
                     <CopyRow
-                      label="Số tiền"
-                      value={formatVND(expectedAmount)}
-                      copyValue={String(expectedAmount)}
+                      label="Số tiền chính xác"
+                      value={formatVND(intent.expectedAmount)}
+                      copyValue={String(intent.expectedAmount)}
                       mono
                     />
-                    <CopyRow label="Nội dung chuyển khoản" value={defaultStaticMemo} mono />
+                    <CopyRow
+                      label="Nội dung chuyển khoản (bắt buộc giữ nguyên)"
+                      value={intent.paymentCode}
+                      mono
+                    />
+                    <p className="pt-1 text-[11px] leading-relaxed text-fg-muted">
+                      Quét bằng app ngân hàng để tự điền số tiền và nội dung. Hóa đơn sẽ tự
+                      động chuyển sang <strong>Đã thanh toán</strong> sau vài giây khi tiền về.
+                    </p>
                   </div>
                 </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {intentError && (
+                <div role="alert" className="alert-warning py-2 text-xs">
+                  {intentError}
+                </div>
+              )}
 
-                {!showTicketForm ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-subtle/40 px-4 py-3 text-xs">
-                    <span className="text-fg-soft">
-                      Sau khi chuyển khoản thủ công, vui lòng gửi yêu cầu để Admin kiểm tra và
-                      xác nhận hóa đơn.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowTicketForm(true)}
-                      className="btn btn-primary mx-auto"
-                    >
-                      Gửi xác nhận
-                    </button>
-                  </div>
-                ) : (
-                  <form
-                    onSubmit={(e) => void handleSubmitTicket(e)}
-                    className="space-y-3 border-t border-line pt-4"
-                  >
-                    <h3 className="text-sm font-semibold text-fg">
-                      Gửi yêu cầu đối soát thanh toán (tạo ticket)
-                    </h3>
+              {config && !config.autoQrEnabled && config.disabledReason && (
+                <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
+                  <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span>{config.disabledReason}</span>
+                </div>
+              )}
 
-                    {formError && (
-                      <div role="alert" className="alert-error py-2 text-xs">
-                        {formError}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft">
-                        Hình thức thanh toán
-                        <select
-                          value={paymentMethod}
-                          onChange={(e) =>
-                            setPaymentMethod(e.target.value as InvoicePaymentMethod)
-                          }
-                          className="field h-10"
-                        >
-                          <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
-                          <option value="CASH">Tiền mặt</option>
-                          <option value="OTHER">Hình thức khác</option>
-                        </select>
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft">
-                        Số tiền đã chuyển (VNĐ)
-                        <input
-                          type="number"
-                          min={1}
-                          step={1}
-                          value={amount}
-                          onChange={(e) => setAmount(e.target.value)}
-                          className="field h-10 tabular-nums"
-                          required
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft">
-                        Thời gian chuyển
-                        <input
-                          type="datetime-local"
-                          value={paidAt}
-                          onChange={(e) => setPaidAt(e.target.value)}
-                          className="field h-10"
-                          required
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft">
-                        Ngân hàng nhận / gửi
-                        <input
-                          value={bankName}
-                          onChange={(e) => setBankName(e.target.value)}
-                          placeholder="VD: Vietcombank"
-                          maxLength={120}
-                          className="field h-10"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft">
-                        Tên người chuyển
-                        <input
-                          value={senderName}
-                          onChange={(e) => setSenderName(e.target.value)}
-                          maxLength={120}
-                          className="field h-10"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft">
-                        4 số cuối TK chuyển
-                        <input
-                          value={senderAccountLast4}
-                          onChange={(e) => setSenderAccountLast4(e.target.value)}
-                          maxLength={30}
-                          className="field h-10"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft sm:col-span-2">
-                        Mã giao dịch / tham chiếu
-                        <input
-                          value={transactionRef}
-                          onChange={(e) => setTransactionRef(e.target.value)}
-                          maxLength={100}
-                          className="field h-10 font-mono"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft sm:col-span-2">
-                        Nội dung chuyển khoản
-                        <input
-                          value={transferNote}
-                          onChange={(e) => setTransferNote(e.target.value)}
-                          maxLength={300}
-                          className="field h-10"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft sm:col-span-2">
-                        Link ảnh biên lai (không bắt buộc)
-                        <input
-                          type="url"
-                          value={proofUrl}
-                          onChange={(e) => setProofUrl(e.target.value)}
-                          placeholder="https://drive.google.com/..."
-                          maxLength={500}
-                          className="field h-10"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-fg-soft sm:col-span-2">
-                        Ghi chú thêm
-                        <textarea
-                          rows={2}
-                          value={description}
-                          onChange={(e) => setDescription(e.target.value)}
-                          maxLength={2000}
-                          className="field"
-                        />
-                      </label>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[220px_1fr] sm:items-start">
+                <div className="flex flex-col items-center justify-center rounded-xl border border-line bg-white p-3 text-center">
+                  {staticQrSrc ? (
+                    <img
+                      src={staticQrSrc}
+                      width={192}
+                      height={192}
+                      alt="Mã QR chuyển khoản tĩnh"
+                      className="size-48 object-contain"
+                    />
+                  ) : (
+                    <div className="flex size-48 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-subtle p-4 text-xs text-fg-muted">
+                      <QrCode className="size-8 text-fg-muted" aria-hidden />
+                      <span>Chưa có ảnh QR tĩnh.</span>
+                      <span className="text-[11px]">
+                        Bạn có thể nhập trực tiếp thông tin ngân hàng bên cạnh.
+                      </span>
                     </div>
+                  )}
+                </div>
 
-                    <div className="flex justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setShowTicketForm(false)}
-                        disabled={submitting}
-                        className="btn btn-ghost"
-                      >
-                        Ẩn form
-                      </button>
-                      <button type="submit" disabled={submitting} className="btn btn-primary">
-                        {submitting ? 'Đang gửi...' : 'Gửi yêu cầu xác nhận'}
-                      </button>
-                    </div>
-                  </form>
-                )}
+                <div className="space-y-2">
+                  <CopyRow
+                    label="Ngân hàng"
+                    value={staticBank.bankName || 'Chưa cấu hình (liên hệ hỗ trợ)'}
+                    copyValue={staticBank.bankName || ''}
+                  />
+                  <CopyRow
+                    label="Số tài khoản"
+                    value={staticBank.accountNo || 'Chưa cấu hình'}
+                    copyValue={staticBank.accountNo || ''}
+                    mono
+                  />
+                  {staticBank.accountName && (
+                    <CopyRow label="Chủ tài khoản" value={staticBank.accountName} />
+                  )}
+                  <CopyRow
+                    label="Số tiền"
+                    value={formatVND(expectedAmount)}
+                    copyValue={String(expectedAmount)}
+                    mono
+                  />
+                  <CopyRow label="Nội dung chuyển khoản" value={defaultStaticMemo} mono />
+                </div>
               </div>
-            )}
-          </>
-        )}
-      </div>
-    </div>,
-    document.body
+
+              {!showTicketForm ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-subtle/40 px-4 py-3 text-xs">
+                  <span className="text-fg-soft">
+                    Sau khi chuyển khoản thủ công, vui lòng gửi yêu cầu để Admin kiểm tra và
+                    xác nhận hóa đơn.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTicketForm(true)}
+                    className="btn btn-primary mx-auto"
+                  >
+                    Gửi xác nhận
+                  </button>
+                </div>
+              ) : (
+                <div className="border-t border-line pt-4">
+                  <InvoicePaymentForm
+                    invoiceNumber={invoice.invoiceNumber}
+                    defaultAmount={expectedAmount}
+                    defaultBankName={staticBank.bankName}
+                    defaultTransferNote={defaultStaticMemo}
+                    heading="Gửi yêu cầu đối soát thanh toán (tạo ticket)"
+                    submitting={submitting}
+                    submitLabel="Gửi yêu cầu xác nhận"
+                    cancelLabel="Ẩn form"
+                    onCancel={() => setShowTicketForm(false)}
+                    onSubmit={handleSubmitTicket}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </PortalModal>
   )
 }

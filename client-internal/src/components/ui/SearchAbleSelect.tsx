@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useId, useMemo } from 'react'
 
 export interface SelectOption {
   value: string
@@ -51,6 +51,7 @@ export function SearchableSelect({
   const containerRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const isKeyboardNavRef = useRef(false)
+  const listboxId = useId()
 
   const inputValue = isOpen ? searchText : formatDisplay(selectedOption)
 
@@ -147,9 +148,16 @@ export function SearchableSelect({
       <div className="relative">
         <input
           type="text"
+          role="combobox"
           disabled={disabled}
           aria-label={ariaLabel}
           aria-expanded={isOpen}
+          aria-controls={isOpen ? listboxId : undefined}
+          aria-activedescendant={
+            isOpen && filteredOptions[activeIndex]
+              ? `${listboxId}-opt-${activeIndex}`
+              : undefined
+          }
           aria-autocomplete="list"
           placeholder={placeholder}
           value={inputValue}
@@ -190,6 +198,7 @@ export function SearchableSelect({
 
       {isOpen && !disabled && (
         <ul
+          id={listboxId}
           ref={listRef}
           role="listbox"
           className="scroll-dark absolute z-40 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-line-strong bg-surface p-1 text-sm shadow-2xl ring-1 ring-line"
@@ -203,7 +212,7 @@ export function SearchableSelect({
             {emptyOptionLabel}
           </li>
 
-          <div className="my-1 border-t border-line" />
+          <li role="presentation" className="my-1 border-t border-line" />
 
           {filteredOptions.length > 0 ? (
             filteredOptions.map((opt, idx) => {
@@ -212,6 +221,7 @@ export function SearchableSelect({
               return (
                 <li
                   key={opt.value}
+                  id={`${listboxId}-opt-${idx}`}
                   data-option-index={idx}
                   role="option"
                   aria-selected={isSelected}

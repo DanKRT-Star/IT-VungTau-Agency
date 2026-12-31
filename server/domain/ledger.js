@@ -53,9 +53,37 @@ export const getSupersededEventIds = async (filter = {}, session = null) => {
   return query
 }
 
-// Bộ lọc chỉ lấy các sự kiện đang có hiệu lực (chưa bị supersedes trỏ tới).
-// Khi không giới hạn theo projectId, phải lấy toàn bộ `supersedes` để tránh trường hợp đổi `leadId`
-// làm sự kiện thay thế nằm ngoài scope của PM cũ.
+// Truy vấn các sự kiện đang có hiệu lực bằng $lookup trên index `supersedes`
+// (không dùng distinct() + $nin toàn cục nên không chạm trần 16MB BSON khi sổ cái lớn dần).
+export const queryActiveEvents = async (
+  baseFilter = {},
+  { projection = null, sort = null, session = null } = {}
+) => {
+  // Aggregation $match không tự cast string -> ObjectId như Model.find(), nên phải cast bằng schema trước
+  const match = FinancialEvent.where(baseFilter).cast(FinancialEvent)
+  const pipeline = [
+    { $match: match },
+    {
+      $lookup: {
+        from: FinancialEvent.collection.name,
+        localField: '_id',
+        foreignField: 'supersedes',
+        pipeline: [{ $limit: 1 }, { $project: { _id: 1 } }],
+        as: '_supersededBy',
+      },
+    },
+    { $match: { '_supersededBy.0': { $exists: false } } },
+    { $project: { _supersededBy: 0 } },
+  ]
+  if (projection) pipeline.push({ $project: projection })
+  if (sort) pipeline.push({ $sort: sort })
+  const agg = FinancialEvent.aggregate(pipeline)
+  if (session) agg.session(session)
+  return agg
+}
+
+// Bộ lọc chỉ lấy các sự kiện đang có hiệu lực (giữ tương thích cho truy vấn phạm vi hẹp;
+// với truy vấn toàn cục hãy ưu tiên queryActiveEvents).
 export const getActiveEventsFilter = async (baseFilter = {}, session = null) => {
   const scopeFilter = baseFilter.projectId ? { projectId: baseFilter.projectId } : {}
   const supersededIds = await getSupersededEventIds(scopeFilter, session)
@@ -63,12 +91,8 @@ export const getActiveEventsFilter = async (baseFilter = {}, session = null) => 
   return { ...baseFilter, _id: { $nin: supersededIds } }
 }
 
-export const getActiveProjectEvents = async (projectId, session = null) => {
-  const filter = await getActiveEventsFilter({ projectId }, session)
-  const query = FinancialEvent.find(filter).sort({ occurredAt: 1, _id: 1 })
-  if (session) query.session(session)
-  return query.lean()
-}
+export const getActiveProjectEvents = async (projectId, session = null) =>
+  queryActiveEvents({ projectId }, { sort: { occurredAt: 1, _id: 1 }, session })
 
 // Sao chép các sự kiện đang có hiệu lực sang bản ghi mới với `supersedes` trỏ về `_id` bản gốc.
 // Giữ nguyên eventType, occurredAt, invoiceId, lines (trừ khi overridesById cung cấp lines mới),

@@ -55,13 +55,14 @@ interface LiquidBottomBarProps {
   ariaLabel?: string
 }
 
-function getBarMetrics(count: number) {
+function getBarMetrics(count: number, width = 366) {
   const isDense = count >= 6
-  const cornerR = isDense ? 14 : CORNER_R
-  const filletR = isDense ? 5 : FILLET_R
-  const radius = isDense ? 24 : RADIUS
-  const bubbleSize = isDense ? 42 : BUBBLE_SIZE
-  const iconSize = isDense ? 20 : ICON_SIZE
+  const isTight = width < 340
+  const cornerR = isDense ? (isTight ? 10 : 14) : isTight ? 14 : CORNER_R
+  const filletR = isDense ? (isTight ? 4 : 5) : isTight ? 5 : FILLET_R
+  const radius = isDense ? (isTight ? 21 : 24) : isTight ? 24 : RADIUS
+  const bubbleSize = isDense ? (isTight ? 38 : 42) : isTight ? 42 : BUBBLE_SIZE
+  const iconSize = isTight ? 18 : isDense ? 20 : ICON_SIZE
   const maxNotchBulge = ACTIVE_CENTER_Y + radius - TOP_EDGE
   const filletCenterDist = radius + filletR
   const filletDy = ACTIVE_CENTER_Y - (TOP_EDGE + filletR)
@@ -213,7 +214,7 @@ export function LiquidBottomBar({
   const totalHeight = HEIGHT + extraHeight
   const extraRef = useRef(extraHeight)
 
-  const metrics = useMemo(() => getBarMetrics(items.length), [items.length])
+  const metrics = useMemo(() => getBarMetrics(items.length, barWidth), [items.length, barWidth])
   const metricsRef = useRef<BarMetrics>(metrics)
   const activeIndex = items.findIndex((item) => item.isActive)
   const hasActive = activeIndex >= 0
@@ -260,6 +261,18 @@ export function LiquidBottomBar({
     extraRef.current = extraHeight
     metricsRef.current = metrics
   }, [barWidth, hasActive, isComposer, extraHeight, metrics])
+
+  useEffect(() => {
+    const root = document.documentElement
+    if (isComposer) {
+      root.style.setProperty('--mobile-composer-h', `${COMPOSER_HEIGHT + extraHeight + 12}px`)
+    } else {
+      root.style.removeProperty('--mobile-composer-h')
+    }
+    return () => {
+      root.style.removeProperty('--mobile-composer-h')
+    }
+  }, [isComposer, extraHeight])
 
   useEffect(() => {
     if (!isSearch) return
@@ -481,7 +494,8 @@ export function LiquidBottomBar({
     setComposerExtra(nextH - COMPOSER_INPUT_HEIGHT)
   }
 
-  const handleBack = () => {
+  const handleBack = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.currentTarget.blur()
     composer?.onBack?.()
   }
 
@@ -595,7 +609,7 @@ export function LiquidBottomBar({
         <nav
           className="liquid-bottom-bar__nav"
           aria-label={ariaLabel}
-          aria-hidden={isComposer || isSearch}
+          inert={isComposer || isSearch}
         >
           {items.map((item, index) => {
             const Icon = item.icon
@@ -609,6 +623,7 @@ export function LiquidBottomBar({
                   key={item.id}
                   to={item.to}
                   tabIndex={isComposer || isSearch ? -1 : 0}
+                  onClick={(e) => e.currentTarget.blur()}
                   className={className}
                   style={{ left, width: metrics.bubbleSize }}
                   aria-label={item.label}
@@ -626,7 +641,10 @@ export function LiquidBottomBar({
                 tabIndex={isComposer || isSearch ? -1 : 0}
                 className={className}
                 style={{ left, width: metrics.bubbleSize }}
-                onClick={item.onClick}
+                onClick={(e) => {
+                  e.currentTarget.blur()
+                  item.onClick?.()
+                }}
                 aria-label={item.label}
                 title={item.label}
                 aria-expanded={item.ariaExpanded}
@@ -643,7 +661,7 @@ export function LiquidBottomBar({
           onSubmit={(e) => void handleSubmit(e)}
           className="liquid-bottom-bar__composer"
           style={{ height: `${COMPOSER_HEIGHT + extraHeight}px` }}
-          aria-hidden={!isComposer}
+          inert={!isComposer}
         >
           <button
             type="button"
@@ -698,7 +716,8 @@ export function LiquidBottomBar({
           className="liquid-bottom-bar__search-surface"
           role={isSearch ? 'dialog' : undefined}
           aria-modal={isSearch ? 'true' : undefined}
-          aria-hidden={!isSearch}
+          aria-label={isSearch ? 'Tìm kiếm nhanh' : undefined}
+          inert={!isSearch}
         >
           {isSearch && renderSearch ? renderSearch(() => onSearchClose?.()) : null}
         </div>

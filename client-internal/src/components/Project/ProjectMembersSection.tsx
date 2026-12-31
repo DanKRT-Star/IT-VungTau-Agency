@@ -141,13 +141,15 @@ export function ProjectMembersSection({
                     key={`lead-${lead._id || lead.username}`}
                     data-index={idx}
                     style={{ '--stagger-index': idx } as React.CSSProperties}
-                    className="relative flex aspect-3/4 w-40 shrink-0 flex-col justify-between rounded-xl surface p-3 text-center"
+                    className="flex min-h-52 w-40 shrink-0 flex-col justify-between gap-2 rounded-xl surface p-3 text-center"
                   >
-                    <span className="absolute top-2.5 right-2.5 inline-flex items-center rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
-                      Kĩ thuật phụ trách dự án
-                    </span>
+                    <div className="flex w-full justify-center">
+                      <span className="inline-flex max-w-full items-center rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-center text-[10px] leading-tight font-medium text-success">
+                        Kĩ thuật phụ trách
+                      </span>
+                    </div>
 
-                    <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2 pt-3">
+                    <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2">
                       <ContactAvatar name={leadName} />
                       <div className="w-full min-w-0">
                         <p className="truncate text-sm font-medium text-fg">{leadName}</p>
@@ -178,13 +180,13 @@ export function ProjectMembersSection({
                   key={m._id}
                   data-index={idx}
                   style={{ '--stagger-index': idx } as React.CSSProperties}
-                  className="relative flex aspect-3/4 w-40 shrink-0 flex-col justify-between rounded-xl surface p-3 text-center"
+                  className="flex min-h-52 w-40 shrink-0 flex-col justify-between gap-2 rounded-xl surface p-3 text-center"
                 >
-                  <div className="absolute top-2.5 right-2.5">
+                  <div className="flex w-full justify-center">
                     <Badge tone={m.role === 'LEAD' ? 'success' : 'neutral'}>{roleLabel}</Badge>
                   </div>
 
-                  <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2 pt-3">
+                  <div className="my-auto flex w-full min-w-0 flex-col items-center gap-2">
                     <ContactAvatar name={name} muted={!memberUser} />
                     <div className="w-full min-w-0">
                       <p className="truncate text-sm font-medium text-fg">{name}</p>

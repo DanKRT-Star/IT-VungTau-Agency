@@ -45,52 +45,58 @@ describe('Hóa đơn nháp, thu tiền và hủy dự án', () => {
             .reduce((sum, line) => sum + line.revenue, 0)
     const statusOf = async (project) => (await Project.findById(project._id)).status
 
-    it('tạo dự án thì dự án và hóa đơn đều là nháp, không kích hoạt tay được', async () => {
-        const project = await create()
+    it('tạo dự án thì dự án, gói và hóa đơn đều chờ thanh toán, chưa ghi doanh thu, không kích hoạt tay được', async () => {
+        const project = await create({ serviceItems: [serviceItemOf(service)] })
 
         assert.equal(project.status, 'DRAFT')
+        assert.equal(project.serviceItems[0].status, 'PENDING_PAYMENT')
         assert.equal((await invoiceOf(project)).paymentStatus, 'DRAFT')
-        assert.equal(await revenue(project), 10_000_000)
+        assert.equal(await revenue(project), 0)
         expectStatus(await setStatus(project, 'ACTIVE'), 409)
         expectStatus(await pay(pm, project, 'UNPAID'), 400)
     })
 
-    it('xác nhận thu tiền thì dự án chuyển sang đang hoạt động', async () => {
-        const project = await create()
+    it('xác nhận thu tiền thì dự án chuyển sang đang hoạt động, kích hoạt gói và ghi nhận doanh thu', async () => {
+        const project = await create({ serviceItems: [serviceItemOf(service)] })
         expectStatus(await pay(pm, project), 200)
 
-        assert.equal(await statusOf(project), 'ACTIVE')
+        const fresh = await Project.findById(project._id)
+        assert.equal(fresh.status, 'ACTIVE')
+        assert.equal(fresh.serviceItems[0].status, 'ACTIVE')
         assert.equal((await invoiceOf(project)).paymentStatus, 'PAID')
+        assert.ok((await revenue(project)) > 10_000_000)
     })
 
-    it('còn hóa đơn nháp của gói thêm thì chưa kích hoạt', async () => {
+    it('chặn thêm / gia hạn gói khi dự án còn DRAFT; chỉ thêm sau khi thu hóa đơn gốc và gói thêm cũng chờ thanh toán', async () => {
         const project = await create()
-        expectStatus(await pm.post(`${URL}/${project._id}/items`, { items: [serviceItemOf(service)] }), 200)
-        const [first, second] = await Invoice.find({ projectId: project._id }).sort({ _id: 1 })
-        assert.equal(second.paymentStatus, 'DRAFT')
+        expectStatus(await pm.post(`${URL}/${project._id}/items`, { items: [serviceItemOf(service)] }), 409)
 
-        const url = (invoice) => `/api/v1/invoices/${invoice._id}/payment-status`
-        expectStatus(await pm.patch(url(second), { paymentStatus: 'PAID' }), 200)
-        assert.equal(await statusOf(project), 'DRAFT')
-        expectStatus(await pm.patch(url(first), { paymentStatus: 'PAID' }), 200)
+        expectStatus(await pay(pm, project), 200)
         assert.equal(await statusOf(project), 'ACTIVE')
+
+        const addRes = expectStatus(await pm.post(`${URL}/${project._id}/items`, { items: [serviceItemOf(service)] }), 200)
+        assert.equal(addRes.deferred, true)
+        assert.equal(addRes.invoice.paymentStatus, 'UNPAID')
+        assert.equal((await Project.findById(project._id)).serviceItems.length, 0)
+
+        expectStatus(await pm.patch(`/api/v1/invoices/${addRes.invoice._id}/payment-status`, { paymentStatus: 'PAID' }), 200)
+        assert.equal((await Project.findById(project._id)).serviceItems.length, 1)
     })
 
-    it('hủy khi chưa thu: hóa đơn bị hủy, có bút toán giảm doanh thu, xóa được', async () => {
+    it('hủy khi chưa thu: hóa đơn bị hủy, doanh thu vẫn bằng 0, xóa được', async () => {
         const project = await create()
         expectStatus(await admin.delete(`${URL}/${project._id}`), 409)
         expectStatus(await setStatus(project, 'CANCELLED'), 200)
 
         assert.equal((await invoiceOf(project)).paymentStatus, 'VOID')
         assert.equal(await revenue(project), 0)
-        const reversal = await FinancialEvent.findOne({ eventType: 'ADJUSTMENT' })
-        assert.equal(reversal.lines.reduce((sum, line) => sum + line.revenue, 0), -10_000_000)
+        assert.equal(await FinancialEvent.countDocuments({ eventType: 'ADJUSTMENT' }), 0)
         expectStatus(await pay(admin, project), 409)
         expectStatus(await admin.delete(`${URL}/${project._id}`), 200)
         expectStatus(await admin.delete(`/api/v1/customers/${customer._id}`), 200)
     })
 
-    it('mở lại dự án đã hủy thì về nháp, ghi lại doanh thu; hủy lần nữa vẫn đúng', async () => {
+    it('mở lại dự án đã hủy thì về nháp, sửa tiền cập nhật hóa đơn DRAFT và chỉ ghi doanh thu khi thu tiền', async () => {
         const project = await create()
         for (let round = 0; round < 2; round++) {
             expectStatus(await setStatus(project, 'CANCELLED'), 200)
@@ -98,13 +104,14 @@ describe('Hóa đơn nháp, thu tiền và hủy dự án', () => {
             expectStatus(await setStatus(project, 'ACTIVE'), 200)
             assert.equal(await statusOf(project), 'DRAFT')
             assert.equal((await invoiceOf(project)).paymentStatus, 'DRAFT')
-            assert.equal(await revenue(project), 10_000_000)
+            assert.equal(await revenue(project), 0)
         }
-        // Bút toán hủy / ghi lại không được chặn việc sửa giá trị dự án
         expectStatus(await admin.put(`${URL}/${project._id}`, { websiteDevFee: 8_000_000 }), 200)
-        assert.equal(await revenue(project), 8_000_000)
-        expectStatus(await setStatus(project, 'CANCELLED'), 200)
+        assert.equal((await invoiceOf(project)).total, 8_000_000)
         assert.equal(await revenue(project), 0)
+        expectStatus(await pay(pm, project), 200)
+        assert.equal(await statusOf(project), 'ACTIVE')
+        assert.equal(await revenue(project), 8_000_000)
     })
 
     it('hủy sau khi đã thu tiền thì giữ nguyên hóa đơn và doanh thu', async () => {
@@ -128,91 +135,52 @@ describe('Hóa đơn nháp, thu tiền và hủy dự án', () => {
         }
     })
 
-    it('xóa hết gói của hóa đơn bổ sung trên dự án DRAFT sẽ hủy vĩnh viễn hóa đơn đó và không mở lại nhầm', async () => {
-        const project = await create({ serviceItems: [serviceItemOf(service)] })
-        const keepItem = project.serviceItems[0]
-        expectStatus(
-            await pm.post(`${URL}/${project._id}/items`, { items: [serviceItemOf(service)] }),
-            200
-        )
-        const [, addedInv] = await Invoice.find({ projectId: project._id }).sort({ _id: 1 })
-        assert.equal(addedInv.paymentStatus, 'DRAFT')
-        assert.ok(addedInv.total > 0)
-
-        // Giữ lại đúng gói ban đầu, bỏ gói bổ sung vừa thêm
-        expectStatus(
-            await pm.put(`${URL}/${project._id}`, {
-                serviceItems: [
-                    {
-                        _id: keepItem._id,
-                        serviceId: keepItem.serviceId?._id || keepItem.serviceId,
-                        vendorId: keepItem.vendorId?._id || keepItem.vendorId,
-                        packageId: keepItem.packageId,
-                        packageName: keepItem.packageName,
-                        duration: keepItem.duration,
-                        durationUnit: keepItem.durationUnit,
-                        startDate: keepItem.startDate,
-                    },
-                ],
-            }),
-            200
-        )
-
-        const voidedAdded = await Invoice.findById(addedInv._id)
-        assert.equal(voidedAdded.paymentStatus, 'VOID')
-        assert.equal(voidedAdded.total, 0)
-        assert.equal(voidedAdded.items.length, 0)
-        assert.equal(voidedAdded.statusBeforeVoid, null)
-        expectStatus(
-            await pm.patch(`/api/v1/invoices/${addedInv._id}/payment-status`, { paymentStatus: 'PAID' }),
-            409
-        )
-
-        // Hủy rồi mở lại dự án -> hóa đơn rỗng đã hủy vĩnh viễn không được sống lại
-        expectStatus(await setStatus(project, 'CANCELLED'), 200)
-        expectStatus(await setStatus(project, 'ACTIVE'), 200)
-        assert.equal((await Invoice.findById(addedInv._id)).paymentStatus, 'VOID')
-    })
-
-    it('tự hủy dự án khi hủy gói cuối (websiteDevFee=0) cũng hủy hóa đơn chưa thu và đảo doanh thu', async () => {
+    it('xóa hết gói của dự án DRAFT có websiteDevFee=0 tự hủy vĩnh viễn hóa đơn rỗng và kích hoạt được không ghi nhầm doanh thu', async () => {
         const project = await create({
             websiteDevFee: 0,
-            serviceItems: [serviceItemOf(service, { startDate: '2020-01-01T00:00:00.000Z' })],
+            serviceItems: [serviceItemOf(service)],
+        })
+        expectStatus(await pm.put(`${URL}/${project._id}`, { serviceItems: [] }), 200)
+        const zeroInv = await invoiceOf(project)
+        assert.equal(zeroInv.total, 0)
+        assert.equal(zeroInv.items.length, 0)
+        assert.equal(zeroInv.paymentStatus, 'VOID')
+        assert.equal(zeroInv.statusBeforeVoid, null)
+
+        expectStatus(await setStatus(project, 'ACTIVE', 'Dự án 0đ'), 200)
+        assert.equal(await statusOf(project), 'ACTIVE')
+        assert.equal((await invoiceOf(project)).paymentStatus, 'VOID')
+        assert.equal(await revenue(project), 0)
+    })
+
+    it('tự hủy dự án khi hủy gói cuối (websiteDevFee=0) cũng hủy hóa đơn chờ thanh toán chưa thu và giữ doanh thu đã thu', async () => {
+        const project = await create({
+            websiteDevFee: 0,
+            serviceItems: [serviceItemOf(service)],
         })
         expectStatus(await pay(pm, project), 200)
         assert.equal(await statusOf(project), 'ACTIVE')
         const paidRevenue = await revenue(project)
 
-        // Thêm gói mới trên dự án ACTIVE -> sinh hóa đơn UNPAID
-        expectStatus(
+        // Thêm gói mới trên dự án ACTIVE -> sinh hóa đơn UNPAID (chờ thanh toán, chưa thêm gói)
+        const addRes = expectStatus(
             await pm.post(`${URL}/${project._id}/items`, {
-                items: [serviceItemOf(service, { startDate: '2020-01-01T00:00:00.000Z' })],
+                items: [serviceItemOf(service)],
             }),
             200
         )
-        const updatedProject = await Project.findById(project._id)
-        const [, unpaidInv] = await Invoice.find({ projectId: project._id }).sort({ _id: 1 })
+        const unpaidInv = await Invoice.findById(addRes.invoice._id)
         assert.equal(unpaidInv.paymentStatus, 'UNPAID')
 
+        const updatedProject = await Project.findById(project._id)
         await Project.updateOne(
             { _id: project._id },
-            {
-                $set: {
-                    'serviceItems.0.status': 'EXPIRED',
-                    'serviceItems.1.status': 'EXPIRED',
-                },
-            }
+            { $set: { 'serviceItems.0.status': 'EXPIRED' } }
         )
 
         expectStatus(
             await pm.post(`${URL}/${project._id}/items/${updatedProject.serviceItems[0]._id}/cancel`, {
-                reason: 'Ngừng gói 1',
-            }),
-            200
-        )
-        expectStatus(
-            await pm.post(`${URL}/${project._id}/items/${updatedProject.serviceItems[1]._id}/cancel`, {
-                reason: 'Ngừng gói 2',
+                reason: 'Ngừng gói cuối',
             }),
             200
         )
@@ -223,30 +191,22 @@ describe('Hóa đơn nháp, thu tiền và hủy dự án', () => {
         assert.equal(await revenue(project), paidRevenue)
     })
 
-    it('thanh toán song song 2 hóa đơn DRAFT vẫn kích hoạt dự án và không bị write-skew khi hủy dự án', async () => {
-        const project = await create()
-        expectStatus(
-            await pm.post(`${URL}/${project._id}/items`, { items: [serviceItemOf(service)] }),
-            200
-        )
-        const [first, second] = await Invoice.find({ projectId: project._id }).sort({ _id: 1 })
+    it('thanh toán song song hóa đơn DRAFT chỉ kích hoạt và ghi SALE đúng một lần, đồng thời từ chối PAID -> UNPAID', async () => {
+        const project = await create({ serviceItems: [serviceItemOf(service)] })
+        const first = await invoiceOf(project)
         const url = (invoice) => `/api/v1/invoices/${invoice._id}/payment-status`
 
-        // Thanh toán song song 2 hóa đơn DRAFT: Mongo write-lock phải đảm bảo dự án lên ACTIVE
         const payResults = await Promise.all([
             pm.patch(url(first), { paymentStatus: 'PAID' }),
-            pm.patch(url(second), { paymentStatus: 'PAID' }),
+            pm.patch(url(first), { paymentStatus: 'PAID' }),
         ])
-        assert.ok(payResults.every((r) => [200, 409, 500].includes(r.status)))
-        for (const [idx, res] of payResults.entries()) {
-            if (res.status !== 200) {
-                const inv = idx === 0 ? first : second
-                expectStatus(await pm.patch(url(inv), { paymentStatus: 'PAID' }), 200)
-            }
-        }
+        assert.ok(payResults.some((r) => r.status === 200))
         assert.equal((await Invoice.findById(first._id)).paymentStatus, 'PAID')
-        assert.equal((await Invoice.findById(second._id)).paymentStatus, 'PAID')
         assert.equal(await statusOf(project), 'ACTIVE')
+        assert.equal(
+            (await getActiveProjectEvents(project._id)).filter((e) => e.eventType === 'SALE' && e.isInitial).length,
+            1
+        )
 
         // Từ chối PAID -> UNPAID kể cả khi chạy song song với hủy dự án
         const p2 = await create()

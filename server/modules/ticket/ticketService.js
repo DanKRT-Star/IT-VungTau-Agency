@@ -5,6 +5,7 @@ import {
   notifyCustomer,
   notifyUsers,
 } from '#modules/notification/notificationService.js'
+import PaymentIntent from '#modules/payment/PaymentIntent.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { lockInvoice } from '#domain/invoiceLock.js'
 import { hasPermission } from '#domain/permissions.js'
@@ -18,6 +19,7 @@ import {
   approveDeferredServiceTicket,
   approveInvoicePaymentTicket,
   approveProfileChangeTicket,
+  approveProjectCancelTicket,
 } from './ticketApprovalService.js'
 import {
   buildStaffTicketScopeFilter,
@@ -76,6 +78,7 @@ export const createTicketRecord = async ({
     payload = await validateInvoicePaymentPayload({ invoice: targetInvoice, rawPayload })
   } else if (
     type === 'PROJECT_CREATE' ||
+    type === 'PROJECT_CANCEL' ||
     type === 'SERVICE_ADD' ||
     type === 'SERVICE_RENEW' ||
     type === 'SERVICE_CANCEL'
@@ -103,7 +106,17 @@ export const createTicketRecord = async ({
     lastActivityAt: now,
   })
 
-  await ticket.save()
+  try {
+    await ticket.save()
+  } catch (error) {
+    if (error?.code === 11000 && type === 'INVOICE_PAYMENT') {
+      throw httpError(
+        StatusCodes.CONFLICT,
+        'Hóa đơn này đã có yêu cầu thanh toán đang chờ xử lý.'
+      )
+    }
+    throw error
+  }
 
   await recordAuditLog({
     req,
@@ -126,7 +139,9 @@ export const createTicketRecord = async ({
   })
 
   const needsProfileApprover =
-    ticket.type === 'PROFILE_CHANGE' || ticket.type === 'PROJECT_CREATE'
+    ticket.type === 'PROFILE_CHANGE' ||
+    ticket.type === 'PROJECT_CREATE' ||
+    ticket.type === 'PROJECT_CANCEL'
   const needsInvoiceApprover = ticket.type === 'INVOICE_PAYMENT'
   const staffRecipients = await findTicketStaffRecipients({
     ticket,
@@ -195,7 +210,11 @@ export const transitionStaffTicketStatus = async ({
     throw httpError(StatusCodes.BAD_REQUEST, 'Vui lòng nhập lý do / nội dung yêu cầu.')
   }
 
-  if (nextStatus === 'APPROVED' || nextStatus === 'REJECTED') {
+  if (
+    nextStatus === 'APPROVED' ||
+    nextStatus === 'REJECTED' ||
+    (ticket.status === 'APPROVED' && nextStatus === 'CANCELLED')
+  ) {
     const authCheck = await canApproveOrRejectTicket(req.user, ticket)
     if (!authCheck.ok) {
       throw httpError(authCheck.status, authCheck.message)
@@ -212,9 +231,11 @@ export const transitionStaffTicketStatus = async ({
       StatusCodes.BAD_REQUEST,
       ticket.type === 'INVOICE_PAYMENT'
         ? 'Ticket thanh toán hóa đơn sẽ tự động hoàn thành khi được duyệt xác nhận thanh toán.'
-        : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
-          ? 'Ticket gia hạn / thêm gói sẽ tự động hoàn thành sau khi hóa đơn được thanh toán.'
-          : 'Ticket dự án / dịch vụ chỉ tự động hoàn thành khi thực thi thao tác tương ứng.'
+        : ticket.type === 'PROJECT_CANCEL'
+          ? 'Ticket hủy dự án sẽ tự động hoàn thành khi được duyệt hủy dự án.'
+          : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+            ? 'Ticket gia hạn / thêm gói sẽ tự động hoàn thành sau khi hóa đơn được thanh toán.'
+            : 'Ticket dự án / dịch vụ chỉ tự động hoàn thành khi thực thi thao tác tương ứng.'
     )
   }
 
@@ -233,6 +254,10 @@ export const transitionStaffTicketStatus = async ({
 
   if (nextStatus === 'APPROVED' && ticket.type === 'INVOICE_PAYMENT') {
     return approveInvoicePaymentTicket({ req, ticket, now, trimmedNote, effectiveReason })
+  }
+
+  if (nextStatus === 'APPROVED' && ticket.type === 'PROJECT_CANCEL') {
+    return approveProjectCancelTicket({ req, ticket, now, trimmedNote, effectiveReason })
   }
 
   if (nextStatus === 'APPROVED' && ticket.type === 'PROFILE_CHANGE') {
@@ -289,11 +314,19 @@ export const transitionStaffTicketStatus = async ({
             'Hóa đơn của ticket này đã được thanh toán, không thể hủy ticket.'
           )
         }
-        if (linkedInvoice.paymentStatus !== 'VOID') {
-          linkedInvoice.statusBeforeVoid = linkedInvoice.paymentStatus
+        if (!linkedInvoice.voidedPermanently) {
+          linkedInvoice.statusBeforeVoid = null
           linkedInvoice.paymentStatus = 'VOID'
-          linkedInvoice.voidedAt = now
+          linkedInvoice.voidedAt = linkedInvoice.voidedAt || now
+          linkedInvoice.voidedPermanently = true
+          linkedInvoice.pendingAction = null
+          linkedInvoice.$locals.allowProjectCorrection = true
           await linkedInvoice.save({ session })
+          await PaymentIntent.updateMany(
+            { invoiceId: linkedInvoice._id, status: 'PENDING' },
+            { $set: { status: 'SUPERSEDED' } },
+            { session }
+          )
         }
       }
     }

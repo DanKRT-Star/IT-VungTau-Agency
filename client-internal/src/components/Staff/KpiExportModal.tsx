@@ -20,8 +20,8 @@ export function KpiExportModal({ onClose }: { onClose: () => void }) {
 
   const handleExport = async () => {
     if (!range.from || !range.to) return
-    await exportKpiReport({ type: 'all' }, range.from, range.to)
-    onClose()
+    const ok = await exportKpiReport({ type: 'all' }, range.from, range.to)
+    if (ok) onClose()
   }
 
   return (

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import KpiSnapshot from '../../models/KpiSnapshot.js'
 import StaffPresence from '../../models/StaffPresence.js'
+import User from '../../models/User.js'
 import { useTestDB, loginAs, expectStatus } from '../setup/apiHelpers.js'
 
 const URL = '/api/v1/auth'
@@ -73,5 +74,33 @@ describe('KPI & Presence API', () => {
         assert.equal(await KpiSnapshot.countDocuments(), 1)
         expectStatus(await admin.post(url, { month: '2025-01' }), 400)
         expectStatus(await admin.post(url, { month: '2025-01', reason: 'Sửa số liệu' }), 200)
+    })
+
+    it('includes deactivated staff with activity when closing a month (M14) and handles presence timeout heartbeat', async () => {
+        const departedDev = await loginAs('dev')
+        const jan2025 = new Date('2025-01-10T03:00:00.000Z')
+        await StaffPresence.create({
+            userId: departedDev.user._id,
+            authSessionId: new StaffPresence()._id,
+            startedAt: jan2025,
+            lastActivityAt: new Date(jan2025.getTime() + 10 * 60 * 1000),
+            endedAt: new Date(jan2025.getTime() + 10 * 60 * 1000),
+            endReason: 'logout',
+        })
+        await User.updateOne({ _id: departedDev.user._id }, { $set: { isActive: false } })
+
+        const res = expectStatus(await admin.post(`${URL}/users/kpi/close`, { month: '2025-01' }), 200)
+        assert.ok(res.data.count >= 2)
+        const snap = await KpiSnapshot.findOne({ userId: departedDev.user._id }).lean()
+        assert.ok(snap)
+
+        // Timeout branch completes cleanly without 500
+        expectStatus(await dev.post(`${URL}/presence`, {}), 204)
+        await StaffPresence.updateOne(
+            { userId: dev.user._id },
+            { $set: { lastActivityAt: new Date(Date.now() - 10 * 60 * 1000) } }
+        )
+        expectStatus(await dev.post(`${URL}/presence`, {}), 204)
+        assert.equal(await StaffPresence.countDocuments({ userId: dev.user._id }), 2)
     })
 })

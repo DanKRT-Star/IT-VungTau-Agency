@@ -16,7 +16,7 @@ type ReadPayload = {
 /** Dùng trong component có key={conversationId}, nên state tự reset khi đổi hội thoại. */
 export function useChatMessages(conversationId: string, onRead: (id: string) => void) {
   const userId = useAuthStore((s) => s.user?._id)
-  const accessToken = useAuthStore((s) => s.accessToken)
+  const isAuthenticated = useAuthStore((s) => Boolean(s.accessToken))
 
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -24,7 +24,15 @@ export function useChatMessages(conversationId: string, onRead: (id: string) => 
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [sending, setSending] = useState(false)
+  const inFlightRef = useRef(false)
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
+
+  const isNearBottom = () => {
+    const el = scrollContainerRef.current
+    if (!el) return true
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 120
+  }
 
   const scrollToBottom = () =>
     requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
@@ -61,21 +69,52 @@ export function useChatMessages(conversationId: string, onRead: (id: string) => 
   }, [loading])
 
   useEffect(() => {
-    if (!accessToken) return
+    if (!isAuthenticated) return
     const socket = connectInternalSocket()
     if (!socket) return
 
-    const join = () => socket.emit('chat:join', { conversationId })
+    let active = true
+    let hasConnectedOnce = false
+
+    const resyncLatest = async () => {
+      try {
+        const page = await chatService.fetchMessages(conversationId, { limit: 30 })
+        if (!active) return
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m._id))
+          const incoming = page.messages.filter((m) => !seen.has(m._id))
+          if (incoming.length === 0) return prev
+          return [...prev, ...incoming].sort(
+            (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+          )
+        })
+        onRead(conversationId)
+        void chatService.markRead(conversationId).catch(() => {})
+      } catch {
+        // Đồng bộ lại nền thất bại tạm thời: bỏ qua
+      }
+    }
+
+    const join = () => {
+      socket.emit('chat:join', { conversationId })
+      if (hasConnectedOnce) {
+        void resyncLatest()
+      }
+      hasConnectedOnce = true
+    }
 
     const onMessage = (p: { conversationId: string; message: ChatMessage }) => {
       if (p.conversationId !== conversationId) return
+      const shouldStick =
+        (p.message.senderType === 'user' && String(p.message.senderId) === String(userId)) ||
+        isNearBottom()
       setMessages((prev) =>
         prev.some((m) => m._id === p.message._id) ? prev : [...prev, p.message]
       )
       if (p.message.senderType !== 'user' || String(p.message.senderId) !== String(userId)) {
         void chatService.markRead(conversationId).catch(() => {})
       }
-      scrollToBottom()
+      if (shouldStick) scrollToBottom()
     }
 
     const onReadEvent = (p: ReadPayload) => {
@@ -98,12 +137,13 @@ export function useChatMessages(conversationId: string, onRead: (id: string) => 
     if (socket.connected) join()
 
     return () => {
-      socket.emit('chat:leave', { conversationId })
+      active = false
+      if (socket.connected) socket.emit('chat:leave', { conversationId })
       socket.off('connect', join)
       socket.off('chat:message', onMessage)
       socket.off('chat:read', onReadEvent)
     }
-  }, [accessToken, conversationId, userId])
+  }, [isAuthenticated, conversationId, userId, onRead])
 
   const loadMore = async () => {
     if (!nextCursor || loadingMore) return
@@ -128,7 +168,8 @@ export function useChatMessages(conversationId: string, onRead: (id: string) => 
 
   /** Trả về true nếu gửi thành công. */
   const send = async (text: string) => {
-    if (sending) return false
+    if (inFlightRef.current) return false
+    inFlightRef.current = true
     setSending(true)
     try {
       const sent = await chatService.sendMessage(conversationId, text)
@@ -139,9 +180,20 @@ export function useChatMessages(conversationId: string, onRead: (id: string) => 
       toast.error(getApiErrorMessage(err, 'Không gửi được tin nhắn'))
       return false
     } finally {
+      inFlightRef.current = false
       setSending(false)
     }
   }
 
-  return { messages, hasMore, loading, loadingMore, sending, bottomRef, loadMore, send }
+  return {
+    messages,
+    hasMore,
+    loading,
+    loadingMore,
+    sending,
+    scrollContainerRef,
+    bottomRef,
+    loadMore,
+    send,
+  }
 }

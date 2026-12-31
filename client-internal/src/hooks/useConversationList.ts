@@ -27,7 +27,7 @@ export function useConversationList({
   onRevoked: (conversationId: string) => void
 }) {
   const userId = useAuthStore((s) => s.user?._id)
-  const accessToken = useAuthStore((s) => s.accessToken)
+  const isAuthenticated = useAuthStore((s) => Boolean(s.accessToken))
 
   const [conversations, setConversations] = useState<StaffConversationItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -35,10 +35,10 @@ export function useConversationList({
   const [search, setSearch] = useState('')
   const [connected, setConnected] = useState(false)
 
-  const latest = useRef({ activeConversationId, onRevoked })
+  const latest = useRef({ activeConversationId, onRevoked, search })
   useEffect(() => {
-    latest.current = { activeConversationId, onRevoked }
-  }, [activeConversationId, onRevoked])
+    latest.current = { activeConversationId, onRevoked, search }
+  }, [activeConversationId, onRevoked, search])
 
   useEffect(() => {
     let active = true
@@ -61,19 +61,47 @@ export function useConversationList({
   }, [search])
 
   useEffect(() => {
-    if (!accessToken) return
+    if (!isAuthenticated) return
     const socket = connectInternalSocket()
     if (!socket) return
 
-    const onConnect = () => setConnected(true)
+    let active = true
+    let hasConnectedOnce = false
+    let refreshInFlight = false
+
+    const resyncConversations = async () => {
+      if (refreshInFlight) return
+      refreshInFlight = true
+      try {
+        const items = await chatService.listConversations(latest.current.search || undefined)
+        if (active) setConversations(items)
+      } catch {
+        // Bỏ qua lỗi đồng bộ nền tạm thời
+      } finally {
+        refreshInFlight = false
+      }
+    }
+
+    const onConnect = () => {
+      setConnected(true)
+      if (hasConnectedOnce) {
+        void resyncConversations()
+      }
+      hasConnectedOnce = true
+    }
     const onDisconnect = () => setConnected(false)
 
     const onUpdated = (p: UpdatedPayload) => {
       const isViewing = p.conversationId === latest.current.activeConversationId
       const isFromSelf = p.senderType === 'user' && String(p.senderId) === String(userId)
 
-      setConversations((prev) =>
-        prev
+      let found = false
+      setConversations((prev) => {
+        if (!prev.some((item) => item.customer._id === p.customerId)) {
+          return prev
+        }
+        found = true
+        return prev
           .map((item) =>
             item.customer._id !== p.customerId
               ? item
@@ -92,7 +120,10 @@ export function useConversationList({
               toTime(b.lastMessageAt) - toTime(a.lastMessageAt) ||
               a.customer.fullName.localeCompare(b.customer.fullName, 'vi')
           )
-      )
+      })
+      if (!found) {
+        void resyncConversations()
+      }
     }
 
     const onAccessRevoked = (p: { conversationId: string; reason?: string }) => {
@@ -108,12 +139,13 @@ export function useConversationList({
     if (socket.connected) onConnect()
 
     return () => {
+      active = false
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('chat:updated', onUpdated)
       socket.off('chat:access_revoked', onAccessRevoked)
     }
-  }, [accessToken, userId])
+  }, [isAuthenticated, userId])
 
   const upsert = useCallback((conv: StaffConversationItem) => {
     const next = { ...conv, unreadCount: 0 }

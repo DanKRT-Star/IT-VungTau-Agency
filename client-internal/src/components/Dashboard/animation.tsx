@@ -38,8 +38,9 @@ export function CountUp({
   format: (n: number) => string
 }) {
   const [ref, seen] = useInView<HTMLSpanElement>(0.3)
-  const shown = useCountUp(value ?? 0, seen && value != null)
-  return <span ref={ref}>{value == null ? '—' : format(shown)}</span>
+  const valid = typeof value === 'number' && Number.isFinite(value)
+  const shown = useCountUp(valid ? value : 0, seen && valid)
+  return <span ref={ref}>{valid ? format(shown) : '—'}</span>
 }
 
 // Chỉ mount children khi đã cuộn tới => animation lúc mount của Recharts chạy đúng lúc người dùng nhìn thấy.

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { boardService } from '../services/boardService'
-import { getApiErrorMessage } from '../utils/apiError'
+import { getApiErrorMessage, getErrorStatus } from '../utils/apiError'
 import type { Board } from '../types/board'
 import type { BoardState } from '../types/store'
 
@@ -11,13 +11,27 @@ const mergeBoard = (boards: Record<string, Board>, workspaceId: string, board: B
   [workspaceId]: { ...boards[workspaceId], ...board },
 })
 
-export const useBoardStore = create<BoardState>()((set) => ({
+const shouldRefetchBoard = (error: unknown) => {
+  const status = getErrorStatus(error)
+  return status === 403 || status === 404 || status === 409
+}
+
+let boardGlobalResetEpoch = 0
+let latestBoardLoadingRequestId = 0
+const boardRequestIds = new Map<string, number>()
+
+export const useBoardStore = create<BoardState>()((set, get) => ({
   boards: {},
   loading: false,
   saving: false,
   error: null,
 
-  reset: () => set({ boards: {}, loading: false, saving: false, error: null }),
+  reset: () => {
+    boardGlobalResetEpoch += 1
+    latestBoardLoadingRequestId += 1
+    boardRequestIds.clear()
+    set({ boards: {}, loading: false, saving: false, error: null })
+  },
 
   setWorkspaceMeta: (workspaceId, meta) =>
     set((state) => {
@@ -75,14 +89,30 @@ export const useBoardStore = create<BoardState>()((set) => ({
     }),
 
   fetchBoard: async (workspaceId) => {
+    const epoch = boardGlobalResetEpoch
+    const loadingReqId = ++latestBoardLoadingRequestId
+    const reqId = (boardRequestIds.get(workspaceId) ?? 0) + 1
+    boardRequestIds.set(workspaceId, reqId)
     try {
       set({ loading: true, error: null })
       const board = await boardService.fetchBoard(workspaceId)
-      set((state) => ({ boards: { ...state.boards, [workspaceId]: board }, loading: false }))
+      if (epoch !== boardGlobalResetEpoch || boardRequestIds.get(workspaceId) !== reqId) {
+        return null
+      }
+      set((state) => ({
+        boards: { ...state.boards, [workspaceId]: board },
+        ...(loadingReqId === latestBoardLoadingRequestId ? { loading: false } : {}),
+      }))
       return board
     } catch (error) {
+      if (epoch !== boardGlobalResetEpoch || boardRequestIds.get(workspaceId) !== reqId) {
+        return null
+      }
       console.error('Lỗi xảy ra khi fetchBoard:', error)
-      set({ loading: false, error: getApiErrorMessage(error, 'Lỗi tải bảng công việc') })
+      set({
+        ...(loadingReqId === latestBoardLoadingRequestId ? { loading: false } : {}),
+        error: getApiErrorMessage(error, 'Lỗi tải bảng công việc'),
+      })
       return null
     }
   },
@@ -99,6 +129,7 @@ export const useBoardStore = create<BoardState>()((set) => ({
       const message = getApiErrorMessage(error, 'Lỗi thêm cột')
       set({ saving: false, error: message })
       toast.error(message)
+      if (shouldRefetchBoard(error)) void get().fetchBoard(workspaceId)
       return false
     }
   },
@@ -115,6 +146,7 @@ export const useBoardStore = create<BoardState>()((set) => ({
       const message = getApiErrorMessage(error, 'Lỗi cập nhật cột')
       set({ saving: false, error: message })
       toast.error(message)
+      if (shouldRefetchBoard(error)) void get().fetchBoard(workspaceId)
       return false
     }
   },
@@ -130,6 +162,7 @@ export const useBoardStore = create<BoardState>()((set) => ({
       const message = getApiErrorMessage(error, 'Lỗi sắp xếp cột')
       set({ saving: false, error: message })
       toast.error(message)
+      if (shouldRefetchBoard(error)) void get().fetchBoard(workspaceId)
       return false
     }
   },
@@ -146,6 +179,7 @@ export const useBoardStore = create<BoardState>()((set) => ({
       const message = getApiErrorMessage(error, 'Lỗi xóa cột')
       set({ saving: false, error: message })
       toast.error(message)
+      if (shouldRefetchBoard(error)) void get().fetchBoard(workspaceId)
       return false
     }
   },

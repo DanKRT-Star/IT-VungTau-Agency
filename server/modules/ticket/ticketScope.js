@@ -68,12 +68,16 @@ export const canApproveOrRejectTicket = async (user, ticket) => {
     }
   }
 
-  if (ticket.type === 'PROFILE_CHANGE' || ticket.type === 'PROJECT_CREATE') {
+  if (
+    ticket.type === 'PROFILE_CHANGE' ||
+    ticket.type === 'PROJECT_CREATE' ||
+    ticket.type === 'PROJECT_CANCEL'
+  ) {
     if (!hasPermission(user, 'ticket.approve_profile')) {
       return {
         ok: false,
         status: StatusCodes.FORBIDDEN,
-        message: 'Chỉ quản trị viên (hoặc người có quyền duyệt thông tin) mới được duyệt loại ticket này.',
+        message: 'Chỉ quản trị viên (hoặc người có quyền duyệt thông tin / dự án) mới được duyệt loại ticket này.',
       }
     }
     return { ok: true }

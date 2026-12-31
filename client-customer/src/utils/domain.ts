@@ -17,7 +17,8 @@ export const extractDomainTld = (packageName: string): string => {
 }
 
 export const buildPreviewDomainName = (rawBase: string, packageName: string): string => {
-  const base = rawBase.trim().replace(/\s+/g, '') || 'TenMien'
+  const base = rawBase.trim().replace(/\s+/g, '')
+  if (!base) return ''
   return `${base}${extractDomainTld(packageName)}`
 }
 

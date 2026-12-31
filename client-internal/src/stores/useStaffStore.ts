@@ -13,6 +13,7 @@ import type { StaffState } from '../types/store'
 let kpiRequestId = 0
 let myKpiRequestId = 0
 let staffPageRequestId = 0
+let presenceRequestId = 0
 
 export const useStaffStore = create<StaffState>()((set, get) => ({
   staffAccounts: [],
@@ -40,6 +41,38 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
   myKpiError: null,
 
   clearError: () => set({ error: null }),
+
+  reset: () => {
+    kpiRequestId += 1
+    myKpiRequestId += 1
+    staffPageRequestId += 1
+    presenceRequestId += 1
+    set({
+      staffAccounts: [],
+      paginatedStaffAccounts: [],
+      pagination: createInitialPagination(),
+      lastPageParams: null,
+      permissionCatalog: null,
+      permissionCatalogLoading: false,
+      permissionCatalogError: null,
+      selectedStaff: null,
+      presencePeriods: [],
+      kpi: null,
+      myKpi: null,
+      loading: false,
+      listLoading: false,
+      presenceLoading: false,
+      kpiLoading: false,
+      myKpiLoading: false,
+      exportingKpi: false,
+      saving: false,
+      busyUserId: null,
+      error: null,
+      presenceError: null,
+      kpiError: null,
+      myKpiError: null,
+    })
+  },
 
   recordPresenceHeartbeat: async () => {
     await staffPresenceService.recordHeartbeat()
@@ -98,6 +131,7 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
       return
     }
 
+    const requestId = ++presenceRequestId
     const selectedStaff = get().selectedStaff
     set({
       presenceLoading: true,
@@ -106,6 +140,7 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
     })
     try {
       const { user, periods } = await staffPresenceService.getForDay(id, from, to)
+      if (requestId !== presenceRequestId) return
       set((state) => ({
         selectedStaff: user,
         presencePeriods: periods,
@@ -116,6 +151,7 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
         presenceLoading: false,
       }))
     } catch (error) {
+      if (requestId !== presenceRequestId) return
       console.error('Lỗi xảy ra khi fetchPresenceForDay:', error)
       set({
         presenceLoading: false,
@@ -173,16 +209,18 @@ export const useStaffStore = create<StaffState>()((set, get) => ({
   },
 
   exportKpiReport: async (scope, from, to) => {
-    if (get().exportingKpi) return
+    if (get().exportingKpi) return false
     set({ exportingKpi: true })
     try {
       const prefix = scope.type === 'all' ? 'bao-cao-kpi' : 'kpi'
       await staffKpiService.downloadReport(scope, from, to, kpiFileName(prefix, from, to))
       toast.success('Đã xuất báo cáo KPI')
+      return true
     } catch (error) {
       // Lỗi trả về dạng blob nên không đọc được thông điệp từ server
       console.error('Lỗi xảy ra khi exportKpiReport:', error)
       toast.error('Không thể xuất báo cáo KPI.')
+      return false
     } finally {
       set({ exportingKpi: false })
     }

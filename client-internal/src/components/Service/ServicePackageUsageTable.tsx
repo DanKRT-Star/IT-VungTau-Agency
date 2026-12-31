@@ -5,6 +5,7 @@ import { Badge, type BadgeTone } from '../ui/Badge'
 import { DataTable, Td, Tr } from '../ui/DataTable'
 
 const ITEM_STATUS_LABEL: Record<string, string> = {
+  PENDING_PAYMENT: 'Chờ thanh toán',
   ACTIVE: 'Đang chạy',
   EXPIRING_SOON: 'Sắp hết hạn',
   EXPIRED: 'Đã hết hạn',
@@ -13,6 +14,7 @@ const ITEM_STATUS_LABEL: Record<string, string> = {
 }
 
 const ITEM_STATUS_TONE: Record<string, BadgeTone> = {
+  PENDING_PAYMENT: 'warning',
   ACTIVE: 'success',
   EXPIRING_SOON: 'warning',
   EXPIRED: 'danger',

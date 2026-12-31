@@ -65,7 +65,7 @@ export interface ProjectServiceItem {
   isInitial?: boolean
   startDate: string
   endDate?: string
-  status?: 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'RENEWED' | 'CANCELLED'
+  status?: 'PENDING_PAYMENT' | 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'RENEWED' | 'CANCELLED'
   reminder30SentAt?: string | null
   reminders?: ProjectReminderLog[]
   // Hủy gói: vẫn chạy đến hết hạn rồi chuyển CANCELLED

@@ -73,12 +73,14 @@ function ProjectEditModalBody({ project, onClose }: Props) {
 
   const pmSelectOptions = useMemo(() => {
     const options = staffAccounts
-      .filter((a) => a.isActive && a.permissions?.includes(PERM.projectLead))
+      .filter(
+        (a) => a.isActive && (a.canBeLead ?? a.permissions?.includes(PERM.projectLead) ?? false)
+      )
       .map((pm) => ({
         value: pm._id,
         label: pm.displayName,
-        subLabel: pm.email,
-        keywords: pm.username,
+        subLabel: pm.email || undefined,
+        keywords: pm.username || undefined,
       }))
     if (
       originalLeadId &&

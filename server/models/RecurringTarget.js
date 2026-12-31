@@ -25,6 +25,17 @@ const recurringTargetSchema = new Schema(
         message: 'Chỉ tiêu phải là số nguyên',
       },
     },
+    // Chốt chỉ tiêu của các kỳ đã qua khi sửa targetCount hoặc xóa lượt nộp cuối của kỳ đó
+    lockedPeriodTargets: {
+      type: [
+        {
+          _id: false,
+          periodKey: { type: String, required: true, trim: true },
+          targetCount: { type: Number, required: true, min: 1, max: 10000 },
+        },
+      ],
+      default: [],
+    },
     unitLabel: { type: String, default: 'bài', trim: true, maxlength: 30 },
     assignees: {
       type: [{ type: Schema.Types.ObjectId, ref: 'User', required: true }],

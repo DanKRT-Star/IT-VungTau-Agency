@@ -215,14 +215,18 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
   addServiceItems: async (projectId, payload) => {
     try {
       set({ loading: true, error: null })
-      const updated = await projectService.addServiceItems(projectId, payload)
+      const { project: updated, invoice } = await projectService.addServiceItems(projectId, payload)
       set((state) => ({
         projects: state.projects.map((p) => (p._id === projectId ? updated : p)),
         paginatedProjects: state.paginatedProjects.map((p) => (p._id === projectId ? updated : p)),
         loading: false,
       }))
       syncBoardStatus(updated)
-      toast.success('Đã thêm gói dịch vụ mới')
+      toast.success(
+        invoice
+          ? `Đã xuất hóa đơn ${invoice.invoiceNumber}. Gói sẽ tự động thêm sau khi thanh toán.`
+          : 'Đã thêm gói dịch vụ mới'
+      )
       return updated
     } catch (error) {
       console.error('Lỗi xảy ra khi addServiceItems:', error)
@@ -236,14 +240,22 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
   renewServiceItem: async (projectId, itemId, payload) => {
     try {
       set({ loading: true, error: null })
-      const updated = await projectService.renewServiceItem(projectId, itemId, payload)
+      const { project: updated, invoice } = await projectService.renewServiceItem(
+        projectId,
+        itemId,
+        payload
+      )
       set((state) => ({
         projects: state.projects.map((p) => (p._id === projectId ? updated : p)),
         paginatedProjects: state.paginatedProjects.map((p) => (p._id === projectId ? updated : p)),
         loading: false,
       }))
       syncBoardStatus(updated)
-      toast.success('Đã gia hạn gói dịch vụ')
+      toast.success(
+        invoice
+          ? `Đã xuất hóa đơn ${invoice.invoiceNumber}. Gói sẽ tự động gia hạn sau khi thanh toán.`
+          : 'Đã gia hạn gói dịch vụ'
+      )
       return updated
     } catch (error) {
       console.error('Lỗi xảy ra khi renewServiceItem:', error)
@@ -278,14 +290,18 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
   renewServiceItems: async (projectId, payload) => {
     try {
       set({ loading: true, error: null })
-      const updated = await projectService.renewServiceItems(projectId, payload)
+      const { project: updated, invoice } = await projectService.renewServiceItems(projectId, payload)
       set((state) => ({
         projects: state.projects.map((p) => (p._id === projectId ? updated : p)),
         paginatedProjects: state.paginatedProjects.map((p) => (p._id === projectId ? updated : p)),
         loading: false,
       }))
       syncBoardStatus(updated)
-      toast.success('Đã gia hạn các gói dịch vụ')
+      toast.success(
+        invoice
+          ? `Đã xuất hóa đơn ${invoice.invoiceNumber}. Các gói sẽ tự động gia hạn sau khi thanh toán.`
+          : 'Đã gia hạn các gói dịch vụ'
+      )
       return updated
     } catch (error) {
       console.error('Lỗi xảy ra khi renewServiceItems:', error)
@@ -330,6 +346,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => ({
         paginatedProjects: state.paginatedProjects.map((p) => (p._id === projectId ? updated : p)),
         loading: false,
       }))
+      syncBoardStatus(updated)
       toast.success('Đã bỏ yêu cầu hủy gói')
       return updated
     } catch (error) {

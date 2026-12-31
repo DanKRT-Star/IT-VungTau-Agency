@@ -3,6 +3,7 @@ import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
+import OtpChallenge from '#models/OtpChallenge.js'
 import Project from '#models/Project.js'
 import {
   CUSTOMER_PROFILE_FIELDS,
@@ -10,11 +11,17 @@ import {
 } from '#services/customerProfileService.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
 import { activateDraftProject, applyPendingTicketAction } from '#services/invoicePaymentService.js'
-import { resolveCatalogItems, resolveRenewalPricing } from '#services/projectService.js'
+import { voidUncollectedInvoices } from '#services/invoiceVoidService.js'
+import {
+  getProjectCancelByTicketError,
+  resolveCatalogItems,
+  resolveRenewalPricing,
+} from '#services/projectService.js'
 import { notifyCustomer, notifyUsers } from '#modules/notification/notificationService.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
-import { MAX_RENEW_DURATION } from '#utils/constants.js'
+import { MAX_RENEW_DURATION, PROJECT_STATUS_LABELS } from '#utils/constants.js'
 import { formatVND } from '#utils/format.js'
+import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 import {
   buildAddedItemsInvoiceData,
   buildBatchRenewalInvoiceData,
@@ -23,9 +30,13 @@ import {
 import { lockInvoice } from '#domain/invoiceLock.js'
 import { calculateEndDate } from '#domain/serviceDates.js'
 import { httpError, safeTrimmedString } from './ticketConstants.js'
+import { closePendingPaymentTickets } from './ticketPaymentClosure.js'
 import Ticket from './Ticket.js'
 import TicketMessage from './TicketMessage.js'
-import { validateProfileChangePayload } from './ticketValidators.js'
+import {
+  findPendingRenewalConflict,
+  validateProfileChangePayload,
+} from './ticketValidators.js'
 
 // Duyệt ticket SERVICE_RENEW hoặc SERVICE_ADD: xuất hóa đơn theo giá danh mục hiện tại,
 // chờ khách thanh toán (QR động SePay hoặc duyệt ticket QR tĩnh) rồi mới tự động thực thi lên dự án.
@@ -52,13 +63,24 @@ export const approveDeferredServiceTicket = async ({
       )
     }
 
-    const project = await Project.findOne({
-      _id: freshTicket.projectId,
-      customerId: freshTicket.customerId,
-      archivedAt: null,
-    }).session(session)
+    // Khóa ghi Project để tuần tự hóa duyệt/gia hạn/hủy, tránh write-skew tạo trùng hóa đơn gia hạn
+    const project = await Project.findOneAndUpdate(
+      {
+        _id: freshTicket.projectId,
+        customerId: freshTicket.customerId,
+        archivedAt: null,
+      },
+      { $inc: { __v: 1 } },
+      { session, returnDocument: 'after' }
+    )
     if (!project) {
       throw httpError(StatusCodes.NOT_FOUND, 'Không tìm thấy dự án của ticket.')
+    }
+    if (project.status === 'DRAFT') {
+      throw httpError(
+        StatusCodes.CONFLICT,
+        'Dự án đang chờ thanh toán hóa đơn ban đầu, chưa thể duyệt yêu cầu thêm hoặc gia hạn gói.'
+      )
     }
     if (project.status === 'CANCELLED') {
       throw httpError(
@@ -79,6 +101,15 @@ export const approveDeferredServiceTicket = async ({
 
     let invoice
     if (freshTicket.type === 'SERVICE_RENEW') {
+      const renewalConflict = await findPendingRenewalConflict({
+        project,
+        itemIds: rawItems.map((entry) => entry?.itemId),
+        excludeTicketId: freshTicket._id,
+        session,
+      })
+      if (renewalConflict) {
+        throw httpError(StatusCodes.CONFLICT, renewalConflict)
+      }
       const renewalPairs = []
       const pendingItems = []
       for (const entry of rawItems) {
@@ -353,6 +384,26 @@ export const approveInvoicePaymentTicket = async ({
           'Hóa đơn đã được xác nhận thanh toán trước đó. Vui lòng đóng hoặc hủy ticket này.'
         )
       }
+      const invoiceTotal = Math.round(Number(invoice.total ?? 0))
+      const expected = Number(freshTicket.payload?.expectedAmount)
+      if (Number.isFinite(expected) && expected !== invoiceTotal) {
+        throw httpError(
+          StatusCodes.CONFLICT,
+          'Số tiền hóa đơn đã thay đổi kể từ lúc tạo ticket, vui lòng đối chiếu lại trước khi duyệt.'
+        )
+      }
+      const claimedAmount = Number(freshTicket.payload?.amount)
+      if (
+        Number.isFinite(claimedAmount) &&
+        Math.round(claimedAmount) !== invoiceTotal &&
+        !trimmedNote &&
+        !effectiveReason
+      ) {
+        throw httpError(
+          StatusCodes.CONFLICT,
+          'Số tiền khách khai báo khác tổng hóa đơn. Vui lòng nhập ghi chú xác nhận khi duyệt.'
+        )
+      }
       invoice.paymentStatus = 'PAID'
       invoice.paidAt = now
       await invoice.save({ session })
@@ -396,6 +447,17 @@ export const approveInvoicePaymentTicket = async ({
     freshTicket.usedForId = invoice._id
     freshTicket.lastActivityAt = now
     await freshTicket.save({ session })
+
+    await closePendingPaymentTickets({
+      invoiceId: invoice._id,
+      reasonText:
+        paymentKind === 'BALANCE'
+          ? `Khoản chênh lệch hóa đơn ${invoice.invoiceNumber} đã được xác nhận thu qua ticket ${freshTicket.ticketNumber}.`
+          : `Hóa đơn ${invoice.invoiceNumber} đã được xác nhận thanh toán qua ticket ${freshTicket.ticketNumber}.`,
+      now,
+      session,
+      excludeTicketId: freshTicket._id,
+    })
 
     await TicketMessage.create(
       [
@@ -486,6 +548,7 @@ export const approveProfileChangeTicket = async ({
   trimmedNote,
   effectiveReason,
 }) => {
+  let emailChangedForPortal = false
   await mongoose.connection.transaction(async (session) => {
     const freshTicket = await Ticket.findOne({
       _id: ticket._id,
@@ -512,11 +575,15 @@ export const approveProfileChangeTicket = async ({
       session,
     })
 
-    const { syncedUnpaidInvoices } = await applyCustomerProfileUpdate({
+    const { previous, syncedUnpaidInvoices } = await applyCustomerProfileUpdate({
       customer,
       payload: validated.changes,
       session,
     })
+    emailChangedForPortal =
+      Boolean(customer.username) &&
+      String(previous.email ?? '').trim().toLowerCase() !==
+        String(customer.email ?? '').trim().toLowerCase()
 
     freshTicket.payload = validated
     freshTicket.status = 'DONE'
@@ -584,6 +651,11 @@ export const approveProfileChangeTicket = async ({
     })
   })
 
+  if (emailChangedForPortal) {
+    await revokeSessions({ userId: ticket.customerId, ...principalTypeFilter('customer') })
+    await OtpChallenge.deleteMany({ userId: ticket.customerId, ...principalTypeFilter('customer') })
+  }
+
   await notifyCustomer(ticket.customerId, {
     type: 'TICKET_STATUS',
     title: `Yêu cầu ${ticket.ticketNumber} đã được duyệt & áp dụng`,
@@ -597,6 +669,232 @@ export const approveProfileChangeTicket = async ({
         type: 'TICKET_STATUS',
         title: `Ticket ${ticket.ticketNumber} đã được duyệt & áp dụng`,
         body: trimmedNote || ticket.title,
+        link: `/tickets/${ticket._id}`,
+      },
+      { excludeUserId: req.user._id }
+    )
+  }
+
+  return ticket._id
+}
+
+// Duyệt ticket yêu cầu hủy dự án: kiểm tra lại mọi gói đã hủy/hết hạn, hủy dự án,
+// hủy các hóa đơn chưa thu và hoàn thành ticket trong cùng transaction.
+export const approveProjectCancelTicket = async ({
+  req,
+  ticket,
+  now,
+  trimmedNote,
+  effectiveReason,
+}) => {
+  let cancelledProjectName = ''
+  let voidedInvoices = []
+  await mongoose.connection.transaction(async (session) => {
+    const freshTicket = await Ticket.findOne({
+      _id: ticket._id,
+      __v: ticket.__v,
+      usedAt: null,
+      status: { $in: ['OPEN', 'IN_REVIEW', 'NEEDS_INFO'] },
+    }).session(session)
+
+    if (!freshTicket) {
+      throw httpError(
+        StatusCodes.CONFLICT,
+        'Ticket vừa được người khác xử lý, vui lòng tải lại trang.'
+      )
+    }
+
+    // Khóa ghi Project để tuần tự hóa duyệt/gia hạn/hủy, tránh write-skew tạo trùng hóa đơn gia hạn
+    const project = await Project.findOneAndUpdate(
+      {
+        _id: freshTicket.projectId,
+        customerId: freshTicket.customerId,
+        archivedAt: null,
+      },
+      { $inc: { __v: 1 } },
+      { session, returnDocument: 'after' }
+    )
+
+    const blockError = getProjectCancelByTicketError(project, now)
+    if (blockError) {
+      throw httpError(blockError.status, blockError.message)
+    }
+
+    const previousStatus = project.status
+    const fromLabel = PROJECT_STATUS_LABELS[previousStatus] || previousStatus
+    const toLabel = PROJECT_STATUS_LABELS.CANCELLED
+    const cancelReason =
+      trimmedNote ||
+      effectiveReason ||
+      safeTrimmedString(freshTicket.payload?.reason) ||
+      `Duyệt yêu cầu hủy dự án qua ticket ${freshTicket.ticketNumber}`
+
+    const updatedProject = await Project.findOneAndUpdate(
+      { _id: project._id, status: previousStatus, __v: project.__v },
+      {
+        $set: { status: 'CANCELLED', autoPaused: false },
+        $inc: { __v: 1 },
+        $push: {
+          statusHistory: {
+            from: previousStatus,
+            to: 'CANCELLED',
+            at: now,
+            by: req.user._id,
+            byName: req.user.displayName || '',
+            reason: cancelReason,
+          },
+          history: {
+            updatedBy: req.user.displayName || 'Hệ thống',
+            summary: 'Đổi trạng thái dự án',
+            changes: [{ detail: `Trạng thái: ${fromLabel} → ${toLabel}`, reason: cancelReason }],
+          },
+        },
+      },
+      { returnDocument: 'after', session }
+    )
+    if (!updatedProject) {
+      throw httpError(
+        StatusCodes.CONFLICT,
+        'Trạng thái dự án vừa được người khác thay đổi, vui lòng tải lại trang.'
+      )
+    }
+
+    if (previousStatus === 'DRAFT') {
+      // Dự án chưa thanh toán bị hủy: hủy luôn các gói PENDING_PAYMENT (hoặc gói cũ chưa chạy)
+      await Project.updateOne(
+        { _id: project._id },
+        {
+          $set: {
+            'serviceItems.$[item].status': 'CANCELLED',
+            'serviceItems.$[item].cancelAtEnd': false,
+            'serviceItems.$[item].cancelRequestedAt': now,
+            'serviceItems.$[item].cancelReason': 'Dự án chưa thanh toán đã bị hủy',
+          },
+          $inc: { __v: 1 },
+        },
+        {
+          session,
+          arrayFilters: [
+            { 'item.status': { $in: ['PENDING_PAYMENT', 'ACTIVE', 'EXPIRING_SOON'] } },
+          ],
+        }
+      )
+    } else {
+      // Đánh dấu hủy các gói đã quá endDate nhưng cron chưa kịp chuyển sang EXPIRED
+      await Project.updateOne(
+        { _id: project._id },
+        {
+          $set: {
+            'serviceItems.$[item].cancelAtEnd': true,
+            'serviceItems.$[item].cancelRequestedAt': now,
+            'serviceItems.$[item].cancelReason': 'Dự án bị hủy',
+          },
+          $inc: { __v: 1 },
+        },
+        {
+          session,
+          arrayFilters: [
+            { 'item.status': { $in: ['ACTIVE', 'EXPIRING_SOON'] }, 'item.cancelAtEnd': { $ne: true } },
+          ],
+        }
+      )
+    }
+
+    const customer = await Customer.findById(freshTicket.customerId)
+      .select('fullName')
+      .session(session)
+      .lean()
+    voidedInvoices = await voidUncollectedInvoices({
+      project,
+      customerName: customer?.fullName,
+      now,
+      session,
+    })
+    cancelledProjectName = project.projectName
+
+    freshTicket.status = 'DONE'
+    freshTicket.reviewedBy = req.user._id
+    freshTicket.reviewedAt = now
+    freshTicket.reviewNote = cancelReason
+    freshTicket.completedBy = req.user._id
+    freshTicket.completedAt = now
+    freshTicket.usedAt = now
+    freshTicket.usedForType = 'Project'
+    freshTicket.usedForId = project._id
+    freshTicket.lastActivityAt = now
+    await freshTicket.save({ session })
+
+    const voidNote =
+      voidedInvoices.length > 0 ? ` Hóa đơn chưa thu đã hủy: ${voidedInvoices.join(', ')}.` : ''
+    const sysBody = trimmedNote
+      ? `Yêu cầu hủy dự án "${project.projectName}" đã được duyệt và áp dụng.${voidNote} Ghi chú: ${trimmedNote}`
+      : `Yêu cầu hủy dự án "${project.projectName}" đã được duyệt và áp dụng.${voidNote}`
+
+    await TicketMessage.create(
+      [
+        {
+          ticketId: freshTicket._id,
+          authorType: 'system',
+          authorName: 'Hệ thống',
+          body: sysBody,
+          isInternalNote: false,
+        },
+      ],
+      { session, ordered: true }
+    )
+
+    await recordAuditLog({
+      session,
+      req,
+      action: 'PROJECT_STATUS_CHANGE',
+      targetType: 'Project',
+      targetId: project._id,
+      targetName: project.projectName,
+      summary: `Hủy dự án "${project.projectName}" qua ticket ${freshTicket.ticketNumber}`,
+      details: {
+        from: previousStatus,
+        to: 'CANCELLED',
+        reason: cancelReason,
+        ticketId: freshTicket._id,
+        ticketNumber: freshTicket.ticketNumber,
+        ...(voidedInvoices.length > 0 ? { voidedInvoices } : {}),
+      },
+    })
+
+    await recordAuditLog({
+      session,
+      req,
+      action: 'TICKET_APPROVE',
+      targetType: 'Ticket',
+      targetId: freshTicket._id,
+      targetName: `${freshTicket.ticketNumber} - ${freshTicket.title}`,
+      summary: `Duyệt & hủy dự án qua ticket ${freshTicket.ticketNumber}`,
+      details: {
+        ticketNumber: freshTicket.ticketNumber,
+        type: freshTicket.type,
+        projectId: project._id,
+        projectName: project.projectName,
+        status: 'DONE',
+        ...(voidedInvoices.length > 0 ? { voidedInvoices } : {}),
+      },
+    })
+  })
+
+  await notifyCustomer(ticket.customerId, {
+    type: 'TICKET_STATUS',
+    title: `Yêu cầu hủy dự án ${ticket.ticketNumber} đã được duyệt`,
+    body: cancelledProjectName
+      ? `Dự án "${cancelledProjectName}" đã được chuyển sang trạng thái Đã hủy.`
+      : trimmedNote || ticket.title,
+    link: `/tickets/${ticket._id}`,
+  })
+  if (ticket.createdByType === 'user' && ticket.createdByUserId) {
+    await notifyUsers(
+      [ticket.createdByUserId],
+      {
+        type: 'TICKET_STATUS',
+        title: `Ticket ${ticket.ticketNumber} đã duyệt & hủy dự án`,
+        body: cancelledProjectName || trimmedNote || ticket.title,
         link: `/tickets/${ticket._id}`,
       },
       { excludeUserId: req.user._id }

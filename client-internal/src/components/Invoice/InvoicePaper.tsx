@@ -54,8 +54,8 @@ export function InvoicePaper({
           <p
             className={`mt-3 inline-flex rounded-full border px-3 py-1 text-xs font-bold ${
               isPaid
-                ? 'border-success text-success'
-                : 'border-warning text-warning'
+                ? 'border-green-700 text-green-700'
+                : 'border-orange-700 text-orange-700'
             }`}
           >
             {INVOICE_STATUS_LABELS[invoice.paymentStatus].toLocaleUpperCase('vi-VN')}
@@ -161,7 +161,7 @@ export function InvoicePaper({
         <button
           type="button"
           onClick={() => window.print()}
-          className="inline-flex items-center justify-center rounded-lg border border-paper-line bg-paper-fg px-3 py-2 text-sm font-semibold text-paper transition-colors hover:bg-paper-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper-line"
+          className="inline-flex items-center justify-center rounded-lg border border-paper-line bg-paper-fg px-3 py-2 text-sm font-semibold text-paper transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper-line"
         >
           Xuất file PDF
         </button>
@@ -170,7 +170,7 @@ export function InvoicePaper({
             type="button"
             disabled={updatingPayment}
             onClick={() => onPaymentStatusChange('PAID')}
-            className="inline-flex items-center justify-center rounded-lg border border-success bg-success px-3 py-2 text-sm font-semibold text-paper transition-colors hover:bg-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center justify-center rounded-lg border border-green-700 bg-green-700 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-green-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {updatingPayment
               ? 'Đang cập nhật...'

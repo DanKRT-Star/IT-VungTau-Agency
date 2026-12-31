@@ -17,6 +17,17 @@ export const useStatsStore = create<StatsState>()((set) => ({
   error: null,
   errorKey: null,
 
+  reset: () => {
+    latestRequestId += 1
+    set({
+      overview: null,
+      overviewKey: null,
+      loadingKey: null,
+      error: null,
+      errorKey: null,
+    })
+  },
+
   fetchOverview: async (params) => {
     const requestId = ++latestRequestId
     const key = getRangeKey(params)

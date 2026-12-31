@@ -8,11 +8,22 @@ import TicketMessage from '#modules/ticket/TicketMessage.js'
 import { applyRenewal } from '#services/projectService.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#utils/constants.js'
-import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#domain/financials.js'
+import {
+  addVat,
+  createInitialSaleEvent,
+  createServiceSaleEvent,
+  serviceCycleAmounts,
+} from '#domain/financials.js'
 import { formatVND, unitLabel } from '#utils/format.js'
-import { recordLedgerEvents } from '#domain/ledger.js'
+import { getActiveProjectEvents, recordLedgerEvents } from '#domain/ledger.js'
 import { applyAutoStatus } from '#domain/projectAutoStatus.js'
 import { calculateEndDate } from '#domain/serviceDates.js'
+
+const makePendingActionConflict = (message) => {
+  const err = makeHttpError(StatusCodes.CONFLICT, message)
+  err.pendingActionConflict = true
+  return err
+}
 
 const makeHttpError = (status, message) => {
   const err = new Error(message)
@@ -21,8 +32,69 @@ const makeHttpError = (status, message) => {
   return err
 }
 
+// Kích hoạt các gói PENDING_PAYMENT theo ngày thanh toán thực tế và ghi bút toán SALE ban đầu (nếu chưa có).
+export const activateProjectItemsAndInitialLedger = async ({
+  project,
+  invoice = null,
+  actionDate = new Date(),
+  session,
+}) => {
+  const effectiveDate =
+    actionDate instanceof Date && !Number.isNaN(actionDate.getTime()) ? actionDate : new Date()
+  let itemsUpdated = false
+  for (const item of project.serviceItems || []) {
+    if (item.status === 'PENDING_PAYMENT') {
+      item.startDate = effectiveDate
+      item.endDate = calculateEndDate(effectiveDate, item.duration, item.durationUnit)
+      item.status = 'ACTIVE'
+      item.reminders = []
+      item.reminder30SentAt = null
+      itemsUpdated = true
+    }
+  }
+
+  const activeEvents = await getActiveProjectEvents(project._id, session)
+  const hasInitialSale = activeEvents.some((ev) => ev.eventType === 'SALE' && ev.isInitial)
+  if (!hasInitialSale) {
+    const customer = await Customer.findById(project.customerId)
+      .select('fullName')
+      .session(session)
+      .lean()
+    const initialInvoice =
+      invoice && invoice.sourceType === 'SALE' && !invoice.pendingAction
+        ? invoice
+        : await Invoice.findOne({
+            projectId: project._id,
+            sourceType: 'SALE',
+            pendingAction: null,
+            paymentStatus: { $in: ['PAID', 'UNPAID', 'DRAFT'] },
+          })
+            .sort({ _id: 1 })
+            .session(session)
+            .lean()
+    const initialItems = (project.serviceItems || []).filter((it) => it.isInitial !== false)
+    const initialSale = createInitialSaleEvent(
+      { ...project.toObject(), serviceItems: initialItems },
+      effectiveDate
+    )
+    await recordLedgerEvents(
+      [initialSale],
+      {
+        projectId: project._id,
+        projectName: project.projectName,
+        leadId: project.leadId,
+        customerName: customer?.fullName || invoice?.customerName || '',
+        invoiceId: initialInvoice?._id ?? invoice?._id ?? null,
+      },
+      session
+    )
+  }
+
+  return itemsUpdated
+}
+
 // Thu đủ các hóa đơn nháp (DRAFT) thì dự án chờ thanh toán tự chuyển sang đang hoạt động
-export const activateDraftProject = async (invoice, user, session) => {
+export const activateDraftProject = async (invoice, user, session, effectiveAt = new Date()) => {
   // Khóa ghi document Project để loại write-skew khi 2 hóa đơn DRAFT được thanh toán song song
   const project = await Project.findOneAndUpdate(
     { _id: invoice.projectId, status: 'DRAFT', archivedAt: null },
@@ -38,6 +110,19 @@ export const activateDraftProject = async (invoice, user, session) => {
   if (waiting) return
 
   const now = new Date()
+  // Đồng bộ các hóa đơn DRAFT 0đ đồng tồn tại sang PAID khi dự án được kích hoạt
+  const zeroDrafts = await Invoice.find({
+    projectId: project._id,
+    paymentStatus: 'DRAFT',
+    total: 0,
+  }).session(session)
+  for (const zeroInv of zeroDrafts) {
+    zeroInv.paymentStatus = 'PAID'
+    zeroInv.paidAt = now
+    await zeroInv.save({ session })
+  }
+  const actionDate =
+    effectiveAt instanceof Date && !Number.isNaN(effectiveAt.getTime()) ? effectiveAt : now
   const reason = `Đã thu tiền hóa đơn ${invoice.invoiceNumber}`
   project.status = 'ACTIVE'
   project.statusHistory.push({
@@ -58,7 +143,13 @@ export const activateDraftProject = async (invoice, user, session) => {
       },
     ],
   })
-  applyAutoStatus(project, now) // gói đã hết hạn trong lúc chờ thu thì tạm dừng
+  await activateProjectItemsAndInitialLedger({
+    project,
+    invoice,
+    actionDate,
+    session,
+  })
+  applyAutoStatus(project, now) // gói đã hết hạn trong lúc chờ thu thì tạm dừng (tương thích dữ liệu cũ)
   await project.save({ session })
 }
 
@@ -82,14 +173,12 @@ export const applyPendingTicketAction = async ({
 
   const project = await Project.findOne({ _id: invoice.projectId, archivedAt: null }).session(session)
   if (!project) {
-    throw makeHttpError(
-      StatusCodes.CONFLICT,
+    throw makePendingActionConflict(
       'Không tìm thấy dự án của hóa đơn để tự động thực thi.'
     )
   }
   if (project.status === 'CANCELLED') {
-    throw makeHttpError(
-      StatusCodes.CONFLICT,
+    throw makePendingActionConflict(
       'Dự án đã bị hủy, không thể tự động thực thi yêu cầu gia hạn / thêm gói.'
     )
   }
@@ -107,21 +196,19 @@ export const applyPendingTicketAction = async ({
   if (action.type === 'SERVICE_RENEW') {
     const pendingItems = Array.isArray(action.items) ? action.items : []
     if (pendingItems.length === 0) {
-      throw makeHttpError(StatusCodes.CONFLICT, 'Hóa đơn thiếu danh sách gói cần gia hạn.')
+      throw makePendingActionConflict('Hóa đơn thiếu danh sách gói cần gia hạn.')
     }
 
     const results = []
     for (const entry of pendingItems) {
       const item = project.serviceItems.id(entry.itemId)
       if (!item) {
-        throw makeHttpError(
-          StatusCodes.CONFLICT,
+        throw makePendingActionConflict(
           `Không tìm thấy gói "${entry.packageName || entry.itemId}" trong dự án để gia hạn.`
         )
       }
       if (item.status === 'CANCELLED') {
-        throw makeHttpError(
-          StatusCodes.CONFLICT,
+        throw makePendingActionConflict(
           `Gói "${item.packageName}" đã bị hủy, không thể tự động gia hạn.`
         )
       }
@@ -183,7 +270,7 @@ export const applyPendingTicketAction = async ({
   } else if (action.type === 'SERVICE_ADD') {
     const pendingItems = Array.isArray(action.items) ? action.items : []
     if (pendingItems.length === 0) {
-      throw makeHttpError(StatusCodes.CONFLICT, 'Hóa đơn thiếu danh sách gói cần thêm mới.')
+      throw makePendingActionConflict('Hóa đơn thiếu danh sách gói cần thêm mới.')
     }
 
     const startIndex = project.serviceItems.length

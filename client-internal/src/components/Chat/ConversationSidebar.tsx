@@ -58,7 +58,11 @@ export function ConversationSidebar({
           <input
             type="search"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              const value = e.target.value
+              setInput(value)
+              if (value === '') onSearch('')
+            }}
             placeholder="Tìm tên khách hàng, SĐT..."
             className="field h-9 pl-8 text-base md:text-xs"
           />

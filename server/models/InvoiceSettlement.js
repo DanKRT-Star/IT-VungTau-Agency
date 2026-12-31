@@ -26,11 +26,22 @@ const schema = new mongoose.Schema(
 schema.pre('save', function () {
   if (!this.isNew) throw new Error('Lần thu / hoàn tiền là bất biến, không được sửa.')
 })
+const immutableSettlement = () => {
+  throw new Error('Lần thu / hoàn tiền là bất biến, không được sửa hoặc xóa.')
+}
 schema.pre(
-  ['updateOne', 'updateMany', 'findOneAndUpdate', 'deleteOne', 'deleteMany', 'findOneAndDelete'],
-  function () {
-    throw new Error('Lần thu / hoàn tiền là bất biến, không được sửa hoặc xóa.')
-  }
+  [
+    'updateOne',
+    'updateMany',
+    'replaceOne',
+    'findOneAndUpdate',
+    'findOneAndReplace',
+    'deleteOne',
+    'deleteMany',
+    'findOneAndDelete',
+  ],
+  immutableSettlement
 )
+schema.pre('deleteOne', { document: true, query: false }, immutableSettlement)
 
 export default mongoose.model('InvoiceSettlement', schema)

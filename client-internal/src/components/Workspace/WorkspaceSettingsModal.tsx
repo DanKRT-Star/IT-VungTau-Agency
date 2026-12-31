@@ -1,4 +1,4 @@
-import { Save as IconSave, X as IconX } from 'lucide-react'
+import { Archive as IconArchive, Save as IconSave, X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useProjectStore } from '../../stores/useProjectStore'
@@ -181,7 +181,7 @@ export function WorkspaceSettingsModal({
             disabled={saving}
             onClick={() => void handleArchive()}
             className="gap-1.5 btn btn-danger text-xs" title={'Lưu trữ workspace'}>
-            <IconSave className="size-4 shrink-0" aria-hidden />
+            <IconArchive className="size-4 shrink-0" aria-hidden />
             <span className="max-sm:sr-only">Lưu trữ workspace</span>
           </button>
 

@@ -3,6 +3,9 @@ import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
+import Ticket from '#modules/ticket/Ticket.js'
+import { ACTIVE_PAYMENT_TICKET_STATUSES } from '#modules/ticket/ticketConstants.js'
+import { closePendingPaymentTickets } from '#modules/ticket/ticketPaymentClosure.js'
 import { activateDraftProject, applyPendingTicketAction } from '#services/invoicePaymentService.js'
 import { notifyCustomer, notifyUsers } from '#modules/notification/notificationService.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
@@ -151,6 +154,28 @@ const saveSettlement = async (req, session, invoice, data, action, summary) => {
 
 const readNote = (value) => (typeof value === 'string' ? value.trim().slice(0, 500) : '')
 
+// Kiểm soát chéo: nhân sự không phải Admin đã tạo ticket INVOICE_PAYMENT đang chờ
+// cho hóa đơn này thì không được tự xác nhận thanh toán trực tiếp để lách duyệt.
+const assertNoSelfPaymentTicket = async ({ invoiceId, user, session }) => {
+  if (!user?._id || isAdminUser(user)) return
+  const selfTicket = await Ticket.findOne({
+    type: 'INVOICE_PAYMENT',
+    'payload.invoiceId': String(invoiceId),
+    status: { $in: ACTIVE_PAYMENT_TICKET_STATUSES },
+    createdByType: 'user',
+    createdByUserId: user._id,
+  })
+    .select('ticketNumber')
+    .session(session)
+    .lean()
+  if (selfTicket) {
+    throw new SettlementError(
+      StatusCodes.FORBIDDEN,
+      `Bạn là người tạo ticket thanh toán ${selfTicket.ticketNumber} cho hóa đơn này nên không thể tự xác nhận thanh toán trực tiếp.`
+    )
+  }
+}
+
 // POST /invoices/:id/settlements   body: { expectedAmount, note? }
 // Ghi nhận đã thu thêm (số dư dương) hoặc đã hoàn tiền (số dư âm, chỉ admin) đúng bằng số dư hiện tại
 const createSettlement = asyncHandler(async (req, res) => {
@@ -166,7 +191,10 @@ const createSettlement = asyncHandler(async (req, res) => {
     if (balance < 0 && !isAdminUser(req.user)) {
       throw new SettlementError(StatusCodes.FORBIDDEN, 'Chỉ quản trị viên được xác nhận đã hoàn tiền')
     }
-    return saveSettlement(
+    if (balance > 0) {
+      await assertNoSelfPaymentTicket({ invoiceId: invoice._id, user: req.user, session })
+    }
+    const created = await saveSettlement(
       req,
       session,
       invoice,
@@ -174,6 +202,15 @@ const createSettlement = asyncHandler(async (req, res) => {
       'INVOICE_SETTLEMENT',
       `${balance > 0 ? 'Thu thêm' : 'Hoàn tiền'} hóa đơn ${invoice.invoiceNumber}`
     )
+    if (balance > 0) {
+      await closePendingPaymentTickets({
+        invoiceId: invoice._id,
+        reasonText: `Khoản chênh lệch hóa đơn ${invoice.invoiceNumber} đã được xác nhận thu thủ công.`,
+        now: new Date(),
+        session,
+      })
+    }
+    return created
   })
 })
 
@@ -227,6 +264,7 @@ const updatePaymentStatus = asyncHandler(async (req, res) => {
       if (previousStatus === 'VOID') {
         throw new SettlementError(StatusCodes.CONFLICT, 'Hóa đơn đã hủy, hãy mở lại dự án nếu cần thu tiền')
       }
+      await assertNoSelfPaymentTicket({ invoiceId: invoice._id, user: req.user, session })
       const now = new Date()
       invoice.paymentStatus = 'PAID'
       invoice.paidAt = now
@@ -242,6 +280,12 @@ const updatePaymentStatus = asyncHandler(async (req, res) => {
       if (invoice.sourceType === 'SALE') {
         await activateDraftProject(invoice, req.user, session)
       }
+      await closePendingPaymentTickets({
+        invoiceId: invoice._id,
+        reasonText: `Hóa đơn ${invoice.invoiceNumber} đã được xác nhận thanh toán thủ công.`,
+        now,
+        session,
+      })
       await recordAuditLog({ req, session, action: 'INVOICE_PAYMENT_STATUS_UPDATE',
         targetType: 'Invoice', targetId: invoice._id, targetName: invoice.invoiceNumber,
         summary: `Cập nhật thanh toán hóa đơn ${invoice.invoiceNumber}`, reason: reason || null,

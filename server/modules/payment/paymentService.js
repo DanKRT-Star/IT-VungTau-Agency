@@ -4,8 +4,8 @@ import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
 import User from '#models/User.js'
-import Ticket from '#modules/ticket/Ticket.js'
-import TicketMessage from '#modules/ticket/TicketMessage.js'
+import { closePendingPaymentTickets } from '#modules/ticket/ticketPaymentClosure.js'
+import Notification from '#modules/notification/Notification.js'
 import {
   notifyCustomer,
   notifyUsers,
@@ -27,8 +27,26 @@ import {
 import { buildVietQrPayload } from './vietqr.js'
 
 const PAYMENT_CODE_REGEX = /ITVT[\s-]?([A-Z0-9]{8,14})/i
-const ACTIVE_TICKET_STATUSES = ['OPEN', 'IN_REVIEW', 'NEEDS_INFO', 'APPROVED']
 const SYSTEM_ACTOR = { _id: null, displayName: 'Hệ thống SePay' }
+const DAY_MS = 24 * 60 * 60 * 1000
+const MAX_SEPAY_BACKDATE_MS = 90 * DAY_MS
+
+const resolveSafeEffectiveDate = ({ txDate, invoice, now }) => {
+  if (!(txDate instanceof Date) || Number.isNaN(txDate.getTime())) {
+    return { effectiveAt: now, paidAt: now, clamped: true }
+  }
+  const nowMs = now.getTime()
+  const paidAt = txDate.getTime() <= nowMs ? txDate : now
+  const issuedMs = invoice?.issuedAt ? new Date(invoice.issuedAt).getTime() : NaN
+  const minAllowedMs = Math.max(
+    nowMs - MAX_SEPAY_BACKDATE_MS,
+    Number.isNaN(issuedMs) ? 0 : issuedMs - DAY_MS
+  )
+  if (txDate.getTime() < minAllowedMs || txDate.getTime() > nowMs) {
+    return { effectiveAt: now, paidAt, clamped: true }
+  }
+  return { effectiveAt: txDate, paidAt, clamped: false }
+}
 
 const httpError = (statusCode, message) => {
   const err = new Error(message)
@@ -94,38 +112,6 @@ const findFinanceAlertRecipients = async (invoiceLeadId = null) => {
   return [...ids]
 }
 
-const closePendingPaymentTickets = async ({ invoiceId, reasonText, now, session }) => {
-  const pending = await Ticket.find({
-    type: 'INVOICE_PAYMENT',
-    'payload.invoiceId': String(invoiceId),
-    status: { $in: ACTIVE_TICKET_STATUSES },
-  }).session(session)
-
-  for (const ticket of pending) {
-    ticket.status = 'DONE'
-    ticket.completedAt = now
-    ticket.usedAt = now
-    ticket.usedForType = 'Invoice'
-    ticket.usedForId = invoiceId
-    ticket.reviewNote = reasonText
-    ticket.lastActivityAt = now
-    await ticket.save({ session })
-
-    await TicketMessage.create(
-      [
-        {
-          ticketId: ticket._id,
-          authorType: 'system',
-          authorName: 'Hệ thống',
-          body: reasonText,
-          isInternalNote: false,
-        },
-      ],
-      { session, ordered: true }
-    )
-  }
-}
-
 export const createOrReusePaymentIntent = async ({ customerId, invoice }) => {
   const availability = await getPaymentAvailability()
   if (!availability.autoQrEnabled || !availability.dynamicBank) {
@@ -181,7 +167,19 @@ export const createOrReusePaymentIntent = async ({ customerId, invoice }) => {
         })
         break
       } catch (error) {
-        if (error?.code !== 11000 || attempt === 2) throw error
+        if (error?.code !== 11000) throw error
+        const existingPending = await PaymentIntent.findOne({
+          invoiceId: invoice._id,
+          customerId,
+          paymentKind,
+          expectedAmount,
+          status: 'PENDING',
+        }).sort({ createdAt: -1 })
+        if (existingPending) {
+          intent = existingPending
+          break
+        }
+        if (attempt === 2) throw error
       }
     }
   }
@@ -274,7 +272,11 @@ export const handleSePayWebhook = async (payload = {}) => {
     if (!savedTx) return { status: 'DUPLICATE', duplicate: true }
     notifyInfo = { kind: 'ADMIN_REVIEW', status: 'UNMATCHED', tx: savedTx }
   } else {
-    const intent = await PaymentIntent.findOne({ paymentCode: extractedCode }).lean()
+    let intent = await PaymentIntent.findOne({ paymentCode: extractedCode }).lean()
+    // Một số ngân hàng nối liền ký tự sau nội dung CK -> thử cắt đúng định dạng chuẩn ITVT + 10 ký tự hex
+    if (!intent && extractedCode.length > 14 && /^ITVT[A-F0-9]{10}/.test(extractedCode)) {
+      intent = await PaymentIntent.findOne({ paymentCode: extractedCode.slice(0, 14) }).lean()
+    }
     if (!intent) {
       savedTx = await insertFallbackTx(
         'UNMATCHED',
@@ -344,9 +346,69 @@ export const handleSePayWebhook = async (payload = {}) => {
           }
 
           const now = new Date()
-          const autoNote = `Xác nhận thanh toán tự động qua SePay (mã GD ${baseTx.referenceCode || providerTxId}, mã ${extractedCode}).`
+          const freshIntent = await PaymentIntent.findById(intent._id).session(session)
+          if (!freshIntent) {
+            const [created] = await PaymentTransaction.create(
+              [
+                {
+                  ...baseTx,
+                  status: 'MISMATCH',
+                  note: `Không tìm thấy yêu cầu thanh toán cho mã ${extractedCode}.`,
+                  intentId: intent._id,
+                  invoiceId: invoice._id,
+                  invoiceNumber: invoice.invoiceNumber,
+                  customerId: invoice.customerId,
+                },
+              ],
+              { session, ordered: true }
+            )
+            savedTx = created
+            notifyInfo = { kind: 'ADMIN_REVIEW', status: 'MISMATCH', tx: created, invoiceLeadId: invoice.leadId }
+            return
+          }
 
-          if (intent.paymentKind === 'BALANCE') {
+          if (String(invoice.customerId) !== String(freshIntent.customerId)) {
+            const [created] = await PaymentTransaction.create(
+              [
+                {
+                  ...baseTx,
+                  status: 'MISMATCH',
+                  note: `Mã thanh toán ${freshIntent.paymentCode} thuộc khách hàng cũ, không khớp chủ hóa đơn ${invoice.invoiceNumber} hiện tại.`,
+                  intentId: freshIntent._id,
+                  invoiceId: invoice._id,
+                  invoiceNumber: invoice.invoiceNumber,
+                  customerId: invoice.customerId,
+                },
+              ],
+              { session, ordered: true }
+            )
+            savedTx = created
+            notifyInfo = { kind: 'ADMIN_REVIEW', status: 'MISMATCH', tx: created, invoiceLeadId: invoice.leadId }
+            return
+          }
+
+          const autoNote = `Xác nhận thanh toán tự động qua SePay (mã GD ${baseTx.referenceCode || providerTxId}, mã ${freshIntent.paymentCode}).`
+
+          if (freshIntent.paymentKind === 'BALANCE') {
+            if (freshIntent.status !== 'PENDING') {
+              const [created] = await PaymentTransaction.create(
+                [
+                  {
+                    ...baseTx,
+                    status: 'MISMATCH',
+                    note: `Mã thanh toán chênh lệch ${freshIntent.paymentCode} không còn hiệu lực (${freshIntent.status}).`,
+                    intentId: freshIntent._id,
+                    invoiceId: invoice._id,
+                    invoiceNumber: invoice.invoiceNumber,
+                    customerId: invoice.customerId,
+                  },
+                ],
+                { session, ordered: true }
+              )
+              savedTx = created
+              notifyInfo = { kind: 'ADMIN_REVIEW', status: 'MISMATCH', tx: created, invoiceLeadId: invoice.leadId }
+              return
+            }
             if (invoice.paymentStatus !== 'PAID') {
               const [created] = await PaymentTransaction.create(
                 [
@@ -432,21 +494,74 @@ export const handleSePayWebhook = async (payload = {}) => {
               return
             }
 
+            const currentInvoiceTotal = Math.round(Number(invoice.total ?? 0))
+            if (freshIntent.status !== 'PENDING') {
+              const [created] = await PaymentTransaction.create(
+                [
+                  {
+                    ...baseTx,
+                    status: 'MISMATCH',
+                    note: `Mã thanh toán ${freshIntent.paymentCode} không còn hiệu lực (${freshIntent.status}).`,
+                    intentId: freshIntent._id,
+                    invoiceId: invoice._id,
+                    invoiceNumber: invoice.invoiceNumber,
+                    customerId: invoice.customerId,
+                  },
+                ],
+                { session, ordered: true }
+              )
+              savedTx = created
+              notifyInfo = { kind: 'ADMIN_REVIEW', status: 'MISMATCH', tx: created, invoiceLeadId: invoice.leadId }
+              return
+            }
+            if (transferAmount !== currentInvoiceTotal) {
+              const [created] = await PaymentTransaction.create(
+                [
+                  {
+                    ...baseTx,
+                    status: 'MISMATCH',
+                    note: `Số tiền chuyển (${transferAmount.toLocaleString('vi-VN')}đ) lệch với tổng hóa đơn ${invoice.invoiceNumber} hiện tại (${currentInvoiceTotal.toLocaleString('vi-VN')}đ).`,
+                    intentId: freshIntent._id,
+                    invoiceId: invoice._id,
+                    invoiceNumber: invoice.invoiceNumber,
+                    customerId: invoice.customerId,
+                  },
+                ],
+                { session, ordered: true }
+              )
+              savedTx = created
+              notifyInfo = { kind: 'ADMIN_REVIEW', status: 'MISMATCH', tx: created, invoiceLeadId: invoice.leadId }
+              return
+            }
+
+            const { effectiveAt, paidAt, clamped } = resolveSafeEffectiveDate({
+              txDate,
+              invoice,
+              now,
+            })
             const previousStatus = invoice.paymentStatus
             invoice.paymentStatus = 'PAID'
-            invoice.paidAt = txDate
+            invoice.paidAt = paidAt
             await invoice.save({ session })
-            const effectiveAt = txDate.getTime() <= now.getTime() ? txDate : now
-            const pendingResult = await applyPendingTicketAction({
-              invoice,
-              actor: SYSTEM_ACTOR,
-              session,
-              now,
-              effectiveAt,
-              sourceLabel: 'được thanh toán tự động qua SePay',
-            })
+            let pendingResult = null
+            try {
+              pendingResult = await applyPendingTicketAction({
+                invoice,
+                actor: SYSTEM_ACTOR,
+                session,
+                now,
+                effectiveAt,
+                sourceLabel: 'được thanh toán tự động qua SePay',
+              })
+            } catch (err) {
+              if (err?.pendingActionConflict) {
+                err.invoiceNumber = invoice.invoiceNumber
+                err.invoiceLeadId = invoice.leadId
+              }
+              throw err
+            }
             if (invoice.sourceType === 'SALE') {
-              await activateDraftProject(invoice, SYSTEM_ACTOR, session)
+              await activateDraftProject(invoice, SYSTEM_ACTOR, session, effectiveAt)
             }
             await recordAuditLog({
               actorId: null,
@@ -460,14 +575,15 @@ export const handleSePayWebhook = async (payload = {}) => {
                 before: previousStatus,
                 after: 'PAID',
                 providerTxId,
-                paymentCode: extractedCode,
+                paymentCode: freshIntent.paymentCode,
                 amount: transferAmount,
+                ...(clamped ? { txDateClampedToNow: true, rawTransactionDate: txDate } : {}),
                 ...(pendingResult ? { autoExecutedType: pendingResult.type } : {}),
               },
             })
 
             await PaymentIntent.updateOne(
-              { _id: intent._id },
+              { _id: freshIntent._id, status: 'PENDING' },
               { $set: { status: 'PAID', paidAt: now, providerTxId } },
               { session }
             )
@@ -479,13 +595,16 @@ export const handleSePayWebhook = async (payload = {}) => {
               session,
             })
 
+            const txNoteBase = pendingResult?.summaryText || autoNote
             const [created] = await PaymentTransaction.create(
               [
                 {
                   ...baseTx,
                   status: 'MATCHED',
-                  note: pendingResult?.summaryText || autoNote,
-                  intentId: intent._id,
+                  note: clamped
+                    ? `${txNoteBase} (Ngày giao dịch ngân hàng nằm ngoài biên hợp lệ, hệ thống dùng thời điểm hiện tại để tính kỳ.)`
+                    : txNoteBase,
+                  intentId: freshIntent._id,
                   invoiceId: invoice._id,
                   invoiceNumber: invoice.invoiceNumber,
                   customerId: invoice.customerId,
@@ -500,7 +619,7 @@ export const handleSePayWebhook = async (payload = {}) => {
               invoiceNumber: invoice.invoiceNumber,
               customerId: String(invoice.customerId),
               invoiceLeadId: invoice.leadId,
-              paymentKind: intent.paymentKind,
+              paymentKind: freshIntent.paymentKind,
               amount: transferAmount,
               pendingResult,
             }
@@ -508,7 +627,7 @@ export const handleSePayWebhook = async (payload = {}) => {
           }
 
           await PaymentIntent.updateOne(
-            { _id: intent._id },
+            { _id: freshIntent._id, status: 'PENDING' },
             { $set: { status: 'PAID', paidAt: now, providerTxId } },
             { session }
           )
@@ -547,8 +666,34 @@ export const handleSePayWebhook = async (payload = {}) => {
           }
         })
       } catch (error) {
-        if (error?.code === 11000) return { status: 'DUPLICATE', duplicate: true }
-        throw error
+        if (error?.code === 11000) {
+          const isDuplicateTx =
+            Boolean(error?.keyPattern?.providerTxId) ||
+            Boolean(await PaymentTransaction.exists({ providerTxId }))
+          if (isDuplicateTx) return { status: 'DUPLICATE', duplicate: true }
+          throw error
+        }
+        if (error?.pendingActionConflict) {
+          savedTx = await insertFallbackTx(
+            'MISMATCH',
+            `Đã nhận ${transferAmount.toLocaleString('vi-VN')}đ cho mã ${extractedCode}, nhưng không thể tự động thực thi: ${error.message}`,
+            {
+              intentId: intent._id,
+              invoiceId: intent.invoiceId,
+              invoiceNumber: error.invoiceNumber || '',
+              customerId: intent.customerId,
+            }
+          )
+          if (!savedTx) return { status: 'DUPLICATE', duplicate: true }
+          notifyInfo = {
+            kind: 'ADMIN_REVIEW',
+            status: 'MISMATCH',
+            tx: savedTx,
+            invoiceLeadId: error.invoiceLeadId ?? null,
+          }
+        } else {
+          throw error
+        }
       }
     }
   }
@@ -607,19 +752,25 @@ export const handleSePayWebhook = async (payload = {}) => {
       })
     }
 
-    // Cảnh báo khi tháng hiện tại chạm ngưỡng an toàn SEPAY_MONTHLY_LIMIT
+    // Cảnh báo khi tháng hiện tại chạm/vượt ngưỡng an toàn SEPAY_MONTHLY_LIMIT (chỉ gửi 1 lần/tháng)
     const { monthlyLimit } = getSePayConfig()
     const currentMonthKey = getVnMonthKey(new Date())
     if (vnMonthKey === currentMonthKey) {
       const used = await getMonthlyIncomingCount(vnMonthKey)
-      if (used === monthlyLimit) {
-        const admins = await findFinanceAlertRecipients(null)
-        await notifyUsers(admins, {
+      if (used >= monthlyLimit) {
+        const alreadyAlerted = await Notification.exists({
           type: 'PAYMENT_LIMIT',
-          title: `Đã đạt ngưỡng ${used}/${monthlyLimit} giao dịch SePay tháng ${vnMonthKey}`,
-          body: 'Hệ thống đã tự động tắt QR động và chuyển khách hàng sang chế độ QR tĩnh.',
-          link: '/invoices?tab=transactions',
+          title: { $regex: `tháng ${vnMonthKey}$` },
         })
+        if (!alreadyAlerted) {
+          const admins = await findFinanceAlertRecipients(null)
+          await notifyUsers(admins, {
+            type: 'PAYMENT_LIMIT',
+            title: `Đã đạt ngưỡng ${used}/${monthlyLimit} giao dịch SePay tháng ${vnMonthKey}`,
+            body: 'Hệ thống đã tự động tắt QR động và chuyển khách hàng sang chế độ QR tĩnh.',
+            link: '/invoices?tab=transactions',
+          })
+        }
       }
     }
   } catch (error) {

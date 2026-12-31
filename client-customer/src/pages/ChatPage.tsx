@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { portalChatService } from '../services/portalChatService'
-import { connectPortalSocket, disconnectPortalSocket } from '../services/socketClient'
+import { connectPortalSocket } from '../services/socketClient'
 import { useMobileComposerStore } from '../stores/useMobileComposerStore'
 import { usePortalAuthStore } from '../stores/usePortalAuthStore'
 import type { ChatMessage, PortalConversation } from '../types/chat'
@@ -21,6 +21,7 @@ const PORTAL_COMPOSER_ID = 'portal-chat'
 
 const formatTime = (iso: string) => {
   const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '-'
   return date.toLocaleString('vi-VN', {
     hour: '2-digit',
     minute: '2-digit',
@@ -41,7 +42,8 @@ export function ChatPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const customer = usePortalAuthStore((s) => s.customer)
-  const accessToken = usePortalAuthStore((s) => s.accessToken)
+  const customerId = customer?._id ?? null
+  const isAuthenticated = usePortalAuthStore((s) => Boolean(s.accessToken && s.customer))
 
   const [conversation, setConversation] = useState<PortalConversation | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -54,13 +56,22 @@ export function ChatPage() {
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
 
+  const inFlightRef = useRef(false)
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const desktopInputRef = useRef<HTMLTextAreaElement | null>(null)
   const conversationId = conversation?._id || null
   const setComposer = useMobileComposerStore((s) => s.setComposer)
   const clearIfMatch = useMobileComposerStore((s) => s.clearIfMatch)
 
+  const isNearBottom = () => {
+    const el = scrollContainerRef.current
+    if (!el) return true
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 120
+  }
+
   useEffect(() => {
+    if (!isAuthenticated || !customerId) return
     let active = true
     const load = async () => {
       setLoading(true)
@@ -89,27 +100,55 @@ export function ChatPage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [isAuthenticated, customerId])
 
   useEffect(() => {
-    if (!conversationId || !accessToken) return
+    if (!conversationId || !isAuthenticated) return
     const socket = connectPortalSocket()
     if (!socket) return
 
+    let active = true
+    let hasConnectedOnce = false
+
+    const resyncLatest = async () => {
+      try {
+        const page = await portalChatService.fetchMessages({ limit: 30 })
+        if (!active) return
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m._id))
+          const incoming = page.messages.filter((m) => !seen.has(m._id))
+          if (incoming.length === 0) return prev
+          return [...prev, ...incoming].sort(
+            (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+          )
+        })
+        void portalChatService.markRead().catch(() => {})
+      } catch {
+        // Bỏ qua lỗi đồng bộ nền tạm thời
+      }
+    }
+
     const joinRoom = () => {
-      setConnected(true)
-      socket.emit('chat:join', { conversationId })
+      socket.emit('chat:join', { conversationId }, (ack?: { ok?: boolean }) => {
+        if (!active) return
+        setConnected(ack ? Boolean(ack.ok) : true)
+      })
+      if (hasConnectedOnce) void resyncLatest()
+      hasConnectedOnce = true
     }
     const handleDisconnect = () => setConnected(false)
     const handleMessage = (payload: { conversationId: string; message: ChatMessage }) => {
       if (payload.conversationId !== conversationId) return
+      const shouldStick = payload.message.senderType === 'customer' || isNearBottom()
       setMessages((prev) =>
         prev.some((m) => m._id === payload.message._id) ? prev : [...prev, payload.message]
       )
       if (payload.message.senderType !== 'customer') {
         void portalChatService.markRead().catch(() => {})
       }
-      requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
+      if (shouldStick) {
+        requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
+      }
     }
     const handleRead = (payload: {
       conversationId: string
@@ -138,28 +177,23 @@ export function ChatPage() {
         })
       )
     }
-    const handleSessionRevoked = (payload: { reason?: string }) => {
-      toast.error(payload?.reason || 'Phiên đăng nhập đã kết thúc.')
-      disconnectPortalSocket()
-    }
 
     socket.on('connect', joinRoom)
     socket.on('disconnect', handleDisconnect)
     socket.on('chat:message', handleMessage)
     socket.on('chat:read', handleRead)
-    socket.on('auth:session_revoked', handleSessionRevoked)
 
     if (socket.connected) joinRoom()
 
     return () => {
-      socket.emit('chat:leave', { conversationId })
+      active = false
+      if (socket.connected) socket.emit('chat:leave', { conversationId })
       socket.off('connect', joinRoom)
       socket.off('disconnect', handleDisconnect)
       socket.off('chat:message', handleMessage)
       socket.off('chat:read', handleRead)
-      socket.off('auth:session_revoked', handleSessionRevoked)
     }
-  }, [conversationId, accessToken])
+  }, [conversationId, isAuthenticated])
 
   useEffect(() => {
     if (!loading) {
@@ -189,7 +223,8 @@ export function ChatPage() {
   const sendMessage = useCallback(
     async (rawText: string): Promise<boolean> => {
       const text = rawText.trim()
-      if (!text || sending) return false
+      if (!text || inFlightRef.current) return false
+      inFlightRef.current = true
       setSending(true)
       try {
         const sent = await portalChatService.sendMessage(text)
@@ -200,10 +235,11 @@ export function ChatPage() {
         toast.error(getApiErrorMessage(err, 'Không gửi được tin nhắn'))
         return false
       } finally {
+        inFlightRef.current = false
         setSending(false)
       }
     },
-    [sending]
+    []
   )
 
   const handleBack = useCallback(() => {
@@ -238,10 +274,14 @@ export function ChatPage() {
 
   const handleSend = async (e: FormEvent) => {
     e.preventDefault()
-    const ok = await sendMessage(draft)
+    const sentDraft = draft
+    const ok = await sendMessage(sentDraft)
     if (ok) {
-      setDraft('')
-      if (desktopInputRef.current) desktopInputRef.current.style.height = 'auto'
+      setDraft((prev) => (prev === sentDraft ? '' : prev))
+      if (desktopInputRef.current && desktopInputRef.current.value === sentDraft) {
+        desktopInputRef.current.style.height = 'auto'
+        desktopInputRef.current.focus()
+      }
     }
   }
 
@@ -303,7 +343,10 @@ export function ChatPage() {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+      <div
+        ref={scrollContainerRef}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 max-md:pb-[calc(var(--mobile-composer-h,5.5rem)+1rem+env(safe-area-inset-bottom))]"
+      >
         {hasMore && (
           <div className="text-center">
             <button
@@ -390,6 +433,7 @@ export function ChatPage() {
               }
             }}
             placeholder="Nhập tin nhắn..."
+            aria-label="Nhập tin nhắn hỗ trợ"
             className="field max-h-32 min-h-10 resize-none overflow-y-auto text-base md:text-sm"
           />
           <button

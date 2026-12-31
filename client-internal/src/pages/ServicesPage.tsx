@@ -118,6 +118,7 @@ export function ServicesPage() {
               <Reveal className="hidden md:block">
                 <ServiceHeader
                   service={service}
+                  canAdd={canEdit}
                   canDelete={canDelete}
                   onAddPackage={() => openPackageModal(service._id, null)}
                   onDelete={() => handleDeleteService(service)}
@@ -165,6 +166,7 @@ export function ServicesPage() {
         <ServiceListSidebar
           services={services}
           activeId={activeTabId}
+          canCreate={canEdit}
           onSelect={handleSelectService}
         />
       </div>

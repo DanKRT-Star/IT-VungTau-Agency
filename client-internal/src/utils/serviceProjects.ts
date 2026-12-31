@@ -78,27 +78,24 @@ export function buildServiceProjectData(
       typeof project.customerId === 'object' && project.customerId !== null
         ? project.customerId
         : null
-    const primaryItem = matchedItems[0]
     const projectName = project.projectName.trim()
     const tld = extractTld(projectName)
 
     if (tld) tldCounts.set(tld, (tldCounts.get(tld) || 0) + 1)
 
-    const vendorNames = Array.from(
-      new Set(matchedItems.map((it) => getVendorLabel(it.vendorId)).filter(Boolean))
-    )
-
-    rows.push({
-      key: `${project._id}-${primaryItem._id || projectName}`,
-      project,
-      projectName,
-      tld,
-      customerName: customer?.fullName || '-',
-      packageName: matchedItems.map((it) => it.packageName).join(', '),
-      vendorName: vendorNames.join(', ') || '-',
-      endDate: primaryItem.endDate,
-      status: primaryItem.status || 'ACTIVE',
-    })
+    for (const item of matchedItems) {
+      rows.push({
+        key: `${project._id}-${item._id || `${projectName}-${item.packageName}`}`,
+        project,
+        projectName,
+        tld,
+        customerName: customer?.fullName || '-',
+        packageName: item.packageName,
+        vendorName: getVendorLabel(item.vendorId) || '-',
+        endDate: item.endDate,
+        status: item.status || 'ACTIVE',
+      })
+    }
   }
 
   const tlds = Array.from(tldCounts.entries())

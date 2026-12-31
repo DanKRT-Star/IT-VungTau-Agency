@@ -98,7 +98,7 @@ export function TicketTable({ tickets, loading, emptyMessage, startIndex = 1 }: 
 
       {/* Desktop View */}
       <div className="hidden md:block">
-        <DataTable columns={columns} startIndex={startIndex}>
+        <DataTable minWidth="min-w-220" columns={columns} startIndex={startIndex}>
           {tickets.length === 0 ? (
             loading ? (
               <TableLoadingRow colSpan={columns.length} label="Đang tải danh sách ticket" />

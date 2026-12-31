@@ -10,7 +10,8 @@ export function TopCustomersCard({ data }: { data: StatsOverview }) {
       {data.topCustomers.length === 0 ? (
         <Empty />
       ) : (
-        <table className="w-full text-[13px]">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-95 text-[13px]">
           <thead className="table-head text-left">
             <tr>
               <th className={th}>Khách hàng</th>
@@ -50,7 +51,8 @@ export function TopCustomersCard({ data }: { data: StatsOverview }) {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       )}
     </Card>
   )

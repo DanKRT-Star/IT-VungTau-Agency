@@ -1,4 +1,4 @@
-import { AlertTriangle, KeyRound, LogOut, UserCog } from 'lucide-react'
+import { AlertTriangle, KeyRound, LogOut, ShieldCheck, ShieldOff, UserCog } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ProfileChangeModal } from '../components/Ticket/ProfileChangeModal'
@@ -20,9 +20,11 @@ function InfoItem({ label, value }: { label: string; value?: string }) {
 export function ChangePasswordPage() {
   const navigate = useNavigate()
   const customer = usePortalAuthStore((s) => s.customer)
+  const systemOtpEnabled = usePortalAuthStore((s) => s.systemOtpEnabled)
   const loading = usePortalAuthStore((s) => s.loading)
   const refreshProfile = usePortalAuthStore((s) => s.refreshProfile)
   const changePassword = usePortalAuthStore((s) => s.changePassword)
+  const updateTwoFactor = usePortalAuthStore((s) => s.updateTwoFactor)
   const signOut = usePortalAuthStore((s) => s.signOut)
 
   const [currentPassword, setCurrentPassword] = useState('')
@@ -32,6 +34,11 @@ export function ChangePasswordPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [showProfileChange, setShowProfileChange] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [showDisable2FA, setShowDisable2FA] = useState(false)
+  const [disable2FAPassword, setDisable2FAPassword] = useState('')
+  const [showDisable2FAPassword, setShowDisable2FAPassword] = useState(false)
+  const [twoFactorSubmitting, setTwoFactorSubmitting] = useState(false)
+  const [twoFactorError, setTwoFactorError] = useState<string | null>(null)
 
   useEffect(() => {
     void refreshProfile()
@@ -79,6 +86,41 @@ export function ChangePasswordPage() {
       navigate('/login', { replace: true })
     } finally {
       setSigningOut(false)
+    }
+  }
+
+  const twoFactorEnabled = customer?.twoFactorEnabled !== false
+
+  const handleEnableTwoFactor = async () => {
+    setTwoFactorError(null)
+    setTwoFactorSubmitting(true)
+    try {
+      const res = await updateTwoFactor({ enabled: true })
+      if (!res.ok) setTwoFactorError(res.error || 'Không thể bật bảo mật 2 lớp.')
+    } finally {
+      setTwoFactorSubmitting(false)
+    }
+  }
+
+  const handleDisableTwoFactor = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!disable2FAPassword) {
+      setTwoFactorError('Vui lòng nhập mật khẩu hiện tại để tắt bảo mật 2 lớp.')
+      return
+    }
+    setTwoFactorError(null)
+    setTwoFactorSubmitting(true)
+    try {
+      const res = await updateTwoFactor({ enabled: false, password: disable2FAPassword })
+      if (res.ok) {
+        setShowDisable2FA(false)
+        setDisable2FAPassword('')
+        setShowDisable2FAPassword(false)
+      } else {
+        setTwoFactorError(res.error || 'Không thể tắt bảo mật 2 lớp.')
+      }
+    } finally {
+      setTwoFactorSubmitting(false)
     }
   }
 
@@ -134,6 +176,126 @@ export function ChangePasswordPage() {
           <p className="mt-3 text-sm text-fg-muted">Đang tải...</p>
         )}
       </div>
+
+      {customer && !customer.mustChangePassword && (
+        <section className="surface space-y-4 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold text-fg">Bảo mật 2 lớp (OTP qua email)</h2>
+                <span
+                  className={
+                    twoFactorEnabled
+                      ? 'inline-flex items-center rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success'
+                      : 'inline-flex items-center rounded-full bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning'
+                  }
+                >
+                  {twoFactorEnabled ? 'Đang bật' : 'Đang tắt'}
+                </span>
+              </div>
+              <p className="text-sm text-fg-muted">
+                {twoFactorEnabled
+                  ? `Khi đăng nhập, hệ thống sẽ gửi mã OTP về email ${customer.email || 'của bạn'}.`
+                  : 'Tài khoản đang chỉ dùng mật khẩu khi đăng nhập. Khuyên dùng bật OTP để bảo mật hơn.'}
+              </p>
+            </div>
+
+            {twoFactorEnabled ? (
+              !showDisable2FA && (
+                <button
+                  type="button"
+                  disabled={twoFactorSubmitting}
+                  onClick={() => {
+                    setShowDisable2FA(true)
+                    setTwoFactorError(null)
+                    setDisable2FAPassword('')
+                  }}
+                  className="btn btn-danger"
+                >
+                  <ShieldOff className="size-4 shrink-0" aria-hidden />
+                  <span>Tắt bảo mật 2 lớp</span>
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                disabled={twoFactorSubmitting}
+                onClick={() => void handleEnableTwoFactor()}
+                className="btn btn-primary"
+              >
+                <ShieldCheck className="size-4 shrink-0" aria-hidden />
+                <span>{twoFactorSubmitting ? 'Đang bật...' : 'Bật bảo mật 2 lớp'}</span>
+              </button>
+            )}
+          </div>
+
+          {!systemOtpEnabled && (
+            <div className="alert-warning text-xs">
+              Hệ thống hiện đang tạm tắt gửi OTP toàn cục (cấu hình server). Cài đặt cá nhân của bạn
+              vẫn được lưu và sẽ có hiệu lực ngay khi OTP hệ thống được bật lại.
+            </div>
+          )}
+
+          {twoFactorError && (
+            <div role="alert" className="alert-error py-2 text-xs">
+              {twoFactorError}
+            </div>
+          )}
+
+          {twoFactorEnabled && showDisable2FA && (
+            <form
+              onSubmit={(e) => void handleDisableTwoFactor(e)}
+              className="space-y-3 rounded-xl border border-line bg-subtle/40 p-4 sm:max-w-md"
+            >
+              <p className="text-xs text-fg-soft">
+                Nhập mật khẩu hiện tại để xác nhận tắt bảo mật 2 lớp cho tài khoản này.
+              </p>
+              <label className="grid gap-1.5 text-xs font-medium text-fg-soft">
+                Mật khẩu hiện tại
+                <input
+                  type={showDisable2FAPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={disable2FAPassword}
+                  onChange={(e) => {
+                    setDisable2FAPassword(e.target.value)
+                    if (twoFactorError) setTwoFactorError(null)
+                  }}
+                  className="field h-10"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs text-fg-soft">
+                <input
+                  type="checkbox"
+                  checked={showDisable2FAPassword}
+                  onChange={(e) => setShowDisable2FAPassword(e.target.checked)}
+                />
+                Hiện mật khẩu
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={twoFactorSubmitting}
+                  className="btn bg-danger text-on-solid hover:bg-danger/90"
+                >
+                  {twoFactorSubmitting ? 'Đang xác nhận...' : 'Xác nhận tắt'}
+                </button>
+                <button
+                  type="button"
+                  disabled={twoFactorSubmitting}
+                  onClick={() => {
+                    setShowDisable2FA(false)
+                    setDisable2FAPassword('')
+                    setTwoFactorError(null)
+                  }}
+                  className="btn btn-ghost"
+                >
+                  Hủy
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="surface space-y-4 p-5">
         <div>

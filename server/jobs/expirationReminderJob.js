@@ -115,8 +115,9 @@ const processExpirationReminders = async () => {
 
   const projects = await Project.find({
     archivedAt: null,
-    // Mọi trạng thái dự án, kể cả DRAFT và PAUSED thủ công: gói của khách vẫn hết hạn thật.
+    // Bỏ qua dự án DRAFT (chưa thanh toán hóa đơn ban đầu nên gói chưa vào kỳ).
     // CANCELLED được xử lý như đã báo hủy. EXPIRED có mặt để bắt dữ liệu cũ.
+    status: { $ne: 'DRAFT' },
     'serviceItems.status': { $in: ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED'] },
   })
     .populate('customerId')
@@ -159,8 +160,8 @@ const processExpirationReminders = async () => {
             project,
             item,
             daysRemaining,
-            dueMilestone: null,
-            alreadyNotified: hasAnyReminderSent(item),
+            dueMilestone: 0,
+            alreadyNotified: hasSentMilestone(item, 0),
           })
         }
         continue
@@ -357,7 +358,17 @@ const processExpirationReminders = async () => {
           try {
             const ops = projectEntries.map((entry) => ({
               updateOne: {
-                filter: { _id: project._id, 'serviceItems._id': entry.item._id },
+                filter: {
+                  _id: project._id,
+                  serviceItems: {
+                    $elemMatch: {
+                      _id: entry.item._id,
+                      endDate: entry.item.endDate ? new Date(entry.item.endDate) : null,
+                      'reminders.milestone': { $ne: entry.dueMilestone },
+                      ...(entry.dueMilestone === 30 ? { reminder30SentAt: null } : {}),
+                    },
+                  },
+                },
                 update: {
                   $push: {
                     'serviceItems.$.reminders': {

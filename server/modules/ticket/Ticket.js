@@ -4,6 +4,7 @@ import { formatVnDateKey } from '#utils/time.js'
 export const TICKET_TYPES = [
   'PROFILE_CHANGE',
   'PROJECT_CREATE',
+  'PROJECT_CANCEL',
   'SERVICE_ADD',
   'SERVICE_RENEW',
   'SERVICE_CANCEL',
@@ -69,6 +70,17 @@ ticketSchema.index({ customerId: 1, createdAt: -1, _id: -1 })
 ticketSchema.index({ status: 1, lastActivityAt: -1, _id: -1 })
 ticketSchema.index({ type: 1, status: 1, createdAt: -1 })
 ticketSchema.index({ projectId: 1, status: 1, createdAt: -1 })
+ticketSchema.index(
+  { type: 1, 'payload.invoiceId': 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      type: 'INVOICE_PAYMENT',
+      status: { $in: ['OPEN', 'IN_REVIEW', 'NEEDS_INFO', 'APPROVED'] },
+    },
+    name: 'uniq_active_invoice_payment_ticket',
+  }
+)
 
 const Ticket = mongoose.model('Ticket', ticketSchema)
 

@@ -56,6 +56,7 @@ const financialEventSchema = new mongoose.Schema(
 financialEventSchema.index({ occurredAt: -1 })
 financialEventSchema.index({ leadId: 1, occurredAt: -1 })
 financialEventSchema.index({ previousEndDate: 1 })
+financialEventSchema.index({ eventType: 1, previousEndDate: -1 })
 
 // ---- Bất biến (mức ứng dụng). Muốn chặn tuyệt đối: cấp cho user DB của app quyền insert/find, không cấp update/delete ----
 const immutable = () => {

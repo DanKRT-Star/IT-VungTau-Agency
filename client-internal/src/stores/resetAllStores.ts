@@ -1,9 +1,13 @@
 import type { StoreApi, UseBoundStore } from 'zustand'
+import { useTicketConfigStore } from '../hooks/useTicketConfig'
 import { useAuditLogStore } from './useAuditLogStore'
 import { useBoardStore } from './useBoardStore'
 import { useCardStore } from './useCardStore'
 import { useCustomerStore } from './useCustomerStore'
 import { useInvoiceStore } from './useInvoiceStore'
+import { useMobileComposerStore } from './useMobileComposerStore'
+import { useMobileCreateStore } from './useMobileCreateStore'
+import { useMobileSearchStore } from './useMobileSearchStore'
 import { useProjectStore } from './useProjectStore'
 import { useServiceStore } from './useServiceStore'
 import { useStaffStore } from './useStaffStore'
@@ -15,7 +19,17 @@ import { useWorkspaceStore } from './useWorkspaceStore'
 
 type AnyStore = UseBoundStore<StoreApi<unknown>>
 
-const resetSingleStore = <T>(store: UseBoundStore<StoreApi<T>>) => {
+const resetSingleStore = (store: AnyStore) => {
+  const state = store.getState()
+  if (
+    state &&
+    typeof state === 'object' &&
+    'reset' in state &&
+    typeof (state as { reset?: unknown }).reset === 'function'
+  ) {
+    ;(state as { reset: () => void }).reset()
+    return
+  }
   store.setState(store.getInitialState(), true)
 }
 
@@ -30,26 +44,30 @@ export const purgeLegacyStorage = () => {
   }
 }
 
-// Đưa mọi store dữ liệu về trạng thái ban đầu (KHÔNG gồm useAuthStore).
-// Gọi khi đăng xuất để tài khoản sau không thấy dữ liệu của tài khoản trước.
-// Cần zustand >= 4.5 (getInitialState).
-const stores: AnyStore[] = [
+// Đưa mọi store dữ liệu & trạng thái UI toàn cục về trạng thái ban đầu (KHÔNG gồm useAuthStore).
+// Gọi khi đăng xuất / phiên hết hạn để tài khoản sau không thấy dữ liệu cũ và hủy các bộ đếm request.
+// Lưu ý: đọc danh sách store bên trong hàm (lazy) để tránh lỗi TDZ do import vòng với axios -> useAuthStore.
+const getStores = (): AnyStore[] => [
   useAuditLogStore,
   useBoardStore,
   useCardStore,
   useCustomerStore,
   useInvoiceStore,
+  useMobileComposerStore,
+  useMobileCreateStore,
+  useMobileSearchStore,
   useProjectStore,
   useServiceStore,
   useStaffStore,
   useStatsStore,
   useTargetStore,
+  useTicketConfigStore,
   useTicketStore,
   useVendorStore,
   useWorkspaceStore,
 ]
 
 export const resetAllStores = () => {
-  stores.forEach((store) => resetSingleStore(store))
+  getStores().forEach((store) => resetSingleStore(store))
   purgeLegacyStorage()
 }

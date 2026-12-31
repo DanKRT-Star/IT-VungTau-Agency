@@ -9,6 +9,7 @@ type Props = {
   hasMore: boolean
   loadingMore: boolean
   onLoadMore: () => void
+  scrollContainerRef: RefObject<HTMLDivElement | null>
   bottomRef: RefObject<HTMLDivElement | null>
 }
 
@@ -18,12 +19,16 @@ export function MessageList({
   hasMore,
   loadingMore,
   onLoadMore,
+  scrollContainerRef,
   bottomRef,
 }: Props) {
   const userId = useAuthStore((s) => s.user?._id)
 
   return (
-    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+    <div
+      ref={scrollContainerRef}
+      className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 max-md:pb-[calc(var(--mobile-composer-h,5.5rem)+1rem+env(safe-area-inset-bottom))]"
+    >
       {hasMore && (
         <div className="text-center">
           <button

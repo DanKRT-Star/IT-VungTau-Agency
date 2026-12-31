@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { RichTextEditor } from '../ui/RichTextEditor'
 import { FormModal } from '../ui/FormModal' // Chỉnh lại đường dẫn import cho khớp project
 import { useCardStore } from '../../stores/useCardStore'
+import { isCompletedInPastVnMonth } from '../../utils/workspace'
 import type {
   BoardCardItem,
   CardCommentItem,
@@ -37,6 +38,29 @@ const ROLE_BADGE: Record<ProjectBoardRole, string> = {
   MEMBER: 'bg-success/15 text-success',
 }
 
+const normalizeIds = (ids: string[]) => [...ids].sort().join(',')
+
+const makeCardFormSnapshot = (card: BoardCardItem) => ({
+  title: card.title,
+  description: card.description || '',
+  deadline: toDateInputValue(card.deadline),
+  estimate: card.estimate != null ? String(card.estimate) : '',
+  assignees: card.assignees.map((u) => u._id),
+})
+
+const getCardSignature = (card: BoardCardItem) => {
+  const snap = makeCardFormSnapshot(card)
+  return JSON.stringify([
+    snap.title,
+    snap.description,
+    snap.deadline,
+    snap.estimate,
+    normalizeIds(snap.assignees),
+    card.completedAt || '',
+    Boolean(card.hasPreviousCompletion),
+  ])
+}
+
 export function CardDetailModal({
   workspaceId,
   card,
@@ -68,16 +92,61 @@ export function CardDetailModal({
     card.assignees.some((u) => u._id === m.userId)
   )
 
-  // Thẻ đã hoàn thành: chỉ quản trị viên được đổi deadline và ước lượng (giữ KPI quá khứ)
-  const planLocked = Boolean(card.completedAt) && projectRole !== 'ADMIN'
+  // Thẻ đã hoàn thành hoặc từng hoàn thành trước đó: chỉ quản trị viên được đổi deadline và ước lượng
+  const planLocked =
+    (Boolean(card.completedAt) || Boolean(card.hasPreviousCompletion)) && projectRole !== 'ADMIN'
 
-  const [title, setTitle] = useState(card.title)
-  const [description, setDescription] = useState(card.description || '')
-  const [deadline, setDeadline] = useState(toDateInputValue(card.deadline))
-  const [estimate, setEstimate] = useState(card.estimate != null ? String(card.estimate) : '')
-  const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>(
-    card.assignees.map((u) => u._id)
-  )
+  const initialForm = makeCardFormSnapshot(card)
+  const [title, setTitle] = useState(initialForm.title)
+  const [description, setDescription] = useState(initialForm.description)
+  const [deadline, setDeadline] = useState(initialForm.deadline)
+  const [estimate, setEstimate] = useState(initialForm.estimate)
+  const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>(initialForm.assignees)
+  const [baseForm, setBaseForm] = useState(initialForm)
+  const [prevCardSig, setPrevCardSig] = useState(() => getCardSignature(card))
+  const [cardChangedExternally, setCardChangedExternally] = useState(false)
+
+  const currentCardSig = getCardSignature(card)
+  if (currentCardSig !== prevCardSig) {
+    const incoming = makeCardFormSnapshot(card)
+    const isDirty =
+      title !== baseForm.title ||
+      description !== baseForm.description ||
+      deadline !== baseForm.deadline ||
+      estimate !== baseForm.estimate ||
+      normalizeIds(selectedAssigneeIds) !== normalizeIds(baseForm.assignees)
+    const matchesIncoming =
+      title === incoming.title &&
+      description === incoming.description &&
+      deadline === incoming.deadline &&
+      estimate === incoming.estimate &&
+      normalizeIds(selectedAssigneeIds) === normalizeIds(incoming.assignees)
+
+    setPrevCardSig(currentCardSig)
+    if (!isDirty || matchesIncoming) {
+      setTitle(incoming.title)
+      setDescription(incoming.description)
+      setDeadline(incoming.deadline)
+      setEstimate(incoming.estimate)
+      setSelectedAssigneeIds(incoming.assignees)
+      setBaseForm(incoming)
+      setCardChangedExternally(false)
+    } else {
+      setCardChangedExternally(true)
+    }
+  }
+
+  const syncFormFromCard = () => {
+    const incoming = makeCardFormSnapshot(card)
+    setTitle(incoming.title)
+    setDescription(incoming.description)
+    setDeadline(incoming.deadline)
+    setEstimate(incoming.estimate)
+    setSelectedAssigneeIds(incoming.assignees)
+    setBaseForm(incoming)
+    setPrevCardSig(getCardSignature(card))
+    setCardChangedExternally(false)
+  }
 
   const [newTaskTitle, setNewTaskTitle] = useState('')
   const [newTaskAssigneeId, setNewTaskAssigneeId] = useState<string>('')
@@ -93,13 +162,36 @@ export function CardDetailModal({
   const handleSaveCardInfo = async (e: FormEvent) => {
     e.preventDefault()
     if (!canManageCard || !title.trim()) return
-    await updateCard(workspaceId, card._id, {
-      title: title.trim(),
-      description,
-      deadline: deadline ? new Date(deadline).toISOString() : null,
-      estimate: estimate.trim() === '' ? null : Number(estimate),
-      assignees: selectedAssigneeIds,
-    })
+    const nextTitle = title.trim()
+    const payload: {
+      title?: string
+      description?: string
+      deadline?: string | null
+      estimate?: number | null
+      assignees?: string[]
+    } = {}
+
+    if (nextTitle !== card.title) payload.title = nextTitle
+    if (description !== (card.description || '')) payload.description = description
+    if (!planLocked) {
+      if (deadline !== toDateInputValue(card.deadline)) {
+        payload.deadline = deadline ? new Date(deadline).toISOString() : null
+      }
+      const nextEstimate = estimate.trim() === '' ? null : Number(estimate)
+      if (nextEstimate !== (card.estimate ?? null)) {
+        payload.estimate = nextEstimate
+      }
+    }
+    const cardAssigneeIds = card.assignees.map((u) => u._id)
+    if (normalizeIds(selectedAssigneeIds) !== normalizeIds(cardAssigneeIds)) {
+      payload.assignees = selectedAssigneeIds
+    }
+    if (Object.keys(payload).length === 0) return
+
+    const ok = await updateCard(workspaceId, card._id, payload)
+    if (ok) {
+      setCardChangedExternally(false)
+    }
   }
 
   const handleDeleteCard = async () => {
@@ -159,6 +251,21 @@ export function CardDetailModal({
         </div>
 
         {/* Thân modal 2 cột */}
+        {cardChangedExternally && (
+          <div
+            role="status"
+            className="alert-warning flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <span>Thẻ vừa được người khác cập nhật trong lúc bạn đang chỉnh sửa.</span>
+            <button
+              type="button"
+              onClick={syncFormFromCard}
+              className="btn btn-soft h-7 px-2.5 text-xs"
+            >
+              Tải lại nội dung mới
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* CỘT TRÁI: Thông tin thẻ + Task + Thanh % */}
           <div className="space-y-5 lg:col-span-7">
@@ -287,16 +394,31 @@ export function CardDetailModal({
                       (canManageCard ||
                         isAssignedToCard ||
                         (!!currentUserId && task.assignee?._id === currentUserId))
-                    // Bỏ tick: chỉ người được tính công, PM hoặc quản trị viên
+                    // Bỏ tick: chỉ người được tính công, PM hoặc quản trị viên; task tháng trước chỉ Admin
                     const creditedId = task.assignee?._id ?? task.completedBy
+                    const isTaskPastMonthLocked =
+                      task.isDone &&
+                      projectRole !== 'ADMIN' &&
+                      isCompletedInPastVnMonth(task.completedAt)
                     const lockedDone =
-                      task.isDone && !canManageCard && !!creditedId && creditedId !== currentUserId
+                      isTaskPastMonthLocked ||
+                      (task.isDone &&
+                        !canManageCard &&
+                        !!creditedId &&
+                        creditedId !== currentUserId)
                     return (
                       <li
                         key={task._id}
                         className="flex items-center justify-between gap-3 rounded-xl border border-line/80 bg-subtle/60 px-3 py-2"
                       >
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                        <label
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
+                          title={
+                            isTaskPastMonthLocked
+                              ? 'Task hoàn thành thuộc tháng trước, chỉ quản trị viên được bỏ hoàn thành'
+                              : undefined
+                          }
+                        >
                           <input
                             type="checkbox"
                             checked={task.isDone}
@@ -322,8 +444,11 @@ export function CardDetailModal({
                             </span>
                           )}
                           {!readOnly &&
+                            !isViewer &&
                             (canManageCard ||
-                              (!!currentUserId && task.createdBy?._id === currentUserId)) && (
+                              (isAssignedToCard &&
+                                !!currentUserId &&
+                                task.createdBy?._id === currentUserId)) && (
                             <button
                               type="button"
                               disabled={submitting}

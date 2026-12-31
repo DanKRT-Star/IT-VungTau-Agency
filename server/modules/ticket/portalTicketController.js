@@ -30,6 +30,7 @@ import {
 const CUSTOMER_CREATABLE_TYPES = new Set([
   'PROFILE_CHANGE',
   'PROJECT_CREATE',
+  'PROJECT_CANCEL',
   'SERVICE_ADD',
   'SERVICE_RENEW',
   'SERVICE_CANCEL',
@@ -120,8 +121,17 @@ export const createPortalTicket = asyncHandler(async (req, res) => {
     project = await Project.findOne({ _id: invoice.projectId, customerId: req.customer._id }).lean()
   } else if (type === 'PROJECT_CREATE' && projectId) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Yêu cầu tạo dự án mới không gắn với dự án cũ.')
-  } else if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(type) && !projectId) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng chọn dự án cần thay đổi gói dịch vụ.')
+  } else if (
+    ['PROJECT_CANCEL', 'SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(type) &&
+    !projectId
+  ) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      type === 'PROJECT_CANCEL'
+        ? 'Vui lòng chọn dự án cần yêu cầu hủy.'
+        : 'Vui lòng chọn dự án cần thay đổi gói dịch vụ.'
+    )
   } else if (projectId) {
     if (!mongoose.isValidObjectId(projectId)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Dự án không hợp lệ.')

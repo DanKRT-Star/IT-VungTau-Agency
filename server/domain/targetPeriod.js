@@ -16,8 +16,11 @@ export const isPeriodInTarget = (target, periodKey) =>
   (!target.startDate || periodKey >= keyOf(target.frequency, target.startDate)) &&
   (!target.endDate || periodKey <= keyOf(target.frequency, target.endDate))
 
-// % của kỳ đã qua tính theo chỉ tiêu lúc nộp
+// % của kỳ đã qua tính theo chỉ tiêu lúc nộp (hoặc chỉ tiêu đã khóa của kỳ đó nếu lượt nộp bị xóa/nộp lại)
 export const targetCountFor = (target, periodKey, logs, now = new Date()) => {
   if (periodKey >= keyOf(target.frequency, now)) return target.targetCount
-  return logs.find((log) => log.targetCount)?.targetCount ?? target.targetCount
+  const fromLog = logs.find((log) => log.targetCount)?.targetCount
+  if (fromLog) return fromLog
+  const locked = (target.lockedPeriodTargets || []).find((entry) => entry.periodKey === periodKey)
+  return locked?.targetCount ?? target.targetCount
 }

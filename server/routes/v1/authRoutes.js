@@ -11,7 +11,7 @@ import {
   updateStaffAccount,
   resetStaffPassword,
 } from '#controllers/authController.js'
-import { getMe, changePassword } from '#controllers/profileController.js'
+import { getMe, changePassword, updateTwoFactor } from '#controllers/profileController.js'
 import { getPermissionCatalogHandler } from '#controllers/permissionController.js'
 import { protectedRoute, requirePermission } from '#middlewares/authMiddleware.js'
 import {
@@ -21,6 +21,7 @@ import {
   otpResendLimiter,
   apiLimiter,
   heavyLimiter,
+  passwordCheckLimiter,
 } from '#middlewares/rateLimiter.js'
 import {
   getStaffPresence,
@@ -46,7 +47,8 @@ router.post('/refresh', refreshLimiter, refreshToken)
 
 // Người dùng đã đăng nhập
 router.get('/me', protectedRoute, apiLimiter, getMe)
-router.post('/change-password', protectedRoute, apiLimiter, changePassword)
+router.patch('/me/two-factor', protectedRoute, apiLimiter, passwordCheckLimiter, updateTwoFactor)
+router.post('/change-password', protectedRoute, apiLimiter, passwordCheckLimiter, changePassword)
 router.post('/presence', protectedRoute, apiLimiter, requirePermission('presence.track'), recordPresenceHeartbeat)
 // PM / dev xem và xuất KPI của chính mình
 router.get('/me/kpi', protectedRoute, apiLimiter, requirePermission('kpi.view_own'), getMyKpi)

@@ -237,7 +237,7 @@ const addTargetLog = asyncHandler(async (req, res) => {
   const proof = normalizeHttpUrl(req.body?.proofUrl)
   if (proof.error) return fail(res, StatusCodes.BAD_REQUEST, proof.error)
 
-  // Nộp bù cho kỳ cũ: giữ nguyên chỉ tiêu đã ghi nhận của kỳ đó (nếu có) thay vì ghi đè bằng targetCount hiện tại
+  // Nộp bù cho kỳ cũ: giữ nguyên chỉ tiêu đã ghi nhận của kỳ đó (log cũ hoặc mốc đã khóa) thay vì ghi đè bằng targetCount hiện tại
   let logTargetCount = target.targetCount
   if (periodKey < currentKey) {
     const prior = await TargetLog.findOne({
@@ -248,7 +248,9 @@ const addTargetLog = asyncHandler(async (req, res) => {
       .sort({ createdAt: -1 })
       .select('targetCount')
       .lean()
+    const locked = (target.lockedPeriodTargets || []).find((entry) => entry.periodKey === periodKey)
     if (prior?.targetCount) logTargetCount = prior.targetCount
+    else if (locked?.targetCount) logTargetCount = locked.targetCount
   }
 
   const note = typeof req.body?.note === 'string' ? req.body.note.trim() : ''
@@ -438,6 +440,17 @@ const updateTarget = asyncHandler(async (req, res) => {
     if (!Number.isInteger(targetCount) || targetCount < 1 || targetCount > 10000) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Số lượng yêu cầu phải là số nguyên từ 1 đến 10000')
     }
+    if (targetCount !== before.targetCount) {
+      // Khóa chỉ tiêu kỳ liền trước (nếu nằm trong hiệu lực và chưa khóa) để sửa targetCount không làm lệch % kỳ cũ
+      const prevKey = previousPeriodKey(target.frequency)
+      if (
+        isPeriodInTarget(target, prevKey) &&
+        !(target.lockedPeriodTargets || []).some((entry) => entry.periodKey === prevKey)
+      ) {
+        if (!Array.isArray(target.lockedPeriodTargets)) target.lockedPeriodTargets = []
+        target.lockedPeriodTargets.push({ periodKey: prevKey, targetCount: before.targetCount })
+      }
+    }
     target.targetCount = targetCount
     changedFields.push('targetCount')
   }
@@ -512,6 +525,23 @@ const deleteTargetLog = asyncHandler(async (req, res) => {
 
   if (!canManageTargets(req.user) && log.periodKey < previousPeriodKey(target.frequency)) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Chỉ được xóa lượt nộp của kỳ này hoặc kỳ liền trước')
+  }
+
+  const currentKey = resolvePeriodKey(target.frequency)
+  if (log.periodKey < currentKey && log.targetCount) {
+    const alreadyLocked = (target.lockedPeriodTargets || []).some(
+      (entry) => entry.periodKey === log.periodKey
+    )
+    if (!alreadyLocked) {
+      await RecurringTarget.updateOne(
+        { _id: target._id, 'lockedPeriodTargets.periodKey': { $ne: log.periodKey } },
+        {
+          $push: {
+            lockedPeriodTargets: { periodKey: log.periodKey, targetCount: log.targetCount },
+          },
+        }
+      )
+    }
   }
 
   await log.deleteOne()

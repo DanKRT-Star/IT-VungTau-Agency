@@ -39,11 +39,28 @@ export function PortalPackagePicker({ services, loading = false, isAdded, onAdd 
     )
   }, [services, serviceId, period, keyword])
 
+  const tabIds = useMemo(() => ['ALL', ...services.map((s) => s._id)], [services])
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    const idx = tabIds.indexOf(serviceId)
+    if (idx < 0 || tabIds.length <= 1) return
+    e.preventDefault()
+    const nextIdx =
+      e.key === 'ArrowRight'
+        ? (idx + 1) % tabIds.length
+        : (idx - 1 + tabIds.length) % tabIds.length
+    setServiceId(tabIds[nextIdx])
+    const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    buttons[nextIdx]?.focus()
+  }
+
   return (
     <div className="space-y-3">
       <div
         role="tablist"
         aria-label="Loại dịch vụ"
+        onKeyDown={handleTabKeyDown}
         className="flex gap-2 overflow-x-auto border-b border-line"
       >
         {loading ? (

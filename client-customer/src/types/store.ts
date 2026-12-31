@@ -1,7 +1,13 @@
-import type { ChangePasswordPayload, PendingOtp, PortalCustomer } from "./portal"
+import type {
+  ChangePasswordPayload,
+  PendingOtp,
+  PortalCustomer,
+  UpdateTwoFactorPayload,
+} from "./portal"
 
 export interface PortalAuthState {
   customer: PortalCustomer | null
+  systemOtpEnabled: boolean
   accessToken: string | null
   loading: boolean
   initialized: boolean
@@ -15,5 +21,7 @@ export interface PortalAuthState {
   refreshSession: () => Promise<string | null>
   refreshProfile: () => Promise<PortalCustomer | null>
   changePassword: (payload: ChangePasswordPayload) => Promise<boolean>
+  updateTwoFactor: (payload: UpdateTwoFactorPayload) => Promise<{ ok: boolean; error?: string }>
+  clearSessionLocal: () => void
   signOut: () => Promise<void>
 }

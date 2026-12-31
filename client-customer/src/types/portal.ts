@@ -1,6 +1,12 @@
 export type CustomerType = 'individual' | 'business'
 export type ProjectStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED'
-export type ServiceItemStatus = 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'RENEWED' | 'CANCELLED'
+export type ServiceItemStatus =
+  | 'PENDING_PAYMENT'
+  | 'ACTIVE'
+  | 'EXPIRING_SOON'
+  | 'EXPIRED'
+  | 'RENEWED'
+  | 'CANCELLED'
 export type DurationUnit = 'MONTH' | 'YEAR'
 
 export interface SupportContact {
@@ -25,6 +31,7 @@ export interface PortalCustomer {
   representativePhone?: string
   portalEnabled: boolean
   mustChangePassword: boolean
+  twoFactorEnabled?: boolean
   lastLoginAt?: string | null
   supportStaff: SupportContact[]
 }
@@ -55,6 +62,11 @@ export interface PendingOtp {
 export interface ChangePasswordPayload {
   currentPassword: string
   newPassword: string
+}
+
+export interface UpdateTwoFactorPayload {
+  enabled: boolean
+  password?: string
 }
 
 export interface PortalRenewal {
@@ -126,6 +138,7 @@ export interface PortalServicesSummary {
   totalProjects: number
   totalServices: number
   activeServices: number
+  pendingPaymentServices?: number
   expiringSoonServices: number
   expiredServices: number
   cancelledServices: number

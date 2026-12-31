@@ -1,6 +1,7 @@
 export type TicketType =
   | 'PROFILE_CHANGE'
   | 'PROJECT_CREATE'
+  | 'PROJECT_CANCEL'
   | 'SERVICE_ADD'
   | 'SERVICE_RENEW'
   | 'SERVICE_CANCEL'
@@ -58,6 +59,9 @@ export interface ServiceTicketPayload {
   domainBaseName?: string
   projectName?: string
   websiteDevFee?: number
+  previousStatus?: string
+  itemCount?: number
+  reason?: string
   action?: 'CANCEL' | 'UNDO_CANCEL'
   items?: ServiceTicketItemRef[]
   estimatedTotal?: number
@@ -122,7 +126,7 @@ export interface PortalTicketListParams {
 export interface PaginationMeta {
   page: number
   pageSize: number
-  totalItems: number
+  total: number
   totalPages: number
 }
 

@@ -4,6 +4,7 @@ import { ServicePackageCatalogCard } from '../components/Service/ServicePackageC
 import { ServicePackageUsageStats } from '../components/Service/ServicePackageUsageStats'
 import { ServicePackageUsageTable } from '../components/Service/ServicePackageUsageTable'
 import { ServicePackageModal } from '../components/Service/ServicePackageModal'
+import { usePermissions } from '../hooks/usePermissions'
 import { useProjectStore } from '../stores/useProjectStore'
 import { useServiceStore } from '../stores/useServiceStore'
 import { useVendorStore } from '../stores/useVendorStore'
@@ -19,6 +20,7 @@ export function PackageDetailPage() {
   const { services, fetchServices, loading: serviceLoading } = useServiceStore()
   const { projects, fetchProjects } = useProjectStore()
   const { vendors, fetchVendorsAndSupporters } = useVendorStore()
+  const { canManageServices } = usePermissions()
 
   const [filter, setFilter] = useState<PackageUsageFilter>('running')
   const [isEditing, setIsEditing] = useState(false)
@@ -116,6 +118,7 @@ export function PackageDetailPage() {
         service={service}
         pkg={pkg}
         vendorName={vendorName}
+        canEdit={canManageServices}
         onEdit={() => setIsEditing(true)}
       />
 

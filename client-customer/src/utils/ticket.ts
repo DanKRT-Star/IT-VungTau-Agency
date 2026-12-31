@@ -3,6 +3,7 @@ import type { InvoicePaymentMethod, TicketStatus, TicketType } from '../types/ti
 export const TICKET_TYPE_LABELS: Record<TicketType, string> = {
   PROFILE_CHANGE: 'Đổi thông tin cá nhân',
   PROJECT_CREATE: 'Yêu cầu tạo dự án',
+  PROJECT_CANCEL: 'Yêu cầu hủy dự án',
   SERVICE_ADD: 'Thêm gói dịch vụ',
   SERVICE_RENEW: 'Gia hạn gói dịch vụ',
   SERVICE_CANCEL: 'Hủy gói dịch vụ',
@@ -48,3 +49,17 @@ export const formatProfileFieldValue = (field: string, value?: string) => {
   }
   return value
 }
+
+export const getActiveItemsBlockingProjectCancel = <
+  T extends { status?: string; endDate?: string | null; packageName?: string },
+>(
+  items: T[] = [],
+  nowMs = Date.now()
+): T[] =>
+  items.filter((item) => {
+    const status = item.status || 'ACTIVE'
+    if (status === 'CANCELLED' || status === 'EXPIRED') return false
+    if (!item.endDate) return true
+    const endMs = new Date(item.endDate).getTime()
+    return Number.isNaN(endMs) || endMs > nowMs
+  })

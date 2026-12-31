@@ -1,4 +1,3 @@
-import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
 import { fail } from '#utils/response.js'

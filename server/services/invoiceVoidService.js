@@ -2,6 +2,7 @@
 // Sổ cái bất biến nên doanh thu được giảm (hoặc ghi lại) bằng sự kiện ADJUSTMENT mới, ghi vào tháng hiện tại.
 import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
+import PaymentIntent from '#modules/payment/PaymentIntent.js'
 import { lockInvoice } from '#domain/invoiceLock.js'
 import { getActiveProjectEvents, recordLedgerEvents } from '#domain/ledger.js'
 
@@ -73,7 +74,8 @@ export const voidUncollectedInvoices = async ({ project, customerName, now, sess
     }
     const sales = events.filter((event) => String(event.invoiceId) === String(_id))
     const isDeferredPending = Boolean(invoice.pendingAction && !invoice.appliedAt)
-    if (sales.length === 0 && invoice.total > 0 && !isDeferredPending) {
+    const isUnrecordedDraft = invoice.paymentStatus === 'DRAFT' && invoice.sourceType === 'SALE'
+    if (sales.length === 0 && invoice.total > 0 && !isDeferredPending && !isUnrecordedDraft) {
       const error = new Error(
         `Hóa đơn ${invoice.invoiceNumber} không có bút toán doanh thu tương ứng, cần đối soát trước khi hủy dự án`
       )
@@ -84,6 +86,11 @@ export const voidUncollectedInvoices = async ({ project, customerName, now, sess
     invoice.paymentStatus = 'VOID'
     invoice.voidedAt = now
     await invoice.save({ session })
+    await PaymentIntent.updateMany(
+      { invoiceId: invoice._id, status: 'PENDING' },
+      { $set: { status: 'SUPERSEDED' } },
+      { session }
+    )
     await record(buildReversalEvents(sales, { invoiceId: _id, occurredAt: now }), project, customerName, session)
     numbers.push(invoice.invoiceNumber)
   }
@@ -108,7 +115,10 @@ export const restoreVoidedInvoices = async ({ project, customerName, now, sessio
       error.status = StatusCodes.CONFLICT
       throw error
     }
-    // Bỏ qua hóa đơn bổ sung rỗng đã bị hủy vĩnh viễn khi xóa hết gói trên dự án nháp
+    // Bỏ qua hóa đơn đã hủy vĩnh viễn (ticket đã hủy hoặc hóa đơn bổ sung rỗng đã xóa hết gói)
+    if (invoice.voidedPermanently) {
+      continue
+    }
     if (!invoice.statusBeforeVoid && invoice.total === 0 && (!invoice.items || invoice.items.length === 0)) {
       continue
     }

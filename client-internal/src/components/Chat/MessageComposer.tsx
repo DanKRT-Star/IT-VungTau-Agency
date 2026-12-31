@@ -1,5 +1,5 @@
 import { Send } from 'lucide-react'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 const MAX_INPUT_HEIGHT = 128
 
@@ -11,6 +11,14 @@ type Props = {
 export function MessageComposer({ sending, onSend }: Props) {
   const [draft, setDraft] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const syncHeight = (el: HTMLTextAreaElement | null) => {
     if (!el) return
@@ -20,11 +28,16 @@ export function MessageComposer({ sending, onSend }: Props) {
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
-    const text = draft.trim()
+    const sentDraft = draft
+    const text = sentDraft.trim()
     if (!text || sending) return
     if (await onSend(text)) {
-      setDraft('')
-      if (textareaRef.current) textareaRef.current.style.height = 'auto'
+      if (!mountedRef.current) return
+      setDraft((prev) => (prev === sentDraft ? '' : prev))
+      if (textareaRef.current && textareaRef.current.value === sentDraft) {
+        textareaRef.current.style.height = 'auto'
+        textareaRef.current.focus()
+      }
     }
   }
 
