@@ -465,4 +465,114 @@ describe('Ticket Module & Profile Change API', () => {
     assert.equal(await Ticket.countDocuments({ customerId: customerA._id }), 3)
     assert.ok((await TicketMessage.countDocuments({ ticketId })) >= 3)
   })
+
+  it('handles concurrent staff approve and customer cancelPortalTicket cleanly with no 500 and consistent DB state', async () => {
+    // 1. Real concurrent race across multiple PROFILE_CHANGE tickets
+    let currentEmail = customerA.email
+    for (let i = 0; i < 3; i += 1) {
+      const targetEmail = `race-${i}@ankhang.vn`
+      const ticketRes = expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'PROFILE_CHANGE',
+          title: `Đổi email đồng thời #${i}`,
+          changes: { email: targetEmail },
+        }),
+        201
+      )
+      const ticketId = ticketRes.data._id
+
+      const [approveRes, cancelRes] = await Promise.all([
+        admin.patch(`/api/v1/tickets/${ticketId}/status`, { status: 'APPROVED' }),
+        portalA.post(`/api/v1/portal/tickets/${ticketId}/cancel`, { reason: 'Rút lại' }),
+      ])
+
+      assert.notEqual(approveRes.status, 500)
+      assert.notEqual(cancelRes.status, 500)
+
+      const succeeded = [approveRes, cancelRes].filter((r) => r.status === 200)
+      assert.equal(succeeded.length, 1, `Expected exactly one winner for iteration ${i}`)
+
+      const freshTicket = await Ticket.findById(ticketId).lean()
+      const freshCustomer = await Customer.findById(customerA._id).lean()
+      const systemMessages = await TicketMessage.find({ ticketId, authorType: 'system' }).lean()
+
+      if (approveRes.status === 200) {
+        assert.equal(cancelRes.status === 409 || cancelRes.status === 400, true)
+        assert.equal(freshTicket.status, 'DONE')
+        assert.ok(freshTicket.usedAt)
+        assert.equal(freshCustomer.email, targetEmail)
+        assert.equal(
+          systemMessages.some((m) => m.body.includes('Khách hàng đã rút yêu cầu')),
+          false
+        )
+        currentEmail = targetEmail
+      } else {
+        assert.equal(approveRes.status === 409 || approveRes.status === 400, true)
+        assert.equal(freshTicket.status, 'CANCELLED')
+        assert.equal(freshTicket.usedAt, null)
+        assert.equal(freshCustomer.email, currentEmail)
+        assert.equal(
+          systemMessages.some((m) => m.body.includes('Khách hàng đã rút yêu cầu')),
+          true
+        )
+      }
+    }
+
+    // 2. Deterministic stale-read race: ticket is approved right after cancelPortalTicket loads it
+    const staleEmail = 'stale-race@ankhang.vn'
+    const staleTicketRes = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'PROFILE_CHANGE',
+        title: 'Kiểm tra 409 khi duyệt xen giữa',
+        changes: { email: staleEmail },
+      }),
+      201
+    )
+    const staleTicketId = staleTicketRes.data._id
+
+    const originalFindOne = Ticket.findOne.bind(Ticket)
+    let raced = false
+    Ticket.findOne = (filter, ...rest) => {
+      const query = originalFindOne(filter, ...rest)
+      if (!raced && filter?.customerId && String(filter?._id) === staleTicketId) {
+        raced = true
+        const origThen = query.then.bind(query)
+        query.then = (onFulfilled, onRejected) =>
+          origThen(async (doc) => {
+            expectStatus(
+              await admin.patch(`/api/v1/tickets/${staleTicketId}/status`, { status: 'APPROVED' }),
+              200
+            )
+            return doc
+          }).then(onFulfilled, onRejected)
+      }
+      return query
+    }
+
+    let conflictRes
+    try {
+      conflictRes = await portalA.post(`/api/v1/portal/tickets/${staleTicketId}/cancel`, {
+        reason: 'Rút trễ',
+      })
+    } finally {
+      Ticket.findOne = originalFindOne
+    }
+
+    assert.equal(raced, true)
+    const conflictBody = expectStatus(conflictRes, 409)
+    assert.equal(conflictBody.message, 'Yêu cầu vừa được xử lý, vui lòng tải lại trang.')
+
+    const finalTicket = await Ticket.findById(staleTicketId).lean()
+    const finalCustomer = await Customer.findById(customerA._id).lean()
+    assert.equal(finalTicket.status, 'DONE')
+    assert.ok(finalTicket.usedAt)
+    assert.equal(finalCustomer.email, staleEmail)
+    assert.equal(
+      await TicketMessage.countDocuments({
+        ticketId: staleTicketId,
+        body: /Khách hàng đã rút yêu cầu/,
+      }),
+      0
+    )
+  })
 })
