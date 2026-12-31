@@ -21,12 +21,14 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { NAV_ITEMS } from '../../configs/nav'
 import { usePermissions } from '../../hooks/usePermissions'
+import { useDialogFocus } from '../../hooks/useDialogFocus'
 import { useTheme } from '../../hooks/useTheme'
 import {
   EMPTY_GLOBAL_SEARCH,
   searchService,
   type GlobalSearchResponse,
 } from '../../services/searchService'
+import { useMobileComposerStore } from '../../stores/useMobileComposerStore'
 import { useMobileSearchStore } from '../../stores/useMobileSearchStore'
 import { INVOICE_STATUS_LABELS } from '../../types/invoice'
 import { formatVND } from '../../utils/format'
@@ -314,7 +316,7 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
   }, [allOptions])
 
   const inputRow = liquid ? (
-    <div className="shrink-0 border-b border-white/15 p-3 pb-2.5">
+    <div className="shrink-0 border-b border-line p-3 pb-2.5">
       <div className="flex h-11 items-center gap-2 rounded-full border border-(--composer-field-border) bg-(--composer-field-bg) px-3.5 shadow-sm backdrop-blur-md">
         <Search className="size-4 shrink-0 text-primary" aria-hidden />
         <input
@@ -446,33 +448,34 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
 
 export function GlobalSearch() {
   const [open, setOpen] = useState(false)
-  const mobileOpen = useMobileSearchStore((s) => s.open)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const toggleMobile = useMobileSearchStore((s) => s.toggleSearch)
-  const closeMobile = useMobileSearchStore((s) => s.closeSearch)
 
   const openPalette = useCallback(() => setOpen(true), [])
   const closePalette = useCallback(() => setOpen(false), [])
+
+  useDialogFocus(dialogRef, open)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const isMobile = window.matchMedia('(max-width: 767px)').matches
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        if (isMobile) toggleMobile()
-        else setOpen((prev) => !prev)
-      } else if (e.key === 'Escape') {
-        if (mobileOpen) {
-          e.preventDefault()
-          closeMobile()
-        } else if (open) {
-          e.preventDefault()
-          closePalette()
+        if (isMobile) {
+          // Không mở tìm kiếm ngầm phía sau thanh nhập chat mobile
+          if (useMobileComposerStore.getState().composer) return
+          toggleMobile()
+        } else {
+          setOpen((prev) => !prev)
         }
+      } else if (e.key === 'Escape' && open) {
+        e.preventDefault()
+        closePalette()
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, mobileOpen, toggleMobile, closeMobile, closePalette])
+  }, [open, toggleMobile, closePalette])
 
   return (
     <>
@@ -503,7 +506,11 @@ export function GlobalSearch() {
               if (e.target === e.currentTarget) closePalette()
             }}
           >
-            <div className="surface flex max-h-[min(75vh,560px)] w-full max-w-xl flex-col overflow-hidden border-line-strong shadow-2xl">
+            <div
+              ref={dialogRef}
+              tabIndex={-1}
+              className="surface flex max-h-[min(75dvh,560px)] w-full max-w-xl flex-col overflow-hidden border-line-strong shadow-2xl"
+            >
               <GlobalSearchPanel onClose={closePalette} />
             </div>
           </div>,

@@ -11,6 +11,7 @@ import {
   readSearchQuery,
 } from '#utils/pagination.js'
 import { fail, ok, okPaged } from '#utils/response.js'
+import { httpError } from './ticketConstants.js'
 import Ticket, { TICKET_STATUSES, TICKET_TYPES, TERMINAL_TICKET_STATUSES } from './Ticket.js'
 import TicketMessage from './TicketMessage.js'
 import { toPortalTicketDto, toPortalTicketMessageDto } from './ticketDto.js'
@@ -30,6 +31,7 @@ import {
 const CUSTOMER_CREATABLE_TYPES = new Set([
   'PROFILE_CHANGE',
   'PROJECT_CREATE',
+  'PROJECT_CANCEL',
   'SERVICE_ADD',
   'SERVICE_RENEW',
   'SERVICE_CANCEL',
@@ -120,8 +122,17 @@ export const createPortalTicket = asyncHandler(async (req, res) => {
     project = await Project.findOne({ _id: invoice.projectId, customerId: req.customer._id }).lean()
   } else if (type === 'PROJECT_CREATE' && projectId) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Yêu cầu tạo dự án mới không gắn với dự án cũ.')
-  } else if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(type) && !projectId) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng chọn dự án cần thay đổi gói dịch vụ.')
+  } else if (
+    ['PROJECT_CANCEL', 'SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(type) &&
+    !projectId
+  ) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      type === 'PROJECT_CANCEL'
+        ? 'Vui lòng chọn dự án cần yêu cầu hủy.'
+        : 'Vui lòng chọn dự án cần thay đổi gói dịch vụ.'
+    )
   } else if (projectId) {
     if (!mongoose.isValidObjectId(projectId)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Dự án không hợp lệ.')
@@ -338,24 +349,52 @@ export const cancelPortalTicket = asyncHandler(async (req, res) => {
 
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
   const prevStatus = ticket.status
-  ticket.status = 'CANCELLED'
-  ticket.closedReason = reason || 'Khách hàng rút yêu cầu'
-  ticket.lastActivityAt = new Date()
-  await mongoose.connection.transaction(async (session) => {
-    await ticket.save({ session })
-    await TicketMessage.create(
-      [
+  const closedReason = reason || 'Khách hàng rút yêu cầu'
+  const lastActivityAt = new Date()
+  let cancelledTicket = null
+
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      cancelledTicket = await Ticket.findOneAndUpdate(
         {
-          ticketId: ticket._id,
-          authorType: 'system',
-          authorName: 'Hệ thống',
-          body: reason ? `Khách hàng đã rút yêu cầu. Lý do: ${reason}` : 'Khách hàng đã rút yêu cầu.',
-          isInternalNote: false,
+          _id: ticket._id,
+          customerId: req.customer._id,
+          __v: ticket.__v,
+          usedAt: null,
+          status: { $in: ['OPEN', 'IN_REVIEW', 'NEEDS_INFO'] },
         },
-      ],
-      { session }
-    )
-  })
+        {
+          $set: {
+            status: 'CANCELLED',
+            closedReason,
+            lastActivityAt,
+          },
+          $inc: { __v: 1 },
+        },
+        { session, returnDocument: 'after' }
+      )
+      if (!cancelledTicket) {
+        throw httpError(StatusCodes.CONFLICT, 'Yêu cầu vừa được xử lý, vui lòng tải lại trang.')
+      }
+      await TicketMessage.create(
+        [
+          {
+            ticketId: ticket._id,
+            authorType: 'system',
+            authorName: 'Hệ thống',
+            body: reason ? `Khách hàng đã rút yêu cầu. Lý do: ${reason}` : 'Khách hàng đã rút yêu cầu.',
+            isInternalNote: false,
+          },
+        ],
+        { session }
+      )
+    })
+  } catch (error) {
+    if (error?.name === 'VersionError' || error?.code === 112) {
+      return fail(res, StatusCodes.CONFLICT, 'Yêu cầu vừa được xử lý, vui lòng tải lại trang.')
+    }
+    throw error
+  }
 
   await recordAuditLog({
     req,
@@ -365,7 +404,7 @@ export const cancelPortalTicket = asyncHandler(async (req, res) => {
     targetId: ticket._id,
     targetName: `${ticket.ticketNumber} - ${ticket.title}`,
     summary: `Khách hàng rút ticket ${ticket.ticketNumber}`,
-    reason: ticket.closedReason,
+    reason: cancelledTicket.closedReason,
     details: {
       ticketNumber: ticket.ticketNumber,
       type: ticket.type,
@@ -381,7 +420,7 @@ export const cancelPortalTicket = asyncHandler(async (req, res) => {
   await notifyUsers(staffRecipients, {
     type: 'TICKET_STATUS',
     title: `${req.customer.fullName} đã rút ${ticket.ticketNumber}`,
-    body: ticket.closedReason,
+    body: cancelledTicket.closedReason,
     link: `/tickets/${ticket._id}`,
   })
 

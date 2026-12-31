@@ -5,6 +5,7 @@ import { DragDropProvider, DragOverlay } from '@dnd-kit/react'
 import { useWorkspaceRealtime } from '../hooks/useWorkspaceRealtime'
 import { Reveal } from '../components/Animation/Reveal'
 import { SegmentedTabs } from '../components/ui/SegmentedTabs'
+import { FormModal } from '../components/ui/FormModal'
 import { AddWorkspaceMemberModal } from '../components/Workspace/AddWorkspaceMemberModal'
 import { BoardColumnLane, ColumnVisualContent } from '../components/Workspace/BoardColumnLane'
 import { CardVisualContent } from '../components/Workspace/BoardCardItem'
@@ -22,6 +23,7 @@ import type { BoardColumn } from '../types/board'
 import type { BoardCardItem, ProjectBoardRole, ProjectMemberOption } from '../types/card'
 import type { WorkspaceMemberItem, WorkspaceMemberRole } from '../types/workspace'
 import {
+  isCompletedInPastVnMonth,
   MAX_BOARD_COLUMNS,
   PROJECT_STATUS_LABEL,
   PROJECT_STATUS_STYLE,
@@ -35,7 +37,7 @@ type WorkspaceTab = 'board' | 'members'
 const NO_COLUMNS: Set<string> = new Set()
 
 const MEMBER_ROLE_LABEL: Record<WorkspaceMemberRole, string> = {
-  LEAD: 'Phụ trách (PM)',
+  LEAD: 'Phụ trách (KT)',
   MEMBER: 'Thành viên',
   VIEWER: 'Chỉ xem',
 }
@@ -121,6 +123,10 @@ const reorderColumnPreview = (
 
 export function BoardDetailPage() {
   const { workspaceId } = useParams<{ workspaceId: string }>()
+  return <BoardDetailContent key={workspaceId ?? ''} workspaceId={workspaceId} />
+}
+
+function BoardDetailContent({ workspaceId }: { workspaceId: string | undefined }) {
   const navigate = useNavigate()
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('board')
@@ -173,6 +179,7 @@ export function BoardDetailPage() {
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null)
   const [draftCards, setDraftCards] = useState<BoardCardItem[] | null>(null)
   const draftCardsRef = useRef<BoardCardItem[] | null>(null)
+  const cardDragTokenRef = useRef(0)
   const updateDraftCards = (next: BoardCardItem[] | null) => {
     draftCardsRef.current = next
     setDraftCards(next)
@@ -181,6 +188,15 @@ export function BoardDetailPage() {
   const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null)
   const [draftColumns, setDraftColumns] = useState<BoardColumn[] | null>(null)
   const draftColumnsRef = useRef<BoardColumn[] | null>(null)
+  const columnDragTokenRef = useRef(0)
+  const [lockedMoveTarget, setLockedMoveTarget] = useState<{
+    cardId: string
+    cardTitle: string
+    targetColumnId: string
+    targetIndex: number
+  } | null>(null)
+  const [lockedMoveReason, setLockedMoveReason] = useState('')
+  const [lockedMoveError, setLockedMoveError] = useState<string | null>(null)
   const updateDraftColumns = (next: BoardColumn[] | null) => {
     draftColumnsRef.current = next
     setDraftColumns(next)
@@ -194,6 +210,8 @@ export function BoardDetailPage() {
     void fetchBoard(workspaceId)
     void fetchCards(workspaceId)
   }, [workspaceId, fetchBoard, fetchCards])
+
+  useEffect(() => () => closeCardModal(), [closeCardModal])
 
   const { connected: realtimeConnected } = useWorkspaceRealtime(workspaceId, {
     onRemovedOrArchived: () => navigate('/workspace'),
@@ -235,7 +253,10 @@ export function BoardDetailPage() {
   )
   const canDragCardItem = (card: BoardCardItem) => {
     if (isBoardLocked || isViewer) return false
-    if (isManagerRole) return true
+    if (projectRole === 'ADMIN') return true
+    if (isManagerRole) {
+      return !(doneColumnIds.has(card.columnId) && isCompletedInPastVnMonth(card.completedAt))
+    }
     if (!isMemberRole || !user?._id) return false
     return !doneColumnIds.has(card.columnId) && card.assignees.some((a) => a._id === user._id)
   }
@@ -547,6 +568,7 @@ export function BoardDetailPage() {
 
                 if (entityType === 'column') {
                   if (!canEditBoard) return
+                  columnDragTokenRef.current += 1
                   setDraggingColumnId(id)
                   updateDraftColumns(columns)
                   return
@@ -554,6 +576,7 @@ export function BoardDetailPage() {
 
                 const startCard = boardCards.find((c) => c._id === id)
                 if (!startCard || !canDragCardItem(startCard)) return
+                cardDragTokenRef.current += 1
                 setDraggingCardId(id)
                 updateDraftCards(boardCards)
               }}
@@ -615,9 +638,10 @@ export function BoardDetailPage() {
                     return
                   }
 
-                  void reorderColumns(workspaceId, nextIds).finally(() =>
-                    updateDraftColumns(null)
-                  )
+                  const colToken = ++columnDragTokenRef.current
+                  void reorderColumns(workspaceId, nextIds).finally(() => {
+                    if (columnDragTokenRef.current === colToken) updateDraftColumns(null)
+                  })
                   return
                 }
 
@@ -651,10 +675,34 @@ export function BoardDetailPage() {
                   return
                 }
 
+                const isMovingOutOfDone =
+                  Boolean(originalCard) &&
+                  doneColumnIds.has(originalCard!.columnId) &&
+                  !doneColumnIds.has(movedCard.columnId)
+                if (
+                  projectRole === 'ADMIN' &&
+                  isMovingOutOfDone &&
+                  isCompletedInPastVnMonth(originalCard?.completedAt)
+                ) {
+                  setLockedMoveReason('')
+                  setLockedMoveError(null)
+                  setLockedMoveTarget({
+                    cardId: sourceId,
+                    cardTitle: originalCard?.title || movedCard.title,
+                    targetColumnId: movedCard.columnId,
+                    targetIndex: targetIndex >= 0 ? targetIndex : 0,
+                  })
+                  updateDraftCards(null)
+                  return
+                }
+
+                const dragToken = ++cardDragTokenRef.current
                 void moveCard(workspaceId, sourceId, {
                   targetColumnId: movedCard.columnId,
                   targetIndex: targetIndex >= 0 ? targetIndex : 0,
-                }).finally(() => updateDraftCards(null))
+                }).finally(() => {
+                  if (cardDragTokenRef.current === dragToken) updateDraftCards(null)
+                })
               }}
             >
               <div className="flex items-stretch gap-4 overflow-x-auto pb-3">
@@ -853,7 +901,7 @@ export function BoardDetailPage() {
                               className="field h-8 min-w-36 py-0 text-xs"
                             >
                               <option value="LEAD" disabled={!isPmAccount}>
-                                Phụ trách (PM)
+                                Phụ trách (KT)
                               </option>
                               <option value="MEMBER">Thành viên</option>
                               <option value="VIEWER">Chỉ xem</option>
@@ -958,6 +1006,70 @@ export function BoardDetailPage() {
           projectMembers={assignableMembers}
           onClose={closeCardModal}
         />
+      )}
+
+      {workspaceId && lockedMoveTarget && (
+        <FormModal
+          title="Di chuyển thẻ đã hoàn thành tháng trước"
+          description={`Thẻ "${lockedMoveTarget.cardTitle}" thuộc kỳ KPI đã qua. Vui lòng nhập lý do trước khi chuyển ra khỏi cột hoàn thành.`}
+          onClose={() => setLockedMoveTarget(null)}
+          maxWidth="max-w-md"
+          busy={cardSubmitting}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              const reason = lockedMoveReason.trim()
+              if (!reason) {
+                setLockedMoveError('Vui lòng nhập lý do di chuyển.')
+                return
+              }
+              const ok = await moveCard(workspaceId, lockedMoveTarget.cardId, {
+                targetColumnId: lockedMoveTarget.targetColumnId,
+                targetIndex: lockedMoveTarget.targetIndex,
+                reason,
+              })
+              if (ok) setLockedMoveTarget(null)
+            }}
+            className="space-y-3"
+          >
+            {lockedMoveError && (
+              <div role="alert" className="alert-error py-2 text-xs">
+                {lockedMoveError}
+              </div>
+            )}
+            <div>
+              <label className="label" htmlFor="locked-move-reason">
+                Lý do di chuyển *
+              </label>
+              <textarea
+                id="locked-move-reason"
+                rows={3}
+                autoFocus
+                required
+                value={lockedMoveReason}
+                onChange={(e) => {
+                  setLockedMoveReason(e.target.value)
+                  setLockedMoveError(null)
+                }}
+                className="field"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={cardSubmitting}
+                onClick={() => setLockedMoveTarget(null)}
+                className="btn btn-ghost text-sm"
+              >
+                Hủy
+              </button>
+              <button type="submit" disabled={cardSubmitting} className="btn btn-primary text-sm">
+                {cardSubmitting ? 'Đang chuyển...' : 'Xác nhận chuyển'}
+              </button>
+            </div>
+          </form>
+        </FormModal>
       )}
     </div>
   )

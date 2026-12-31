@@ -9,17 +9,30 @@ import {
   User,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import {
   EMPTY_PORTAL_SEARCH,
   portalSearchService,
   type PortalSearchResponse,
 } from '../services/portalSearchService'
+import { useMobileComposerStore } from '../stores/useMobileComposerStore'
 import { useMobileSearchStore } from '../stores/useMobileSearchStore'
 import { PORTAL_INVOICE_STATUS_META } from '../types/invoice'
+import type { TicketStatus } from '../types/ticket'
 import { formatVND } from '../utils/format'
+import { TICKET_STATUS_META } from '../utils/ticket'
+import { isSafeInternalLink } from '../utils/url'
+
+const PROJECT_STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Chờ thanh toán',
+  ACTIVE: 'Đang hoạt động',
+  PAUSED: 'Tạm dừng',
+  COMPLETED: 'Hoàn thành',
+  CANCELLED: 'Đã hủy',
+}
 
 interface SearchOption {
   id: string
@@ -101,7 +114,7 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
   const go = useCallback(
     (link: string) => {
       onClose()
-      navigate(link)
+      if (isSafeInternalLink(link)) navigate(link)
     },
     [onClose, navigate]
   )
@@ -129,7 +142,7 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
         id: `project:${p._id}`,
         group: 'Dự án & Dịch vụ',
         label: p.projectName,
-        meta: p.status === 'DRAFT' ? 'Chờ thanh toán' : p.status,
+        meta: PROJECT_STATUS_LABELS[p.status] || p.status,
         icon: Layers,
         onSelect: () => go(p.link),
       })
@@ -148,11 +161,12 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
       })
     }
     for (const t of results.tickets) {
+      const statusMeta = TICKET_STATUS_META[t.status as TicketStatus]
       list.push({
         id: `ticket:${t._id}`,
         group: 'Yêu cầu & Ticket',
         label: `${t.ticketNumber} — ${t.title}`,
-        meta: t.status,
+        meta: statusMeta?.label || t.status,
         icon: TicketCheck,
         onSelect: () => go(t.link),
       })
@@ -210,12 +224,21 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
     return groups
   }, [allOptions])
 
+  const listboxId = useId()
+  const activeOptionId = allOptions[safeActiveIndex] ? `${listboxId}-opt-${safeActiveIndex}` : undefined
+
   const inputRow = liquid ? (
-    <div className="shrink-0 border-b border-white/15 p-3 pb-2.5">
+    <div className="shrink-0 border-b border-line p-3 pb-2.5">
       <div className="flex h-11 items-center gap-2 rounded-full border border-(--composer-field-border) bg-(--composer-field-bg) px-3.5 shadow-sm backdrop-blur-md">
         <Search className="size-4 shrink-0 text-primary" aria-hidden />
         <input
           ref={inputRef}
+          role="combobox"
+          aria-label="Tìm dịch vụ, hóa đơn, ticket"
+          aria-expanded={allOptions.length > 0}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
+          aria-autocomplete="list"
           value={query}
           onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -238,6 +261,12 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
       <Search className="size-4 shrink-0 text-primary" aria-hidden />
       <input
         ref={inputRef}
+        role="combobox"
+        aria-label="Tìm dịch vụ, hóa đơn, ticket"
+        aria-expanded={allOptions.length > 0}
+        aria-controls={listboxId}
+        aria-activedescendant={activeOptionId}
+        aria-autocomplete="list"
         value={query}
         onChange={(e) => handleInputChange(e.target.value)}
         onKeyDown={handleKeyDown}
@@ -257,7 +286,7 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
   )
 
   const resultsPane = (
-    <div className="min-h-0 flex-1 overflow-y-auto p-2">
+    <div id={listboxId} role="listbox" aria-label="Kết quả tìm kiếm" className="min-h-0 flex-1 overflow-y-auto p-2">
       {error && <div className="alert-error mx-2 my-1 py-2 text-xs">{error}</div>}
       {grouped.length === 0 ? (
         <p className="px-3 py-8 text-center text-sm text-fg-muted">
@@ -266,7 +295,7 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
       ) : (
         <div className="space-y-3">
           {grouped.map((group) => (
-            <div key={group.name}>
+            <div key={group.name} role="group" aria-label={group.name}>
               <p className="px-2.5 py-1 text-[11px] font-semibold tracking-wider text-fg-muted uppercase">
                 {group.name}
               </p>
@@ -277,6 +306,9 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
                   return (
                     <button
                       key={option.id}
+                      id={`${listboxId}-opt-${index}`}
+                      role="option"
+                      aria-selected={isActive}
                       ref={isActive ? activeItemRef : null}
                       type="button"
                       onMouseEnter={() => setActiveIndex(index)}
@@ -284,10 +316,10 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
                       className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm transition-colors ${
                         isActive
                           ? liquid
-                            ? 'bg-surface/75 text-fg shadow-xs'
+                            ? 'bg-surface/85 text-fg shadow-xs'
                             : 'bg-primary/12 text-fg'
                           : liquid
-                            ? 'text-fg hover:bg-surface/45'
+                            ? 'text-fg hover:bg-surface/55'
                             : 'text-fg-soft hover:bg-hover hover:text-fg'
                       }`}
                     >
@@ -301,6 +333,11 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
                         <div className="truncate font-medium">{option.label}</div>
                         {option.subtitle && (
                           <div className="truncate text-xs text-fg-muted">{option.subtitle}</div>
+                        )}
+                        {option.meta && (
+                          <div className="mt-0.5 truncate text-[11px] text-fg-muted sm:hidden">
+                            {option.meta}
+                          </div>
                         )}
                       </div>
                       {option.meta && (
@@ -338,33 +375,33 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
 
 export function GlobalSearch() {
   const [open, setOpen] = useState(false)
-  const mobileOpen = useMobileSearchStore((s) => s.open)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const toggleMobile = useMobileSearchStore((s) => s.toggleSearch)
-  const closeMobile = useMobileSearchStore((s) => s.closeSearch)
 
   const openPalette = useCallback(() => setOpen(true), [])
   const closePalette = useCallback(() => setOpen(false), [])
+
+  useDialogFocus(dialogRef, open, { lockScroll: true })
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const isMobile = window.matchMedia('(max-width: 767px)').matches
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        if (isMobile) toggleMobile()
-        else setOpen((prev) => !prev)
-      } else if (e.key === 'Escape') {
-        if (mobileOpen) {
-          e.preventDefault()
-          closeMobile()
-        } else if (open) {
-          e.preventDefault()
-          closePalette()
+        if (isMobile) {
+          if (useMobileComposerStore.getState().composer) return
+          toggleMobile()
+        } else {
+          setOpen((prev) => !prev)
         }
+      } else if (e.key === 'Escape' && open) {
+        e.preventDefault()
+        closePalette()
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, mobileOpen, toggleMobile, closeMobile, closePalette])
+  }, [open, toggleMobile, closePalette])
 
   return (
     <>
@@ -391,11 +428,15 @@ export function GlobalSearch() {
             aria-modal="true"
             aria-label="Tìm kiếm nhanh"
             className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/75 px-4 pt-16 pb-6 backdrop-blur-sm sm:pt-24"
-            onMouseDown={(e) => {
+            onPointerDown={(e) => {
               if (e.target === e.currentTarget) closePalette()
             }}
           >
-            <div className="surface flex max-h-[min(75vh,520px)] w-full max-w-lg flex-col overflow-hidden shadow-2xl">
+            <div
+              ref={dialogRef}
+              tabIndex={-1}
+              className="surface flex max-h-[min(75dvh,520px)] w-full max-w-lg flex-col overflow-hidden shadow-2xl"
+            >
               <GlobalSearchPanel onClose={closePalette} />
             </div>
           </div>,

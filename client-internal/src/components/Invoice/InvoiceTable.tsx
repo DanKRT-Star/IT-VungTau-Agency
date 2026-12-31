@@ -69,7 +69,15 @@ export function InvoiceTable({
                         : undefined
                     }
                   >
-                    <Badge tone={invoice.paymentStatus === 'PAID' ? 'success' : 'warning'}>
+                    <Badge
+                      tone={
+                        invoice.paymentStatus === 'PAID'
+                          ? 'success'
+                          : invoice.paymentStatus === 'VOID'
+                            ? 'neutral'
+                            : 'warning'
+                      }
+                    >
                       {INVOICE_STATUS_LABELS[invoice.paymentStatus]}
                     </Badge>
                   </span>
@@ -94,6 +102,7 @@ export function InvoiceTable({
       {/* Desktop Table View */}
       <div className="hidden md:block">
         <DataTable
+          minWidth="min-w-170"
           columns={[
             { label: 'Ngày tạo' },
             { label: 'Khách hàng' },
@@ -132,7 +141,15 @@ export function InvoiceTable({
                           : undefined
                       }
                     >
-                      <Badge tone={invoice.paymentStatus === 'PAID' ? 'success' : 'warning'}>
+                      <Badge
+                        tone={
+                          invoice.paymentStatus === 'PAID'
+                            ? 'success'
+                            : invoice.paymentStatus === 'VOID'
+                              ? 'neutral'
+                              : 'warning'
+                        }
+                      >
                         {INVOICE_STATUS_LABELS[invoice.paymentStatus]}
                       </Badge>
                     </span>

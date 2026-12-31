@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { calculateEndDate, resolveServiceItemEndDate } from '../utils/serviceDates.js'
+import { calculateEndDate, resolveServiceItemEndDate } from '#domain/serviceDates.js'
 import { normalizeHttpUrl } from '../utils/url.js'
-import { buildRenewedDueKeys, isChurnRenewedLater } from '../utils/retention.js'
+import { buildRenewedDueKeys, isChurnRenewedLater } from '#domain/retention.js'
 
 const D = (iso) => new Date(iso)
 

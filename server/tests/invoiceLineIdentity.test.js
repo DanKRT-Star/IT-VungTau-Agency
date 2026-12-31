@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isRenewalInvoiceLine, buildInvoiceAdjustment } from '../utils/invoice.js'
+import { isRenewalInvoiceLine, buildInvoiceAdjustment } from '#domain/invoice.js'
 
 const item = { _id: 'item-a', packageName: 'Hosting' }
 const renewal = { _id: 'renew-a', duration: 1, sellingPrice: 100, vatRate: 8 }

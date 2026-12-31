@@ -6,7 +6,7 @@ import {
   buildInvoiceAdjustment,
   isRenewalInvoiceLine,
   sumInvoiceLines,
-} from '../utils/invoice.js'
+} from '#domain/invoice.js'
 
 const id = () => new mongoose.Types.ObjectId()
 const issuedAt = new Date('2026-06-01T00:00:00.000Z')

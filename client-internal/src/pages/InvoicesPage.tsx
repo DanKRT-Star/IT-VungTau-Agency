@@ -90,14 +90,9 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
   }, [page, debouncedQuery, statusFilter, fetchInvoices])
 
   const updatePaymentStatus = async (paymentStatus: Invoice['paymentStatus']) => {
-    if (!selectedInvoice) return
+    if (!selectedInvoice || paymentStatus !== 'PAID') return
     clearError()
-    let reason: string | undefined
-    if (paymentStatus === 'UNPAID') {
-      reason = window.prompt('Lý do bỏ xác nhận thanh toán:')?.trim()
-      if (!reason) return
-    }
-    const updated = await updateInvoicePaymentStatus(selectedInvoice._id, paymentStatus, reason)
+    const updated = await updateInvoicePaymentStatus(selectedInvoice._id, 'PAID')
     if (updated) setSelectedInvoice(updated)
   }
 
@@ -123,6 +118,7 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
               className="field h-10 min-w-44"
             >
               <option value="">Tất cả</option>
+              <option value="DRAFT">Chờ thanh toán</option>
               <option value="UNPAID">Chưa thanh toán</option>
               <option value="PAID">Đã thanh toán</option>
               <option value="VOID">Đã hủy</option>

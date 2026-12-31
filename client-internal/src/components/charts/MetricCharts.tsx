@@ -15,9 +15,6 @@ const LazyRevenueProfitChart = lazy(() =>
   import('./MetricChartsImpl').then((module) => ({ default: module.RevenueProfitChart }))
 )
 
-// Tải sẵn chunk recharts ngay khi module này được nạp, để lúc cuộn tới không phải chờ
-void import('./MetricChartsImpl')
-
 function ChartLoading() {
   return (
     <div className="surface min-w-0 p-5" aria-hidden="true">

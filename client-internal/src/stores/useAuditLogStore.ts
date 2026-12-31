@@ -37,6 +37,7 @@ export const useAuditLogStore = create<AuditLogState>()((set) => ({
       if (requestId !== latestRequestId) return
       set({ auditLogs, pagination, loading: false })
     } catch (error) {
+      if (requestId !== latestRequestId) return
       console.error('Lỗi xảy ra khi fetchAuditLogs:', error)
       set({
         loading: false,

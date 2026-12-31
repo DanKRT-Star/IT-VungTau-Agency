@@ -1,7 +1,7 @@
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
 import Invoice from '#models/Invoice.js'
-import { computeInvoiceBalance } from '#utils/invoiceBalance.js'
+import { computeInvoiceBalance } from '#domain/invoiceBalance.js'
 
 const groupByInvoice = (docs) => {
   const map = new Map()

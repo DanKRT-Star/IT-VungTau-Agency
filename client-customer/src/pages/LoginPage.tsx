@@ -146,7 +146,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-primary p-4">
+    <div className="flex min-h-dvh items-center justify-center bg-canvas p-4">
       <div className="surface w-full max-w-sm space-y-5 p-7 shadow-2xl shadow-overlay/30">
         <div className="space-y-1.5 text-center">
           <p className="text-[11px] font-semibold tracking-widest text-primary">
@@ -165,7 +165,7 @@ export function LoginPage() {
         )}
 
         <div className="flex justify-center">
-          <img src={Logo} className="w-36" alt="IT VungTau Agency" />
+          <img src={Logo} width={144} height={144} className="size-36 object-contain" alt="IT VungTau Agency" />
         </div>
 
         {pendingOtp ? (

@@ -5,8 +5,8 @@ import Customer from '#models/Customer.js'
 import Session from '#models/Session.js'
 import User from '#models/User.js'
 import Workspace from '#models/Workspace.js'
-import { resolveWorkspaceRole } from '#utils/workspaceAccess.js'
-import { hasPermission } from '#utils/permissions.js'
+import { resolveWorkspaceRole } from '#domain/workspaceAccess.js'
+import { hasPermission } from '#domain/permissions.js'
 import { principalTypeFilter } from '#utils/sessions.js'
 import {
   TARGETS_ROOM,
@@ -27,11 +27,27 @@ const RATE_LIMIT_WINDOW_MS = 10_000
 const RATE_LIMIT_MAX_EVENTS = 15
 const CONTROL_RATE_LIMIT_MAX_EVENTS = 40
 
+const MAX_RATE_BUCKETS = 10_000
 const rateBuckets = new Map()
 const controlRateBuckets = new Map()
 
+const pruneOldBuckets = (map, now) => {
+  for (const [key, timestamps] of map.entries()) {
+    const fresh = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS)
+    if (fresh.length === 0) map.delete(key)
+    else map.set(key, fresh)
+  }
+  if (map.size >= MAX_RATE_BUCKETS) {
+    const oldestKey = map.keys().next().value
+    if (oldestKey !== undefined) map.delete(oldestKey)
+  }
+}
+
 const checkBucket = (map, key, maxEvents) => {
   const now = Date.now()
+  if (map.size >= MAX_RATE_BUCKETS) {
+    pruneOldBuckets(map, now)
+  }
   const timestamps = (map.get(key) || []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS)
   if (timestamps.length >= maxEvents) {
     map.set(key, timestamps)
@@ -86,6 +102,7 @@ const authenticateSocket = async (socket, next) => {
       const activeSession = await Session.exists({
         _id: decoded.sid,
         userId: customer._id,
+        expiresAt: { $gt: new Date() },
         ...principalTypeFilter('customer'),
       })
       if (!activeSession) {
@@ -113,6 +130,7 @@ const authenticateSocket = async (socket, next) => {
     const activeSession = await Session.exists({
       _id: decoded.sid,
       userId: user._id,
+      expiresAt: { $gt: new Date() },
       ...principalTypeFilter('user'),
     })
     if (!activeSession) {

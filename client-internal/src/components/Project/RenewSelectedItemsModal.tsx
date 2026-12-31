@@ -136,7 +136,7 @@ export function RenewSelectedItemsModal({
   return (
     <FormModal
       title={`Gia hạn ${items.length} gói đã chọn`}
-      description="Chọn thời lượng riêng cho từng gói. Các gói sẽ được thanh toán chung trên một hóa đơn."
+      description="Chọn thời lượng riêng cho từng gói. Hệ thống sẽ xuất chung một hóa đơn chờ thanh toán; gói chỉ được gia hạn sau khi hóa đơn được thanh toán."
       onClose={onClose}
       maxWidth="max-w-3xl"
       busy={loading}
@@ -279,7 +279,7 @@ export function RenewSelectedItemsModal({
             <span>Hủy</span>
           </button>
           <button type="submit" disabled={loading || !canSubmit} className="btn btn-primary text-sm">
-            {loading ? 'Đang gia hạn...' : `Xác nhận gia hạn (${items.length})`}
+            {loading ? 'Đang tạo hóa đơn...' : `Xuất hóa đơn gia hạn (${items.length})`}
           </button>
         </footer>
       </form>

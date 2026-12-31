@@ -51,3 +51,15 @@ export const PROJECT_STATUS_REASON_REQUIRED: Project['status'][] = ['PAUSED', 'C
 
 // --i dùng để so le animation thẻ (cùng cách với các trang khác)
 export const idx = (i: number) => ({ '--i': Math.min(i, 10) }) as CSSProperties
+
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000
+const getVnMonthKeyOfDate = (date: Date) =>
+  new Date(date.getTime() + VN_OFFSET_MS).toISOString().slice(0, 7)
+
+// So sánh tháng hoàn thành theo múi giờ Việt Nam (UTC+7) với tháng hiện tại
+export const isCompletedInPastVnMonth = (completedAt?: string | null) => {
+  if (!completedAt) return false
+  const parsed = new Date(completedAt)
+  if (Number.isNaN(parsed.getTime())) return false
+  return getVnMonthKeyOfDate(parsed) < getVnMonthKeyOfDate(new Date())
+}

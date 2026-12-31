@@ -19,8 +19,11 @@ import { customerDetailSchema } from '../schemas/forms'
 import { usePermissions } from '../hooks/usePermissions'
 import { useTicketConfig } from '../hooks/useTicketConfig'
 import { useMobileCreateAction } from '../hooks/useMobileCreateAction'
+import { useAuthStore } from '../stores/useAuthStore'
 import { useCustomerStore } from '../stores/useCustomerStore'
 import { useProjectStore } from '../stores/useProjectStore'
+import { buildSupportStaffIds } from '../utils/supportStaff'
+import { getProjectPermissions } from '../utils/projectPermissions'
 import type { Project, ProjectServiceItem } from '../types/project'
 
 type CustomerDetailValues = z.infer<typeof customerDetailSchema>
@@ -40,11 +43,14 @@ export function CustomerDetailPage() {
   const { id: customerId } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
+  const currentUser = useAuthStore((s) => s.user)
   const {
     canManageCustomers: canEdit,
     canDeleteCustomers: canDelete,
+    canViewAllCustomers: canAssignSupport,
     canManageCustomerAccounts,
     canCreateTickets,
+    canViewProjects,
   } = usePermissions()
 
   const {
@@ -81,8 +87,8 @@ export function CustomerDetailPage() {
   }, [customerId, fetchCustomerById])
 
   useEffect(() => {
-    fetchProjects()
-  }, [fetchProjects])
+    if (canViewProjects) fetchProjects()
+  }, [canViewProjects, fetchProjects])
 
   const customer = useMemo(
     () => customers.find((c) => c._id === customerId) || null,
@@ -102,6 +108,7 @@ export function CustomerDetailPage() {
     let revenue = 0
     let profit = 0
     for (const p of customerProjects) {
+      if (p.status === 'CANCELLED' || p.status === 'DRAFT') continue
       revenue += p.financials?.grandTotal ?? 0
       profit += getProjectProfit(p)
     }
@@ -112,16 +119,20 @@ export function CustomerDetailPage() {
 
   const saveCustomerInfo = async (values: CustomerDetailValues) => {
     if (!customer) return
+    const lockPortalEmail = Boolean(customer.username) && !canManageCustomerAccounts
     await updateCustomer(customer._id, {
       customerType: values.customerType,
       fullName: values.fullName,
       phone: values.phone,
-      email: values.email,
+      ...(lockPortalEmail ? {} : { email: values.email }),
       address: values.address.trim(),
       cccd: values.cccd,
       taxCode: values.taxCode,
       representativeName: values.representativeName,
       representativePhone: values.representativePhone,
+      ...(canAssignSupport && values.pmId && values.salesId
+        ? { supportStaffIds: buildSupportStaffIds(values.pmId, values.salesId) }
+        : {}),
     })
     if (!useCustomerStore.getState().error) setIsEditingInfo(false)
   }
@@ -258,7 +269,7 @@ export function CustomerDetailPage() {
 
       <CustomerProjectsSection
         projects={customerProjects}
-        canEdit={canEdit}
+        canEditProject={(project) => getProjectPermissions(project, currentUser).canEdit}
         onRenewItem={(projectId, item) =>
           setModalTarget({ type: 'renew', projectId, item })
         }

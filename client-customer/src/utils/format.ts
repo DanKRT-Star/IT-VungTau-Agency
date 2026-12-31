@@ -8,6 +8,22 @@ export const formatDate = (d?: Date | string | null) => {
   return date.toLocaleDateString('vi-VN')
 }
 
+export const formatDateTime = (d?: Date | string | null) => {
+  if (!d) return '-'
+  const date = d instanceof Date ? d : new Date(d)
+  if (Number.isNaN(date.getTime())) return '-'
+  return date.toLocaleString('vi-VN')
+}
+
+export const toLocalDateTimeInput = (iso?: string) => {
+  const date = iso ? new Date(iso) : new Date()
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`
+}
+
 export const unitLabel = (unit: 'MONTH' | 'YEAR') => (unit === 'YEAR' ? 'năm' : 'tháng')
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24

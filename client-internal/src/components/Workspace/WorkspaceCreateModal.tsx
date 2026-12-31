@@ -78,12 +78,14 @@ export function WorkspaceCreateModal({
   const pmOptions = useMemo(
     () =>
       staffAccounts
-        .filter((a) => a.isActive && a.permissions?.includes(PERM.projectLead))
+        .filter(
+          (a) => a.isActive && (a.canBeLead ?? a.permissions?.includes(PERM.projectLead) ?? false)
+        )
         .map((pm) => ({
           value: pm._id,
           label: pm.displayName,
-          subLabel: pm.email,
-          keywords: pm.username,
+          subLabel: pm.email || undefined,
+          keywords: pm.username || undefined,
         })),
     [staffAccounts]
   )
@@ -191,7 +193,7 @@ export function WorkspaceCreateModal({
               placeholder="Tìm Kĩ thuật phụ trách..."
               emptyOptionLabel={
                 projectId
-                  ? '-- Mặc định lấy PM của dự án --'
+                  ? '-- Mặc định lấy kĩ thuật phụ trách của dự án --'
                   : '-- Chưa gán Kĩ thuật phụ trách --'
               }
               options={pmOptions}

@@ -13,7 +13,11 @@ const syncMetaToBoard = (workspaceId: string, meta: WorkspaceMeta) => {
   useBoardStore.getState().setWorkspaceMeta(workspaceId, meta)
 }
 
+let workspaceGlobalResetEpoch = 0
+let latestWorkspaceListRequestId = 0
 let latestWorkspacePageRequestId = 0
+let latestMembersLoadingRequestId = 0
+const membersRequestIds = new Map<string, number>()
 
 // Không persist: dữ liệu phụ thuộc quyền của người đăng nhập nên luôn lấy mới từ server
 export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
@@ -30,7 +34,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   error: null,
 
   reset: () => {
-    latestWorkspacePageRequestId++
+    workspaceGlobalResetEpoch += 1
+    latestWorkspaceListRequestId += 1
+    latestWorkspacePageRequestId += 1
+    latestMembersLoadingRequestId += 1
+    membersRequestIds.clear()
     set({
       boards: [],
       paginatedBoards: [],
@@ -48,11 +56,15 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
 
   fetchWorkspace: async (projectId) => {
     const ownerId = useAuthStore.getState().user?._id ?? null
+    const epoch = workspaceGlobalResetEpoch
+    const requestId = ++latestWorkspaceListRequestId
     try {
       set({ loading: true, error: null })
       const boards = await workspaceService.fetchWorkspaces(projectId)
+      if (epoch !== workspaceGlobalResetEpoch || requestId !== latestWorkspaceListRequestId) return
       set({ boards, ownerId, loading: false })
     } catch (error) {
+      if (epoch !== workspaceGlobalResetEpoch || requestId !== latestWorkspaceListRequestId) return
       console.error('Lỗi xảy ra khi fetchWorkspace:', error)
       set({ loading: false, error: getApiErrorMessage(error, 'Lỗi tải workspace') })
     }
@@ -60,15 +72,16 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
 
   fetchWorkspacePage: async (params = {}) => {
     const ownerId = useAuthStore.getState().user?._id ?? null
+    const epoch = workspaceGlobalResetEpoch
     const requestId = ++latestWorkspacePageRequestId
     try {
       set({ listLoading: true, error: null, lastPageParams: params })
       const { data: paginatedBoards, pagination } =
         await workspaceService.fetchWorkspacesPage(params)
-      if (requestId !== latestWorkspacePageRequestId) return
+      if (epoch !== workspaceGlobalResetEpoch || requestId !== latestWorkspacePageRequestId) return
       set({ paginatedBoards, pagination, ownerId, listLoading: false })
     } catch (error) {
-      if (requestId !== latestWorkspacePageRequestId) return
+      if (epoch !== workspaceGlobalResetEpoch || requestId !== latestWorkspacePageRequestId) return
       console.error('Lỗi xảy ra khi fetchWorkspacePage:', error)
       set({ listLoading: false, error: getApiErrorMessage(error, 'Lỗi tải workspace') })
     }
@@ -235,17 +248,36 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   fetchMembers: async (workspaceId) => {
+    const epoch = workspaceGlobalResetEpoch
+    const loadingReqId = ++latestMembersLoadingRequestId
+    const reqId = (membersRequestIds.get(workspaceId) ?? 0) + 1
+    membersRequestIds.set(workspaceId, reqId)
     try {
       set({ loadingMembers: true, error: null })
       const members = await workspaceService.listMembers(workspaceId)
+      if (
+        epoch !== workspaceGlobalResetEpoch ||
+        membersRequestIds.get(workspaceId) !== reqId
+      ) {
+        return []
+      }
       set((state) => ({
         membersByWorkspace: { ...state.membersByWorkspace, [workspaceId]: members },
-        loadingMembers: false,
+        ...(loadingReqId === latestMembersLoadingRequestId ? { loadingMembers: false } : {}),
       }))
       return members
     } catch (error) {
+      if (
+        epoch !== workspaceGlobalResetEpoch ||
+        membersRequestIds.get(workspaceId) !== reqId
+      ) {
+        return []
+      }
       console.error('Lỗi xảy ra khi fetchMembers:', error)
-      set({ loadingMembers: false, error: getApiErrorMessage(error, 'Lỗi tải thành viên') })
+      set({
+        ...(loadingReqId === latestMembersLoadingRequestId ? { loadingMembers: false } : {}),
+        error: getApiErrorMessage(error, 'Lỗi tải thành viên'),
+      })
       return []
     }
   },

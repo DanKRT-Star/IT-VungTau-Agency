@@ -8,11 +8,12 @@ import CardComment from '#models/CardComment.js'
 import { fail, ok, send } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { parseDeadline } from '#utils/time.js'
-import { ORDER_STEP, ensureBoard } from '#utils/board.js'
-import { serializeCard, serializeComment } from '#utils/card.js'
+import { ORDER_STEP, ensureBoard } from '#domain/board.js'
+import { serializeCard, serializeComment } from '#domain/card.js'
 import { sanitizeDescription } from '#utils/richText.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { isManagerRole } from '#utils/workspaceAccess.js'
+import { isManagerRole } from '#domain/workspaceAccess.js'
+import { isDateInLockedKpiMonth } from '#services/kpiLockService.js'
 import { sameId } from '#utils/ids.js'
 import { emitWorkspaceEvent } from '#modules/realtime/socketHub.js'
 import { notifyUsers } from '#modules/notification/notificationService.js'
@@ -97,11 +98,12 @@ const logCardAction = async (req, action, summary, details) => {
 
 // Tập userId được phép gán vào thẻ / task: Lead + thành viên MEMBER đang hoạt động.
 // VIEWER (chỉ xem) và tài khoản bị khóa không được gán, nên cũng không thể thao tác trong thẻ.
-const getWorkspaceUserIds = async (workspaceId) => {
-  const members = await WorkspaceMember.find({ workspaceId, role: { $ne: 'VIEWER' } })
+const getWorkspaceUserIds = async (workspaceId, session = null) => {
+  const query = WorkspaceMember.find({ workspaceId, role: { $ne: 'VIEWER' } })
     .select('userId')
     .populate('userId', 'isActive')
-    .lean()
+  if (session) query.session(session)
+  const members = await query.lean()
   const ids = new Set()
   for (const member of members) {
     if (member.userId && member.userId.isActive !== false) ids.add(String(member.userId._id))
@@ -226,20 +228,25 @@ const createCard = handle(async (req, res) => {
     if (assignees.some((id) => !mongoose.isValidObjectId(id))) {
       return fail(res, StatusCodes.BAD_REQUEST, 'ID thành viên không hợp lệ')
     }
-    const allowedUserIds = await getWorkspaceUserIds(workspaceId)
-    if (assignees.some((id) => !allowedUserIds.has(id))) {
-      return fail(
-        res,
-        StatusCodes.BAD_REQUEST,
-        'Chỉ được gán thành viên đang hoạt động của workspace (không gồm người chỉ xem)'
-      )
-    }
   }
 
   const board = await ensureBoard(workspaceId, req.user?._id)
   let card
   let column
   await mongoose.connection.transaction(async (session) => {
+    // Khóa Workspace khi gán thành viên để tuần tự hóa với removeMember / hạ cấp VIEWER
+    if (isManager && assignees.length > 0) {
+      await Workspace.updateOne({ _id: workspaceId }, { $inc: { __v: 1 } }, { session })
+      const allowedUserIds = await getWorkspaceUserIds(workspaceId, session)
+      if (assignees.some((id) => !allowedUserIds.has(id))) {
+        throw Object.assign(
+          new Error(
+            'Chỉ được gán thành viên đang hoạt động của workspace (không gồm người chỉ xem)'
+          ),
+          { statusCode: StatusCodes.BAD_REQUEST }
+        )
+      }
+    }
     await Board.findOneAndUpdate({ _id: board._id }, { $inc: { __v: 1 } }, { session })
     const freshBoard = await Board.findById(board._id).session(session)
     column = freshBoard?.columns.id(columnId)
@@ -388,6 +395,7 @@ const updateCard = handle(async (req, res) => {
     }
   }
 
+  let addedIds = []
   if (Object.hasOwn(body, 'assignees')) {
     if (!Array.isArray(body.assignees)) {
       return fail(res, StatusCodes.BAD_REQUEST, 'Danh sách thành viên không hợp lệ')
@@ -399,17 +407,7 @@ const updateCard = handle(async (req, res) => {
     // Chỉ kiểm tra người mới thêm: người đã ở trong thẻ (kể cả đã bị khóa / chuyển sang chỉ xem)
     // không được chặn việc lưu các thay đổi khác của thẻ
     const currentIds = new Set((card.assignees || []).map(String))
-    const addedIds = uniqueIds.filter((id) => !currentIds.has(id))
-    if (addedIds.length > 0) {
-      const allowedUserIds = await getWorkspaceUserIds(workspaceId)
-      if (addedIds.some((id) => !allowedUserIds.has(id))) {
-        return fail(
-          res,
-          StatusCodes.BAD_REQUEST,
-          'Chỉ được gán thành viên đang hoạt động của workspace (không gồm người chỉ xem)'
-        )
-      }
-    }
+    addedIds = uniqueIds.filter((id) => !currentIds.has(id))
     const sameMembers =
       uniqueIds.length === currentIds.size && uniqueIds.every((id) => currentIds.has(id))
     if (!sameMembers) {
@@ -425,7 +423,23 @@ const updateCard = handle(async (req, res) => {
   }
 
   if (changes.length > 0) {
-    await card.save()
+    if (addedIds.length > 0) {
+      await mongoose.connection.transaction(async (session) => {
+        await Workspace.updateOne({ _id: workspaceId }, { $inc: { __v: 1 } }, { session })
+        const allowedUserIds = await getWorkspaceUserIds(workspaceId, session)
+        if (addedIds.some((id) => !allowedUserIds.has(id))) {
+          throw Object.assign(
+            new Error(
+              'Chỉ được gán thành viên đang hoạt động của workspace (không gồm người chỉ xem)'
+            ),
+            { statusCode: StatusCodes.BAD_REQUEST }
+          )
+        }
+        await card.save({ session })
+      })
+    } else {
+      await card.save()
+    }
     await logCardAction(req, 'BOARD_CARD_UPDATE', `Cập nhật thẻ "${card.title}"`, {
       cardId: card._id,
       changes,
@@ -458,49 +472,127 @@ const moveCard = handle(async (req, res) => {
 
   const workspaceId = req.workspaceAccess.workspaceId
   const board = await ensureBoard(workspaceId, req.user?._id)
-  const targetColumn = board.columns.id(targetColumnId)
-  if (!targetColumn) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy cột đích')
-
-  const card = await Card.findOne({ _id: cardId, workspaceId, boardId: board._id })
-  if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
-
-  const sourceColumn = board.columns.id(card.columnId)
-
   const isManager = isManagerRole(req.workspaceAccess.role)
-  if (!isManager) {
-    if (isViewerMember(req) || !canInteractWithCard(req, card)) {
-      return fail(res, StatusCodes.FORBIDDEN, 'Bạn phải được gán vào thẻ này mới có thể di chuyển')
-    }
-    if (targetColumn.isDone) {
-      return fail(
-        res,
-        StatusCodes.FORBIDDEN,
-        'Chỉ PM hoặc quản trị viên mới được chuyển thẻ sang cột hoàn thành'
-      )
-    }
-    if (sourceColumn?.isDone) {
-      return fail(
-        res,
-        StatusCodes.FORBIDDEN,
-        'Thẻ đã hoàn thành, chỉ PM hoặc quản trị viên mới được chuyển ra khỏi cột hoàn thành'
-      )
-    }
-  }
+  const isAdmin = req.workspaceAccess.role === 'ADMIN'
+  const moveReason =
+    typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
+  const now = new Date()
 
-  // Khóa ghi Board trong transaction để các lần kéo thẻ song song không ghi đè thứ tự / kéo ngược thẻ anh em
+  let movedCardId = null
+  let movedCardTitle = ''
+  let fromColumnId = null
+  let fromColumnName = '?'
+  let toColumnId = null
+  let toColumnName = ''
+
+  // Khóa ghi Board trong transaction và đọc lại freshBoard / freshTargetColumn / freshCard để chống stale read & write-skew
   await mongoose.connection.transaction(async (session) => {
-    await Board.findOneAndUpdate({ _id: board._id }, { $inc: { __v: 1 } }, { session })
-    const freshCard = await Card.findOne({ _id: card._id, workspaceId, archivedAt: null }).session(
-      session
+    const freshBoard = await Board.findOneAndUpdate(
+      { _id: board._id },
+      { $inc: { __v: 1 } },
+      { session, returnDocument: 'after' }
     )
+    const freshTargetColumn = freshBoard?.columns.id(targetColumnId)
+    if (!freshTargetColumn) {
+      throw Object.assign(new Error('Không tìm thấy cột đích'), {
+        statusCode: StatusCodes.NOT_FOUND,
+      })
+    }
+
+    const freshCard = await Card.findOne({
+      _id: cardId,
+      workspaceId,
+      boardId: freshBoard._id,
+      archivedAt: null,
+    }).session(session)
     if (!freshCard) {
       throw Object.assign(new Error('Không tìm thấy thẻ công việc'), {
         statusCode: StatusCodes.NOT_FOUND,
       })
     }
+
+    const freshSourceColumn = freshBoard.columns.id(freshCard.columnId)
+    if (!isManager) {
+      if (isViewerMember(req) || !canInteractWithCard(req, freshCard)) {
+        throw Object.assign(new Error('Bạn phải được gán vào thẻ này mới có thể di chuyển'), {
+          statusCode: StatusCodes.FORBIDDEN,
+        })
+      }
+      if (freshTargetColumn.isDone) {
+        throw Object.assign(
+          new Error('Chỉ PM hoặc quản trị viên mới được chuyển thẻ sang cột hoàn thành'),
+          { statusCode: StatusCodes.FORBIDDEN }
+        )
+      }
+      if (freshSourceColumn?.isDone) {
+        throw Object.assign(
+          new Error(
+            'Thẻ đã hoàn thành, chỉ PM hoặc quản trị viên mới được chuyển ra khỏi cột hoàn thành'
+          ),
+          { statusCode: StatusCodes.FORBIDDEN }
+        )
+      }
+    }
+
+    const wasDone = !!freshSourceColumn?.isDone
+    let completionUpdate = null
+    if (freshTargetColumn.isDone && (!wasDone || !freshCard.completedAt)) {
+      const prev = freshCard.previousCompletion
+      completionUpdate = prev?.completedAt
+        ? {
+            completedAt: prev.completedAt,
+            completedBy: prev.completedBy ?? req.user._id,
+            completedAssignees: Array.isArray(prev.completedAssignees)
+              ? prev.completedAssignees
+              : [...freshCard.assignees],
+            previousCompletion: null,
+          }
+        : {
+            completedAt: now,
+            completedBy: req.user._id,
+            completedAssignees: [...freshCard.assignees],
+            previousCompletion: null,
+          }
+    } else if (!freshTargetColumn.isDone && (wasDone || freshCard.completedAt)) {
+      if (
+        freshCard.completedAt &&
+        (await isDateInLockedKpiMonth(freshCard.completedAt, { now, session }))
+      ) {
+        if (!isAdmin) {
+          throw Object.assign(
+            new Error(
+              'Thẻ đã hoàn thành thuộc tháng trước hoặc tháng đã chốt KPI, chỉ quản trị viên được di chuyển ra khỏi cột hoàn thành'
+            ),
+            { statusCode: StatusCodes.FORBIDDEN }
+          )
+        }
+        if (!moveReason) {
+          throw Object.assign(
+            new Error(
+              'Vui lòng nhập lý do khi di chuyển thẻ đã hoàn thành thuộc tháng trước hoặc tháng đã chốt KPI'
+            ),
+            { statusCode: StatusCodes.BAD_REQUEST }
+          )
+        }
+      }
+      // Giữ previousCompletion khi rời cột done để updateCard/deleteCard không bị lách khóa KPI
+      completionUpdate = {
+        completedAt: null,
+        completedBy: null,
+        completedAssignees: [],
+        previousCompletion: freshCard.completedAt
+          ? {
+              completedAt: freshCard.completedAt,
+              completedBy: freshCard.completedBy,
+              completedAssignees: freshCard.completedAssignees,
+            }
+          : freshCard.previousCompletion,
+      }
+    }
+
     const siblingCards = await Card.find({
-      boardId: board._id,
-      columnId: targetColumn._id,
+      boardId: freshBoard._id,
+      columnId: freshTargetColumn._id,
       _id: { $ne: freshCard._id },
       archivedAt: null,
     })
@@ -514,29 +606,16 @@ const moveCard = handle(async (req, res) => {
 
     siblingCards.splice(insertAt, 0, freshCard)
 
-    const freshSourceColumn = board.columns.id(freshCard.columnId)
-    const wasDone = !!freshSourceColumn?.isDone
-    let completion = null
-    if (targetColumn.isDone && (!wasDone || !freshCard.completedAt)) {
-      completion = {
-        completedAt: new Date(),
-        completedBy: req.user._id,
-        completedAssignees: [...freshCard.assignees],
-      }
-    } else if (!targetColumn.isDone && (wasDone || freshCard.completedAt)) {
-      completion = { completedAt: null, completedBy: null, completedAssignees: [] }
-    }
-
     await Card.bulkWrite(
       siblingCards.map((item, idx) => ({
         updateOne: {
           filter: { _id: item._id, archivedAt: null },
           update: {
             $set: {
-              columnId: targetColumn._id,
+              columnId: freshTargetColumn._id,
               order: (idx + 1) * ORDER_STEP,
-              ...(completion && String(item._id) === String(freshCard._id)
-                ? { ...completion, previousCompletion: null }
+              ...(completionUpdate && String(item._id) === String(freshCard._id)
+                ? completionUpdate
                 : {}),
             },
           },
@@ -544,33 +623,40 @@ const moveCard = handle(async (req, res) => {
       })),
       { session }
     )
-    card.columnId = targetColumn._id
+
+    movedCardId = freshCard._id
+    movedCardTitle = freshCard.title
+    fromColumnId = freshSourceColumn?._id ?? null
+    fromColumnName = freshSourceColumn?.name || '?'
+    toColumnId = freshTargetColumn._id
+    toColumnName = freshTargetColumn.name
   })
 
-  if (String(sourceColumn?._id) !== String(targetColumn._id)) {
+  if (String(fromColumnId) !== String(toColumnId)) {
     await logCardAction(
       req,
       'BOARD_CARD_MOVE',
-      `Chuyển thẻ "${card.title}" từ "${sourceColumn?.name || '?'}" sang "${targetColumn.name}"`,
+      `Chuyển thẻ "${movedCardTitle}" từ "${fromColumnName}" sang "${toColumnName}"`,
       {
-        cardId: card._id,
-        fromColumnId: sourceColumn?._id,
-        toColumnId: targetColumn._id,
+        cardId: movedCardId,
+        fromColumnId,
+        toColumnId,
+        ...(moveReason ? { reason: moveReason } : {}),
       }
     )
   }
 
   emitWorkspaceEvent(workspaceId, 'card:moved', {
     ...actorOf(req),
-    cardId: String(card._id),
-    targetColumnId: String(targetColumn._id),
+    cardId: String(movedCardId),
+    targetColumnId: String(toColumnId),
     summary:
-      String(sourceColumn?._id) !== String(targetColumn._id)
-        ? `đã chuyển thẻ "${card.title}" sang "${targetColumn.name}"`
-        : `đã sắp xếp lại thẻ "${card.title}"`,
+      String(fromColumnId) !== String(toColumnId)
+        ? `đã chuyển thẻ "${movedCardTitle}" sang "${toColumnName}"`
+        : `đã sắp xếp lại thẻ "${movedCardTitle}"`,
   })
 
-  return respondWithCard(res, card._id, workspaceId)
+  return respondWithCard(res, movedCardId, workspaceId)
 })
 
 // DELETE /workspace/:id/board/cards/:cardId
@@ -585,7 +671,12 @@ const deleteCard = handle(async (req, res) => {
   const card = await Card.findOne({ _id: cardId, workspaceId })
   if (!card) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy thẻ công việc')
 
-  if (card.completedAt || card.archivedTasks.length > 0 || card.tasks.some((task) => task.completedAt)) {
+  if (
+    card.completedAt ||
+    card.previousCompletion?.completedAt ||
+    card.archivedTasks.length > 0 ||
+    card.tasks.some((task) => task.completedAt)
+  ) {
     // Đã có công việc hoàn thành: chỉ ẩn thẻ, KPI quá khứ giữ nguyên
     await Card.updateOne({ _id: card._id }, { $set: { archivedAt: new Date() } }, { timestamps: false })
   } else {
@@ -728,6 +819,18 @@ const updateCardTask = handle(async (req, res) => {
     if (task.isDone && !body.isDone && !isManager && creditedId && !sameId(creditedId, req.user._id)) {
       return fail(res, StatusCodes.FORBIDDEN, 'Chỉ người làm task, PM hoặc quản trị viên được bỏ hoàn thành')
     }
+    if (
+      task.isDone &&
+      !body.isDone &&
+      req.workspaceAccess.role !== 'ADMIN' &&
+      (await isDateInLockedKpiMonth(task.completedAt))
+    ) {
+      return fail(
+        res,
+        StatusCodes.FORBIDDEN,
+        'Task đã hoàn thành thuộc tháng trước hoặc tháng đã chốt KPI, chỉ quản trị viên được bỏ hoàn thành'
+      )
+    }
     // Chỉ ghi mốc khi trạng thái thực sự đổi (gửi lại cùng giá trị không làm mất mốc cũ)
     if (task.isDone !== body.isDone) {
       task.isDone = body.isDone
@@ -809,7 +912,7 @@ const deleteCardTask = handle(async (req, res) => {
   const isManager = isManagerRole(workspaceRole)
   const isCreator = sameId(task.createdBy, req.user._id)
 
-  if (!isManager && !isCreator) {
+  if (!isManager && (!isCreator || !cardHasAssignee(card, req.user._id))) {
     return fail(res, StatusCodes.FORBIDDEN, 'Bạn không có quyền xóa task này')
   }
 

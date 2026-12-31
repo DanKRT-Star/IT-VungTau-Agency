@@ -6,14 +6,14 @@ import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
 import User from '#models/User.js'
-import { canManageProject } from '#utils/projectAccess.js'
-import { hasPermission } from '#utils/permissions.js'
+import { canManageProject } from '#domain/projectAccess.js'
+import { hasPermission } from '#domain/permissions.js'
 import {
   getWorkspaceScope,
   resolveWorkspaceRole,
   canManageWorkspace,
-} from '#utils/workspaceAccess.js'
-import { ensureBoard, serializeBoard } from '#utils/board.js'
+} from '#domain/workspaceAccess.js'
+import { ensureBoard, serializeBoard } from '#domain/board.js'
 import { sameId } from '#utils/ids.js'
 import { fail, ok, okPaged } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
@@ -28,9 +28,11 @@ import {
   readSearchQuery,
 } from '#utils/pagination.js'
 import {
+  closeWorkspaceProjectLink,
   createWorkspaceWithLead,
   deleteWorkspaceCascade,
   linkedProjectPopulate,
+  openWorkspaceProjectLink,
   serializeLinkedProject,
   loadWorkspaceMeta,
   ensureProjectLeadMember,
@@ -552,10 +554,26 @@ const linkProject = handle(async (req, res) => {
     return respondWithMeta(req, res, workspaceId, role)
   }
 
-  const previousProjectId = workspace.projectId
-  if (previousProjectId && !workspace.formerProjectId) {
-    workspace.formerProjectId = previousProjectId
+  if (workspace.projectId) {
+    const currentProject = await Project.findOne({ _id: workspace.projectId, archivedAt: null })
+      .select('leadId')
+      .lean()
+    const canManageCurrent =
+      !currentProject ||
+      canManageProject(req.user, Boolean(currentProject.leadId) && sameId(currentProject.leadId, req.user._id))
+    if (!canManageCurrent) {
+      return fail(
+        res,
+        StatusCodes.FORBIDDEN,
+        'Bạn không có quyền gỡ liên kết dự án hiện tại của workspace này'
+      )
+    }
   }
+
+  const previousProjectId = workspace.projectId
+  const now = new Date()
+  closeWorkspaceProjectLink(workspace, now)
+  openWorkspaceProjectLink(workspace, check.project._id, now)
   workspace.projectId = check.project._id
   try {
     await workspace.save()
@@ -603,10 +621,21 @@ const unlinkProject = handle(async (req, res) => {
   if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
 
   if (workspace.projectId) {
-    const previousProjectId = workspace.projectId
-    if (!workspace.formerProjectId) {
-      workspace.formerProjectId = previousProjectId
+    const currentProject = await Project.findOne({ _id: workspace.projectId, archivedAt: null })
+      .select('leadId')
+      .lean()
+    const canManageCurrent =
+      !currentProject ||
+      canManageProject(req.user, Boolean(currentProject.leadId) && sameId(currentProject.leadId, req.user._id))
+    if (!canManageCurrent) {
+      return fail(
+        res,
+        StatusCodes.FORBIDDEN,
+        'Bạn không có quyền gỡ liên kết dự án hiện tại của workspace này'
+      )
     }
+    const previousProjectId = workspace.projectId
+    closeWorkspaceProjectLink(workspace, new Date())
     workspace.projectId = null
     await workspace.save()
 

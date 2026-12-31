@@ -170,7 +170,7 @@ export function CreateCardModal({
           </div>
           ) : (
             <p className="self-end rounded-xl bg-surface/60 p-3 text-xs text-fg-muted">
-              Thẻ sẽ tự gán cho bạn. PM có thể thêm người khác sau.
+              Thẻ sẽ tự gán cho bạn. Kĩ thuật phụ trách có thể thêm người khác sau.
             </p>
           )}
         </div>

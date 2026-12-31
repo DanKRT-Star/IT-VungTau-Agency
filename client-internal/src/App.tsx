@@ -10,14 +10,14 @@ import { connectInternalSocket, disconnectInternalSocket } from './services/sock
 import { hasPermission, PERM } from './utils/permissions'
 
 export function App() {
-  const accessToken = useAuthStore((state) => state.accessToken)
+  const isAuthenticated = useAuthStore((state) => Boolean(state.accessToken))
   // Chỉ tài khoản có quyền presence.track mới được ghi nhận thời gian làm việc
   const tracksPresence = useAuthStore((state) =>
     hasPermission(state.user, PERM.presenceTrack)
   )
 
   useEffect(() => {
-    if (accessToken) {
+    if (isAuthenticated) {
       connectInternalSocket()
     } else {
       disconnectInternalSocket()
@@ -25,10 +25,10 @@ export function App() {
     return () => {
       disconnectInternalSocket()
     }
-  }, [accessToken])
+  }, [isAuthenticated])
 
   useEffect(() => {
-    if (!accessToken || !tracksPresence) return
+    if (!isAuthenticated || !tracksPresence) return
 
     let lastHeartbeatAt = 0
     let heartbeatInFlight = false
@@ -62,11 +62,14 @@ export function App() {
     return () => {
       activityEvents.forEach((eventName) => window.removeEventListener(eventName, heartbeat))
     }
-  }, [accessToken, tracksPresence])
+  }, [isAuthenticated, tracksPresence])
 
   return (
     <TooltipProvider delay={0}>
-      <SidebarProvider style={{ '--sidebar-width-icon': '4.5rem' } as CSSProperties}>
+      <SidebarProvider
+        defaultOpen={typeof window !== 'undefined' ? window.innerWidth >= 1024 : true}
+        style={{ '--sidebar-width-icon': '4.5rem' } as CSSProperties}
+      >
         <div className="relative flex min-h-screen w-full flex-col">
           <AppNavbar />
           <main className="relative z-0 min-w-0 flex-1 p-4 pb-28 md:p-6">

@@ -50,7 +50,7 @@ export function SupporterCreateModal({ onClose }: Props) {
           <label className="label">Vai trò</label>
           <select {...register('role')} className="field">
             <option value="">-- Chọn vai trò --</option>
-            <option value="pm">PM</option>
+            <option value="pm">Kĩ thuật</option>
             <option value="sales">Kinh doanh</option>
           </select>
           {errors.role && <p className="mt-1 text-xs text-danger">{errors.role.message}</p>}

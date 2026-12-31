@@ -227,8 +227,8 @@ export function ProjectDetailPage() {
           className="alert-warning flex flex-wrap items-center justify-between gap-3"
         >
           <span>
-            Dự án đang <strong>chờ thanh toán</strong>. Xác nhận đã thu tiền tất cả hóa đơn chưa
-            thanh toán của dự án để tự động chuyển sang trạng thái <strong>Đang hoạt động</strong>.
+            Dự án đang <strong>chờ thanh toán</strong>. Xác nhận đã thu tiền hóa đơn ban đầu để
+            tự động kích hoạt dự án, bắt đầu tính hạn các gói dịch vụ và mở chức năng thêm / gia hạn gói.
           </span>
           <Link to="/invoices" className="gap-1.5 btn btn-soft shrink-0 text-xs">
             <span>Đi tới Hóa đơn</span>
@@ -257,7 +257,7 @@ export function ProjectDetailPage() {
         <ProjectServiceItemsCard
           items={project.serviceItems || []}
           canEdit={canEdit}
-          canAddItems={canEdit && project.status !== 'CANCELLED'}
+          canAddItems={canEdit && project.status !== 'CANCELLED' && project.status !== 'DRAFT'}
           selectedItemIds={selectedItemIds}
           onAddItems={() => setIsAddingItems(true)}
           onToggleItem={toggleSelectedItem}

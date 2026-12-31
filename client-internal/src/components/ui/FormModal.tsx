@@ -1,6 +1,7 @@
 import { X as IconX } from 'lucide-react'
-import { useEffect, useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useDialogFocus } from '../../hooks/useDialogFocus'
 
 interface Props {
   title: string
@@ -29,6 +30,8 @@ export function FormModal({
   busy = false,
 }: Props) {
   const titleId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialogRef, true)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -46,10 +49,12 @@ return createPortal(
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`modal-panel modal-panel-animate flex max-h-[90vh] w-full ${maxWidth} flex-col rounded-2xl border border-line bg-surface p-6 shadow-2xl shadow-overlay/40`}
+        tabIndex={-1}
+        className={`modal-panel modal-panel-animate flex max-h-[90dvh] w-full ${maxWidth} flex-col rounded-2xl border border-line bg-surface p-6 shadow-2xl shadow-overlay/40`}
       >
         <div className="mb-4 flex shrink-0 items-start justify-between gap-4 border-b border-line pb-3">
           <div className="min-w-0">

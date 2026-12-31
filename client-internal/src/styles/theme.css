@@ -10,12 +10,12 @@
   --t-fg: #151823;
   --t-fg-soft: #3d4354;
   --t-fg-muted: #646b7d;
-  --t-primary: #16a34a;
-  --t-primary-hover: #15803d;
-  --t-success: #16a34a;
-  --t-success-hover: #15803d;
-  --t-warning: #f97316;
-  --t-warning-hover: #ea580c;
+  --t-primary: #15803d;
+  --t-primary-hover: #166534;
+  --t-success: #15803d;
+  --t-success-hover: #166534;
+  --t-warning: #c2410c;
+  --t-warning-hover: #9a3412;
   --t-danger: #c5303c;
   --t-danger-hover: #a42430;
   --t-special: #7c3aad;
@@ -74,7 +74,7 @@
   --border: var(--t-line);
   --input: var(--t-line);
   --ring: var(--t-primary);
-  --chart-1: var(--t-warning);
+  --chart-1: var(--t-primary);
   --chart-2: var(--t-success);
   --chart-3: var(--t-warning);
   --chart-4: var(--t-special);

@@ -33,7 +33,9 @@ export function ProjectServiceItemsCard({
   onUndoSelectedCancels,
 }: Props) {
   const selectedItems = items.filter((item) => item._id && selectedItemIds.includes(item._id))
-  const renewableSelectedItems = selectedItems.filter((item) => item.status !== 'CANCELLED')
+  const renewableSelectedItems = selectedItems.filter(
+    (item) => item.status !== 'CANCELLED' && item.status !== 'PENDING_PAYMENT'
+  )
   const cancelableSelectedItems = selectedItems.filter(canCancelItem)
   const undoableSelectedItems = selectedItems.filter(
     (item) => isRunning(item) && item.cancelAtEnd

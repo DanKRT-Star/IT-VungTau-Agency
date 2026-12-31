@@ -44,6 +44,7 @@ const customerSchema = new mongoose.Schema(
     },
     hashedPassword: { type: String, select: false },
     portalEnabled: { type: Boolean, default: false },
+    twoFactorEnabled: { type: Boolean, default: true },
     mustChangePassword: { type: Boolean, default: false },
     lastLoginAt: { type: Date, default: null },
 
@@ -113,8 +114,22 @@ customerSchema.index(
 customerSchema.index({ createdAt: -1, _id: -1 })
 customerSchema.index({ customerType: 1, createdAt: -1, _id: -1 })
 customerSchema.index({ supportStaffIds: 1, createdAt: -1, _id: -1 })
-customerSchema.index({ cccd: 1 }, { sparse: true })
-customerSchema.index({ taxCode: 1 }, { sparse: true })
+customerSchema.index(
+  { cccd: 1 },
+  {
+    name: 'cccd_unique_string',
+    unique: true,
+    partialFilterExpression: { cccd: { $type: 'string', $gt: '' } },
+  }
+)
+customerSchema.index(
+  { taxCode: 1 },
+  {
+    name: 'taxCode_unique_string',
+    unique: true,
+    partialFilterExpression: { taxCode: { $type: 'string', $gt: '' } },
+  }
+)
 
 const Customer = mongoose.model('Customer', customerSchema)
 

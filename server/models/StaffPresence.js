@@ -13,6 +13,7 @@ const staffPresenceSchema = new mongoose.Schema(
 )
 
 staffPresenceSchema.index({ userId: 1, startedAt: -1 })
+staffPresenceSchema.index({ userId: 1, startedAt: 1, endedAt: 1 })
 staffPresenceSchema.index(
   { authSessionId: 1 },
   { unique: true, partialFilterExpression: { endedAt: null } }

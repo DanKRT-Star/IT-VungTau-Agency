@@ -54,7 +54,7 @@ function SupporterEditForm({ supporter, onClose }: EditFormProps) {
               <input type="hidden" {...register('role')} />
               <input
                 disabled
-                value={supporter.role === 'pm' ? 'PM' : 'Kinh doanh'}
+                value={supporter.role === 'pm' ? 'Kĩ thuật' : 'Kinh doanh'}
                 className="field"
               />
               <p className="mt-1 text-xs text-fg-muted">
@@ -64,7 +64,7 @@ function SupporterEditForm({ supporter, onClose }: EditFormProps) {
           ) : (
             <select {...register('role')} className="field">
               <option value="">-- Chọn vai trò --</option>
-              <option value="pm">PM</option>
+              <option value="pm">Kĩ thuật</option>
               <option value="sales">Kinh doanh</option>
             </select>
           )}

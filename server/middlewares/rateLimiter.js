@@ -171,3 +171,145 @@ export const chatSendLimiter = rateLimit({
   handler: (req, res) =>
     fail(res, StatusCodes.TOO_MANY_REQUESTS, 'Bạn gửi tin quá nhanh, vui lòng chờ vài giây.'),
 })
+
+// Giới hạn chặt các endpoint yêu cầu nhập lại mật khẩu hiện tại (đổi mật khẩu, tắt 2FA)
+export const PASSWORD_CHECK_MAX_FAILS_PER_USER = 10
+
+export const passwordCheckLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: PASSWORD_CHECK_MAX_FAILS_PER_USER,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: userKey,
+  handler: (req, res) =>
+    fail(
+      res,
+      StatusCodes.TOO_MANY_REQUESTS,
+      'Nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau 15 phút.'
+    ),
+})
+
+// ---------------------------------------------------------------------------
+// Bộ đếm trong bộ nhớ cho phát hành OTP (chặn lách cooldown/resend qua /signin)
+// và khóa nhập sai OTP theo tài khoản (độc lập với challengeToken).
+// ---------------------------------------------------------------------------
+export const OTP_ISSUE_MAX_PER_ACCOUNT = 5
+export const OTP_ISSUE_MAX_PER_IP = 20
+export const OTP_VERIFY_MAX_FAILS_PER_ACCOUNT = 10
+const MAX_OTP_BUCKETS = 10_000
+
+const otpIssueAccountBuckets = new Map()
+const otpIssueIpBuckets = new Map()
+const otpVerifyAccountBuckets = new Map()
+
+const pruneBuckets = (map, now, windowMs) => {
+  if (map.size < MAX_OTP_BUCKETS) return
+  for (const [key, entry] of map.entries()) {
+    if (now - entry.windowStart >= windowMs) {
+      map.delete(key)
+    }
+  }
+  if (map.size >= MAX_OTP_BUCKETS) {
+    const oldestKey = map.keys().next().value
+    if (oldestKey !== undefined) map.delete(oldestKey)
+  }
+}
+
+const getActiveBucket = (map, key, now, windowMs) => {
+  const entry = map.get(key)
+  if (!entry || now - entry.windowStart >= windowMs) {
+    return null
+  }
+  return entry
+}
+
+export const consumeOtpIssueLimit = ({
+  principalType,
+  userId,
+  ip,
+  cooldownMs = 0,
+  now = Date.now(),
+}) => {
+  const acctKey = `${principalType}|${String(userId)}`
+  const ipKey = ipKeyGenerator(ip || 'unknown')
+  const acctBucket = getActiveBucket(otpIssueAccountBuckets, acctKey, now, WINDOW_MS)
+  const ipBucket = getActiveBucket(otpIssueIpBuckets, ipKey, now, WINDOW_MS)
+
+  if (acctBucket && cooldownMs > 0 && acctBucket.lastIssuedAt) {
+    const remainingMs = acctBucket.lastIssuedAt + cooldownMs - now
+    if (remainingMs > 0) {
+      return {
+        ok: false,
+        retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)),
+        reason: 'cooldown',
+      }
+    }
+  }
+  if (acctBucket && acctBucket.count >= OTP_ISSUE_MAX_PER_ACCOUNT) {
+    return {
+      ok: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((acctBucket.windowStart + WINDOW_MS - now) / 1000)),
+      reason: 'account_limit',
+    }
+  }
+  if (ipBucket && ipBucket.count >= OTP_ISSUE_MAX_PER_IP) {
+    return {
+      ok: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((ipBucket.windowStart + WINDOW_MS - now) / 1000)),
+      reason: 'ip_limit',
+    }
+  }
+
+  pruneBuckets(otpIssueAccountBuckets, now, WINDOW_MS)
+  pruneBuckets(otpIssueIpBuckets, now, WINDOW_MS)
+
+  const prevAcctLastIssuedAt = acctBucket?.lastIssuedAt ?? null
+  const nextAcct = acctBucket
+    ? { ...acctBucket, count: acctBucket.count + 1, lastIssuedAt: now }
+    : { windowStart: now, count: 1, lastIssuedAt: now }
+  const nextIp = ipBucket
+    ? { ...ipBucket, count: ipBucket.count + 1 }
+    : { windowStart: now, count: 1 }
+
+  otpIssueAccountBuckets.set(acctKey, nextAcct)
+  otpIssueIpBuckets.set(ipKey, nextIp)
+
+  return {
+    ok: true,
+    refund: () => {
+      const curAcct = otpIssueAccountBuckets.get(acctKey)
+      if (curAcct && curAcct.windowStart === nextAcct.windowStart) {
+        if (curAcct.count <= 1) otpIssueAccountBuckets.delete(acctKey)
+        else {
+          curAcct.count -= 1
+          if (curAcct.lastIssuedAt === now) curAcct.lastIssuedAt = prevAcctLastIssuedAt
+        }
+      }
+      const curIp = otpIssueIpBuckets.get(ipKey)
+      if (curIp && curIp.windowStart === nextIp.windowStart) {
+        if (curIp.count <= 1) otpIssueIpBuckets.delete(ipKey)
+        else curIp.count -= 1
+      }
+    },
+  }
+}
+
+export const isOtpVerifyAccountBlocked = (principalType, userId, now = Date.now()) => {
+  const key = `${principalType}|${String(userId)}`
+  const bucket = getActiveBucket(otpVerifyAccountBuckets, key, now, WINDOW_MS)
+  return Boolean(bucket && bucket.count >= OTP_VERIFY_MAX_FAILS_PER_ACCOUNT)
+}
+
+export const recordOtpVerifyAccountFailure = (principalType, userId, now = Date.now()) => {
+  const key = `${principalType}|${String(userId)}`
+  pruneBuckets(otpVerifyAccountBuckets, now, WINDOW_MS)
+  const bucket = getActiveBucket(otpVerifyAccountBuckets, key, now, WINDOW_MS)
+  const next = bucket ? { ...bucket, count: bucket.count + 1 } : { windowStart: now, count: 1 }
+  otpVerifyAccountBuckets.set(key, next)
+  return next.count
+}
+
+export const clearOtpVerifyAccountFailures = (principalType, userId) => {
+  otpVerifyAccountBuckets.delete(`${principalType}|${String(userId)}`)
+}

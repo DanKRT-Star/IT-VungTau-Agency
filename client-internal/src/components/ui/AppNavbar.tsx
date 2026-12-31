@@ -6,7 +6,6 @@ import { Separator } from './separator'
 import { NAV_ITEMS } from '../../configs/nav'
 import { useTheme } from '../../hooks/useTheme'
 import { useAuthStore } from '../../stores/useAuthStore'
-import { resetAllStores } from '../../stores/resetAllStores'
 import { NotificationBell } from '../Notification/NotificationBell'
 import { FullscreenButton } from './FullscreenButton'
 import { GlobalSearch } from './GlobalSearch'
@@ -20,8 +19,6 @@ export function AppNavbar() {
 
   const handleSignOut = async () => {
     await useAuthStore.getState().signOut()
-    // xóa toàn bộ dữ liệu của người trước (kể cả khóa localStorage cũ)
-    resetAllStores()
     navigate('/login', { replace: true })
   }
 
@@ -31,9 +28,9 @@ export function AppNavbar() {
       <SidebarTrigger className="hidden text-fg-soft hover:bg-hover hover:text-fg md:inline-flex" />
       <Separator orientation="vertical" className="mr-1 hidden h-full bg-hover sm:mr-2 md:block" />
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg md:max-w-52 md:flex-none md:shrink-0">
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold text-fg md:max-w-52 md:flex-none md:shrink-0">
           {title}
-        </h1>
+        </p>
         <GlobalSearch />
       </div>
       {/* Một hàng cố định, không xuống dòng; nút icon vuông cho gọn trên điện thoại */}

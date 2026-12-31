@@ -23,9 +23,9 @@ const boardSchema = new mongoose.Schema(
     columns: { type: [columnSchema], default: [] },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 )
 
 const Board = mongoose.model('Board', boardSchema)
 
-export default Board
+export default Board

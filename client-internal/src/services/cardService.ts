@@ -48,7 +48,7 @@ export const cardService = {
   moveCard: async (
     workspaceId: string,
     cardId: string,
-    payload: { targetColumnId: string; targetIndex?: number }
+    payload: { targetColumnId: string; targetIndex?: number; reason?: string }
   ): Promise<BoardCardItem> => {
     const res = await api.patch(`/workspace/${workspaceId}/board/cards/${cardId}/move`, payload)
     return res.data.data

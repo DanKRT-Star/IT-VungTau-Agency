@@ -12,12 +12,12 @@ import {
   addVat,
   createRenewalEvent,
   serviceCycleAmounts,
-} from '#utils/financials.js'
-import { getActiveEventsFilter, getActiveProjectEvents } from '#utils/ledger.js'
-import { pickRenewalPricing } from '#utils/renewalPricing.js'
+} from '#domain/financials.js'
+import { getActiveProjectEvents, queryActiveEvents } from '#domain/ledger.js'
+import { pickRenewalPricing } from '#domain/renewalPricing.js'
 import { toIdString } from '#utils/ids.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
-import { calculateEndDate } from '#utils/serviceDates.js'
+import { calculateEndDate } from '#domain/serviceDates.js'
 import { formatVnDateKey } from '#utils/time.js'
 import { fail } from '#utils/response.js'
 import { MAX_RENEW_DURATION } from '#utils/constants.js'
@@ -329,10 +329,18 @@ export const loadActiveLedgerByProject = async (projectIds = []) => {
   const byProject = new Map()
   if (projectIds.length === 0) return byProject
 
-  const filter = await getActiveEventsFilter({ projectId: { $in: projectIds } })
-  const events = await FinancialEvent.find(filter)
-    .select('projectId eventType isInitial serviceItemId lines')
-    .lean()
+  const events = await queryActiveEvents(
+    { projectId: { $in: projectIds } },
+    {
+      projection: {
+        projectId: 1,
+        eventType: 1,
+        isInitial: 1,
+        serviceItemId: 1,
+        lines: 1,
+      },
+    }
+  )
   for (const event of events) {
     const key = String(event.projectId)
     if (!byProject.has(key)) byProject.set(key, [])
@@ -382,7 +390,7 @@ export const getProjectMembersList = async (projectId, { includeEmail = true } =
 }
 
 // Trả về dự án đã populate; financials nằm trong data (và lặp ở ngoài để tương thích FE cũ)
-export const respondWithProject = async (res, projectId, status = StatusCodes.OK) => {
+export const respondWithProject = async (res, projectId, status = StatusCodes.OK, extra = {}) => {
   const fresh = await populateProject(Project.findById(projectId))
   const [members, workspace, activeEvents] = await Promise.all([
     getProjectMembersList(projectId),
@@ -395,7 +403,7 @@ export const respondWithProject = async (res, projectId, status = StatusCodes.OK
     members,
     workspace: workspace ? { _id: workspace._id, name: workspace.name } : null,
   }
-  return res.status(status).json({ success: true, data, financials: data.financials })
+  return res.status(status).json({ success: true, data, financials: data.financials, ...extra })
 }
 
 // Lấy dự án + gói từ params, trả null nếu không có (đã gửi response lỗi)
@@ -463,6 +471,7 @@ export const applyRenewal = (project, item, duration, now, reason, updatedBy, pr
   const newEnd = calculateEndDate(base, duration, item.durationUnit)
 
   item.renewals.push({
+    ...(pricing.renewalId ? { _id: pricing.renewalId } : {}),
     duration,
     durationUnit: item.durationUnit,
     costPrice: pricing.costPrice,
@@ -521,18 +530,57 @@ export const isServiceItemUnexpired = (item, now = new Date()) => {
   return !Number.isNaN(endMs) && endMs > now.getTime()
 }
 
-// Không cho phép xóa dự án nếu dự án đang ACTIVE hoặc còn ít nhất một gói chưa hết hạn
+// Gói còn hiệu lực chặn yêu cầu hủy dự án: chưa CANCELLED/EXPIRED và chưa qua endDate
+export const getBlockingItemsForProjectCancel = (project, now = new Date()) => {
+  const nowMs = now.getTime()
+  return (project?.serviceItems || []).filter((item) => {
+    const status = item?.status || 'ACTIVE'
+    if (status === 'CANCELLED' || status === 'EXPIRED') return false
+    if (!item?.endDate) return true
+    const endMs = new Date(item.endDate).getTime()
+    return Number.isNaN(endMs) || endMs > nowMs
+  })
+}
+
+export const getProjectCancelByTicketError = (project, now = new Date()) => {
+  if (!project) return { status: StatusCodes.NOT_FOUND, message: 'Không tìm thấy dự án.' }
+  if (project.status === 'CANCELLED') {
+    return { status: StatusCodes.CONFLICT, message: 'Dự án đã bị hủy trước đó.' }
+  }
+  if (project.status === 'COMPLETED') {
+    return {
+      status: StatusCodes.CONFLICT,
+      message: 'Dự án đã hoàn thành, không thể yêu cầu hủy.',
+    }
+  }
+  // Dự án chưa thanh toán (DRAFT) luôn được phép yêu cầu hủy, kể cả khi có gói chờ thanh toán
+  if (project.status === 'DRAFT') {
+    return null
+  }
+  const activeItems = getBlockingItemsForProjectCancel(project, now)
+  if (activeItems.length > 0) {
+    const names = activeItems
+      .slice(0, 5)
+      .map((item) => item.packageName)
+      .filter(Boolean)
+      .join(', ')
+    const suffix = activeItems.length > 5 ? ` và ${activeItems.length - 5} gói khác` : ''
+    return {
+      status: StatusCodes.CONFLICT,
+      message: `Chỉ có thể hủy dự án khi tất cả gói dịch vụ đã được hủy hoặc hết hạn. Hiện còn ${activeItems.length} gói chưa kết thúc${names ? `: ${names}${suffix}` : ''}.`,
+    }
+  }
+  return null
+}
+
+// Chỉ cho phép xóa dự án đã ở trạng thái Đã hủy và không còn gói nào chưa hết hạn
 export const getDeleteProjectBlockReason = (project, now = new Date()) => {
-  const isActive = project?.status === 'ACTIVE'
+  if (project?.status !== 'CANCELLED') {
+    return 'Chỉ có thể xóa dự án đã ở trạng thái Đã hủy'
+  }
   const hasUnexpiredItem = (project?.serviceItems || []).some((item) =>
     isServiceItemUnexpired(item, now)
   )
-  if (isActive && hasUnexpiredItem) {
-    return 'Không thể xóa dự án đang hoạt động và vẫn còn gói dịch vụ chưa hết hạn'
-  }
-  if (isActive) {
-    return 'Không thể xóa dự án đang ở trạng thái hoạt động'
-  }
   if (hasUnexpiredItem) {
     return 'Không thể xóa dự án khi vẫn còn gói dịch vụ chưa hết hạn'
   }

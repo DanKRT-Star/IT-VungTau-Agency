@@ -7,10 +7,12 @@ import { ServiceForm } from './ServiceForm'
 export function ServiceListSidebar({
   services,
   activeId,
+  canCreate = false,
   onSelect,
 }: {
   services: ServiceCatalog[]
   activeId: string
+  canCreate?: boolean
   onSelect: (serviceId: string) => void
 }) {
   const activeService = services.find((s) => s._id === activeId)
@@ -148,9 +150,11 @@ export function ServiceListSidebar({
           </section>
         </Reveal>
 
-        <Reveal delay={40} className="shrink-0">
-          <ServiceForm />
-        </Reveal>
+        {canCreate && (
+          <Reveal delay={40} className="shrink-0">
+            <ServiceForm />
+          </Reveal>
+        )}
       </aside>
     </>
   )

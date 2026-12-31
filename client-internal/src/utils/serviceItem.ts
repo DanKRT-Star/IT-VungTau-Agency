@@ -15,6 +15,7 @@ const status = (label: string, tone: BadgeTone): StatusStyle => ({
 })
 
 export const ITEM_STATUS: Record<string, StatusStyle> = {
+  PENDING_PAYMENT: status('Chờ thanh toán', 'warning'),
   ACTIVE: status('Đang dùng', 'success'),
   EXPIRING_SOON: status('Sắp hết hạn', 'warning'),
   EXPIRED: status('Đã hết hạn', 'danger'),

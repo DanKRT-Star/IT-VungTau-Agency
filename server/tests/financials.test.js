@@ -9,13 +9,13 @@ import {
   createLegacyFinancialEvents,
   createRenewalEvent,
   createServiceSaleEvent,
-} from '../utils/financials.js'
+} from '#domain/financials.js'
 import {
   buildBatchRenewalInvoiceData,
   buildRenewalInvoiceData,
   buildSaleInvoiceData,
   makeInvoiceNumber,
-} from '../utils/invoice.js'
+} from '#domain/invoice.js'
 import Project from '../models/Project.js'
 
 const assertCloseTo = (actual, expected) =>

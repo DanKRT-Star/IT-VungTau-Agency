@@ -10,19 +10,19 @@ import StaffPresence from '#models/StaffPresence.js'
 import User from '#models/User.js'
 import KpiSnapshot from '#models/KpiSnapshot.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
-import { isAdminUser } from '#utils/financeRules.js'
-import { getVnMonthKey, getVnMonthRange } from '#utils/kpiMonth.js'
+import { isAdminUser } from '#domain/financeRules.js'
+import { getVnMonthKey, getVnMonthRange } from '#domain/kpiMonth.js'
 import { fail, ok } from '#utils/response.js'
-import { getActiveEventsFilter } from '#utils/ledger.js'
+import { queryActiveEvents } from '#domain/ledger.js'
 import { STAFF_INACTIVITY_TIMEOUT_MS, resolvePresencePeriod } from '#utils/staffPresence.js'
-import { buildKpiWorkbook } from '#utils/kpiReport.js'
+import { buildKpiWorkbook } from '#domain/kpiReport.js'
 import {
   DAY,
   MAX_RANGE_DAYS,
   buildDevKpi,
   buildPmKpi,
   summarizeIntervals,
-} from '#utils/staffKpi.js'
+} from '#domain/staffKpi.js'
 import { mapLimit } from '#utils/mapLimit.js'
 import { STAFF_ROLES } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -186,19 +186,31 @@ const loadPmKpi = async (userId, from, to, now) => {
   const asOf = to < now ? to : now
   const inRange = { $gte: from, $lt: to }
 
-  const [allProjects, activeLedgerFilter] = await Promise.all([
+  const [allProjects, ledgerEvents] = await Promise.all([
     Project.find({ $or: [{ leadId: userId }, { completedLeadId: userId }], archivedAt: null })
       .select('leadId completedLeadId status deadline completedAt createdAt statusHistory')
       .lean(),
-    // Lấy sự kiện của mọi PM có kỳ đáo hạn trong khoảng (không lọc theo leadId) để nhận ra churn đã được
+    // Lấy sự kiện của mọi PM có kỳ đáo hạn trong khoảng (dùng $lookup thay vì $nin toàn cục) để nhận ra churn đã được
     // gia hạn muộn dù người gia hạn là PM khác; buildPmKpi chỉ đếm sự kiện thuộc PM này
-    getActiveEventsFilter({
-      eventType: { $in: ['RENEWAL', 'CHURN'] },
-      $or: [
-        { previousEndDate: inRange },
-        { previousEndDate: null, occurredAt: inRange }, // dữ liệu cũ chưa có ngày đáo hạn
-      ],
-    }),
+    queryActiveEvents(
+      {
+        eventType: { $in: ['RENEWAL', 'CHURN'] },
+        $or: [
+          { previousEndDate: inRange },
+          { previousEndDate: null, occurredAt: inRange }, // dữ liệu cũ chưa có ngày đáo hạn
+        ],
+      },
+      {
+        projection: {
+          eventType: 1,
+          occurredAt: 1,
+          previousEndDate: 1,
+          serviceItemId: 1,
+          'lines.serviceItemId': 1,
+          leadId: 1,
+        },
+      }
+    ),
   ])
   // Bảng việc, trạng thái...: dự án đang phụ trách. Hoàn thành: tính cho Kĩ thuật phụ trách lúc hoàn thành.
   const uid = String(userId)
@@ -208,37 +220,68 @@ const loadPmKpi = async (userId, from, to, now) => {
     projects.filter((p) => p.status === 'ACTIVE').map((p) => String(p._id))
   )
 
-  // Thẻ nằm ở workspace; KPI của PM tính trên các workspace đang liên kết với dự án họ phụ trách
+  // Thẻ nằm ở workspace; dùng projectLinkHistory để chỉ tính công việc trong khoảng thời gian workspace gắn với dự án của PM
   const projectIds = projects.map((p) => p._id)
+  const projectIdSet = new Set(projectIds.map(String))
   const linkedWorkspaces = await Workspace.find({
     $or: [
       { projectId: { $in: projectIds }, archivedAt: null },
-      { formerProjectId: { $in: projectIds } },
+      { 'projectLinkHistory.projectId': { $in: projectIds } },
+      { projectLinkHistory: { $size: 0 }, projectId: null, formerProjectId: { $in: projectIds } },
     ],
   })
-    .select('projectId')
+    .select('projectId formerProjectId projectLinkHistory archivedAt createdAt')
     .lean()
-  const allIds = linkedWorkspaces.map((w) => w._id)
-  const activeIds = linkedWorkspaces
-    .filter((w) => activeProjectIds.has(String(w.projectId)))
-    .map((w) => w._id)
 
-  const [cards, teamCardsDone, teamTaskCards, ledgerEvents] = await Promise.all([
+  const windowsByWorkspace = new Map()
+  const activeIds = []
+  for (const ws of linkedWorkspaces) {
+    const history = Array.isArray(ws.projectLinkHistory) ? ws.projectLinkHistory : []
+    const windows = []
+    if (history.length > 0) {
+      for (const entry of history) {
+        if (projectIdSet.has(String(entry.projectId))) {
+          windows.push([entry.linkedAt ? new Date(entry.linkedAt) : null, entry.unlinkedAt ? new Date(entry.unlinkedAt) : null])
+        }
+      }
+    } else if (ws.projectId && projectIdSet.has(String(ws.projectId)) && !ws.archivedAt) {
+      windows.push([null, null])
+    } else if (!ws.projectId && projectIdSet.has(String(ws.formerProjectId))) {
+      windows.push([null, null])
+    }
+    if (windows.length > 0) {
+      windowsByWorkspace.set(String(ws._id), windows)
+    }
+    if (!ws.archivedAt && ws.projectId && activeProjectIds.has(String(ws.projectId))) {
+      activeIds.push(ws._id)
+    }
+  }
+  const allIds = [...windowsByWorkspace.keys()].map((id) => new mongoose.Types.ObjectId(id))
+  const inWorkspaceWindows = (workspaceId, date) => {
+    const windows = windowsByWorkspace.get(String(workspaceId))
+    if (!windows || !date) return false
+    const t = new Date(date).getTime()
+    return windows.some(([start, end]) => {
+      const s = start ? start.getTime() : -Infinity
+      const e = end ? end.getTime() : Infinity
+      return t >= s && t < e
+    })
+  }
+
+  const [cards, teamDoneCards, teamTaskCards] = await Promise.all([
     Card.find({ workspaceId: { $in: activeIds }, createdAt: { $lt: asOf } })
       .select('boardId columnId estimate deadline assignees completedAt updatedAt')
       .lean(),
-    Card.countDocuments({ workspaceId: { $in: allIds }, completedAt: inRange }).setOptions({
-      withArchived: true,
-    }),
+    Card.find({ workspaceId: { $in: allIds }, completedAt: inRange })
+      .setOptions({ withArchived: true })
+      .select('workspaceId completedAt')
+      .lean(),
     Card.find({
       workspaceId: { $in: allIds },
       $or: [{ 'tasks.completedAt': inRange }, { 'archivedTasks.completedAt': inRange }],
     })
       .setOptions({ withArchived: true })
-      .select('tasks.isDone tasks.completedAt archivedTasks.isDone archivedTasks.completedAt')
-      .lean(),
-    FinancialEvent.find(activeLedgerFilter)
-      .select('eventType occurredAt previousEndDate serviceItemId lines.serviceItemId leadId')
+      .select('workspaceId tasks.isDone tasks.completedAt archivedTasks.isDone archivedTasks.completedAt')
       .lean(),
   ])
 
@@ -247,10 +290,20 @@ const loadPmKpi = async (userId, from, to, now) => {
     card.completedAt ? card.completedAt <= asOf : doneColumnIds.has(String(card.columnId))
   const openCards = cards.filter((card) => !isDone(card))
 
+  const teamCardsDone = teamDoneCards.filter((card) =>
+    inWorkspaceWindows(card.workspaceId, card.completedAt)
+  ).length
+
   let teamTasksDone = 0
   for (const card of teamTaskCards) {
     for (const task of [...(card.tasks || []), ...(card.archivedTasks || [])]) {
-      if (task.isDone && task.completedAt && task.completedAt >= from && task.completedAt < to) {
+      if (
+        task.isDone &&
+        task.completedAt &&
+        task.completedAt >= from &&
+        task.completedAt < to &&
+        inWorkspaceWindows(card.workspaceId, task.completedAt)
+      ) {
         teamTasksDone += 1
       }
     }
@@ -424,9 +477,48 @@ const closeKpiMonth = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Tháng này đã chốt, vui lòng nhập lý do tính lại.')
   }
 
+  const inRange = { $gte: range.from, $lt: range.to }
+  const presenceThreshold = new Date(range.from.getTime() - STAFF_INACTIVITY_TIMEOUT_MS)
+  const [projLeads, projCompletedLeads, doneCardAssignees, doneTaskCards, presenceUsers] =
+    await Promise.all([
+      Project.distinct('leadId', { archivedAt: null, createdAt: { $lt: range.to }, leadId: { $ne: null } }),
+      Project.distinct('completedLeadId', { archivedAt: null, completedAt: inRange, completedLeadId: { $ne: null } }),
+      Card.distinct('completedAssignees', { completedAt: inRange }).setOptions({ withArchived: true }),
+      Card.find({
+        $or: [
+          { tasks: { $elemMatch: { isDone: true, completedAt: inRange } } },
+          { archivedTasks: { $elemMatch: { isDone: true, completedAt: inRange } } },
+        ],
+      })
+        .setOptions({ withArchived: true })
+        .select('tasks.isDone tasks.completedAt tasks.assigneeId tasks.completedBy archivedTasks.isDone archivedTasks.completedAt archivedTasks.assigneeId archivedTasks.completedBy')
+        .lean(),
+      StaffPresence.distinct('userId', {
+        startedAt: { $lt: range.to },
+        $or: [
+          { endedAt: { $gte: range.from } },
+          { endedAt: null, lastActivityAt: { $gte: presenceThreshold } },
+        ],
+      }),
+    ])
+  const activityUserIds = new Set(
+    [...closedIds, ...projLeads, ...projCompletedLeads, ...doneCardAssignees, ...presenceUsers]
+      .filter(Boolean)
+      .map(String)
+  )
+  for (const card of doneTaskCards) {
+    for (const task of [...(card.tasks || []), ...(card.archivedTasks || [])]) {
+      if (task.isDone && task.completedAt && task.completedAt >= range.from && task.completedAt < range.to) {
+        if (task.assigneeId) activityUserIds.add(String(task.assigneeId))
+        else if (task.completedBy) activityUserIds.add(String(task.completedBy))
+      }
+    }
+  }
+  const includeIds = [...activityUserIds].filter((id) => mongoose.isValidObjectId(id))
+
   const users = await User.find({
     role: { $in: KPI_ROLES },
-    $or: [{ isActive: true }, { _id: { $in: closedIds } }],
+    $or: [{ isActive: true }, { _id: { $in: includeIds } }],
   })
     .select(STAFF_SELECT)
     .lean()

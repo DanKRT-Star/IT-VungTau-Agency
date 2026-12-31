@@ -22,9 +22,8 @@ interface Props {
 }
 
 export function StaffCreateModal({ onCreated, onClose }: Props) {
-  const { loading, error, clearError } = useAuthStore()
   const currentUser = useAuthStore((s) => s.user)
-  const { createStaffAccount } = useStaffStore()
+  const { createStaffAccount, saving: loading, error, clearError } = useStaffStore()
   const { catalog, presets, loading: catalogLoading, error: catalogError, getPresetPermissions } =
     useRolePresets()
 
@@ -273,7 +272,7 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
         </section>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="gap-1.5 btn btn-ghost text-sm">
+          <button type="button" onClick={onClose} disabled={loading} className="gap-1.5 btn btn-ghost text-sm">
             <IconX className="size-4 shrink-0" aria-hidden />
             <span>Hủy</span>
           </button>

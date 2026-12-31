@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useDialogFocus } from '../../hooks/useDialogFocus'
 import type { Invoice } from '../../types/invoice'
 import { InvoicePaper } from './InvoicePaper'
 import { InvoiceAdjustments } from './InvoiceAdjustments'
@@ -19,6 +20,8 @@ export function InvoiceDetailModal({
   onClose,
   onPaymentStatusChange,
 }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialogRef, true)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !updatingPayment) onClose()
@@ -37,7 +40,11 @@ export function InvoiceDetailModal({
         if (event.target === event.currentTarget && !updatingPayment) onClose()
       }}
     >
-      <div className="modal-panel my-4 w-full max-w-3xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="modal-panel my-4 w-full max-w-3xl"
+      >
         <InvoicePaper
           invoice={invoice}
           updatingPayment={updatingPayment}

@@ -8,7 +8,7 @@ import { toIdString } from '#utils/ids.js'
 import { buildSearchRegex, getAsString, readSearchQuery } from '#utils/pagination.js'
 import { fail, ok } from '#utils/response.js'
 import { loadActiveLedgerByProject, withFinancials } from '#services/projectService.js'
-import { getActiveProjectEvents } from '#utils/ledger.js'
+import { getActiveProjectEvents } from '#domain/ledger.js'
 import { toPortalProjectDto } from './portalDto.js'
 
 const PORTAL_PROJECT_SELECT = '-websiteDevCost -financialEvents -history -statusHistory -autoPaused -__v'
@@ -32,6 +32,7 @@ const loadPackagesMap = async (projects) => {
 const buildServicesSummary = (projects) => {
   let totalServices = 0
   let activeServices = 0
+  let pendingPaymentServices = 0
   let expiringSoonServices = 0
   let expiredServices = 0
   let cancelledServices = 0
@@ -39,10 +40,11 @@ const buildServicesSummary = (projects) => {
   for (const project of projects) {
     for (const item of project.serviceItems || []) {
       totalServices += 1
-      if (item.status === 'EXPIRING_SOON') expiringSoonServices += 1
+      if (item.status === 'PENDING_PAYMENT') pendingPaymentServices += 1
+      else if (item.status === 'EXPIRING_SOON') expiringSoonServices += 1
       else if (item.status === 'EXPIRED') expiredServices += 1
       else if (item.status === 'CANCELLED') cancelledServices += 1
-      else activeServices += 1
+      else if (item.status === 'ACTIVE') activeServices += 1
     }
   }
 
@@ -50,6 +52,7 @@ const buildServicesSummary = (projects) => {
     totalProjects: projects.length,
     totalServices,
     activeServices,
+    pendingPaymentServices,
     expiringSoonServices,
     expiredServices,
     cancelledServices,

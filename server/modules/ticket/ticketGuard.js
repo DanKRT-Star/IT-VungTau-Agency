@@ -1,6 +1,6 @@
 import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
-import { isAdminUser } from '#utils/financeRules.js'
+import { isAdminUser } from '#domain/financeRules.js'
 import { formatVND } from '#utils/format.js'
 import Ticket from './Ticket.js'
 import TicketMessage from './TicketMessage.js'
@@ -70,13 +70,11 @@ const inspectTicketOperationDiff = (ticket, expectedType, expectedAction, operat
       errorMessage = errorMessage || 'Phí làm web thực tế không khớp với ticket tạo dự án đã duyệt.'
       diffs.push(`Phí làm web: ${formatVND(approvedFee)} → ${formatVND(actualFee)}`)
     }
-    if (payload.discount !== undefined) {
-      const approvedDiscount = Math.round(Number(payload.discount ?? 0))
-      const actualDiscount = Math.round(Number(operation.discount ?? 0))
-      if (approvedDiscount !== actualDiscount) {
-        errorMessage = errorMessage || 'Giảm giá thực tế không khớp với ticket tạo dự án đã duyệt.'
-        diffs.push(`Giảm giá: ${formatVND(approvedDiscount)} → ${formatVND(actualDiscount)}`)
-      }
+    const approvedDiscount = Math.round(Number(payload.discount ?? 0))
+    const actualDiscount = Math.round(Number(operation.discount ?? 0))
+    if (approvedDiscount !== actualDiscount) {
+      errorMessage = errorMessage || 'Giảm giá thực tế không khớp với ticket tạo dự án đã duyệt.'
+      diffs.push(`Giảm giá: ${formatVND(approvedDiscount)} → ${formatVND(actualDiscount)}`)
     }
     const ticketItems = Array.isArray(payload.items) ? payload.items : []
     const actualItems = Array.isArray(operation.items) ? operation.items : []
@@ -219,6 +217,16 @@ export const validateTicketForExecution = async ({
     throw httpError(
       StatusCodes.BAD_REQUEST,
       'Ticket chưa ở trạng thái đã duyệt nên chưa thể thực hiện thao tác.'
+    )
+  }
+
+  if (
+    (expectedType === 'SERVICE_ADD' || expectedType === 'SERVICE_RENEW') &&
+    ticket.payload?.invoiceId
+  ) {
+    throw httpError(
+      StatusCodes.CONFLICT,
+      `Ticket này đã được duyệt và xuất hóa đơn ${ticket.payload.invoiceNumber || ''}. Hệ thống sẽ tự động thực thi khi hóa đơn được thanh toán.`
     )
   }
 

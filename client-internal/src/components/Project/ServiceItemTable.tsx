@@ -103,8 +103,12 @@ export function ServiceItemsTable({
             <Td align="right" className="text-fg-muted tabular-nums">
               {getCurrentPricing(item).vatRate || 0}%
             </Td>
-            <Td className="text-fg-soft tabular-nums">{formatDate(item.startDate)}</Td>
-            <Td className="font-medium text-fg tabular-nums">{formatDate(item.endDate)}</Td>
+            <Td className="text-fg-soft tabular-nums">
+              {status === 'PENDING_PAYMENT' ? '—' : formatDate(item.startDate)}
+            </Td>
+            <Td className="font-medium text-fg tabular-nums">
+              {status === 'PENDING_PAYMENT' ? '—' : formatDate(item.endDate)}
+            </Td>
             <Td>
               <div className="flex flex-col items-start gap-1.5">
                 <Badge tone={badge.tone}>{badge.label}</Badge>
@@ -115,7 +119,7 @@ export function ServiceItemsTable({
             </Td>
             <Td align={selectionMode ? 'center' : 'right'}>
               {selectionMode ? (
-                !canEdit || status === 'CANCELLED' || !item._id ? (
+                !canEdit || status === 'CANCELLED' || status === 'PENDING_PAYMENT' || !item._id ? (
                   <span className="text-fg-muted">—</span>
                 ) : (
                   <Controller
@@ -138,7 +142,7 @@ export function ServiceItemsTable({
                     )}
                   />
                 )
-              ) : !canEdit || status === 'CANCELLED' ? (
+              ) : !canEdit || status === 'CANCELLED' || status === 'PENDING_PAYMENT' ? (
                 <span className="text-fg-muted">—</span>
               ) : (
                 <RowActions>

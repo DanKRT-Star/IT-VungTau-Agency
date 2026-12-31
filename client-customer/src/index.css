@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "@fontsource-variable/noto-sans";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *, .dark, .dark *));
 
 @import './styles/theme.css';
 

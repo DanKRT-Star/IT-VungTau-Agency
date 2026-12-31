@@ -62,7 +62,7 @@ const projectServiceItemSchema = new mongoose.Schema({
   endDate: { type: Date, required: true },
   status: {
     type: String,
-    enum: ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'RENEWED', 'CANCELLED'],
+    enum: ['PENDING_PAYMENT', 'ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'RENEWED', 'CANCELLED'],
     default: 'ACTIVE',
   },
   // Giữ lại để tương thích dữ liệu cũ (mốc 30 ngày)

@@ -13,10 +13,10 @@ export function ProtectedCustomerRoute({
   const location = useLocation()
 
   useEffect(() => {
-    if (!accessToken) {
+    if (!initialized && !accessToken) {
       void usePortalAuthStore.getState().refreshSession()
     }
-  }, [accessToken])
+  }, [initialized, accessToken])
 
   if (!initialized && !accessToken) {
     return <div className="p-6 text-center text-sm text-fg-soft">Đang tải...</div>

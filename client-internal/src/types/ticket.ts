@@ -1,8 +1,9 @@
-import type { CustomerType } from './customer'
+import type { CustomerType, SupportStaff } from './customer'
 
 export type TicketType =
   | 'PROFILE_CHANGE'
   | 'PROJECT_CREATE'
+  | 'PROJECT_CANCEL'
   | 'SERVICE_ADD'
   | 'SERVICE_RENEW'
   | 'SERVICE_CANCEL'
@@ -51,6 +52,7 @@ export interface TicketCustomerRef {
   email?: string
   customerType?: CustomerType
   username?: string
+  supportStaffIds?: Array<SupportStaff | string>
 }
 
 export interface TicketProjectRef {
@@ -82,10 +84,15 @@ export interface ServiceTicketPayload {
   domainBaseName?: string
   projectName?: string
   websiteDevFee?: number
+  previousStatus?: string
+  itemCount?: number
+  reason?: string
   action?: 'CANCEL' | 'UNDO_CANCEL'
   items?: ServiceTicketItemRef[]
   estimatedTotal?: number
   priceDisclaimer?: string
+  invoiceId?: string
+  invoiceNumber?: string
 }
 
 export interface TicketMessageItem {

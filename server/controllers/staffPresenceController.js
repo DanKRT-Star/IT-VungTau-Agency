@@ -57,7 +57,11 @@ const recordPresenceHeartbeat = asyncHandler(async (req, res) => {
     now.getTime() - currentPresence.lastActivityAt.getTime() >=
     STAFF_INACTIVITY_TIMEOUT_MS
   ) {
-    await closeOpenPresence(authSession._id, now, 'timeout')
+    try {
+      await closeOpenPresence(authSession._id, now, 'timeout')
+    } catch (error) {
+      if (error?.name !== 'VersionError') throw error
+    }
     await createPresencePeriod({
       userId: req.user._id,
       authSessionId: authSession._id,

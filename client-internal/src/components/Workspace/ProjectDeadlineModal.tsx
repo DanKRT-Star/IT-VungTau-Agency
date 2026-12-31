@@ -30,7 +30,7 @@ export function ProjectDeadlineModal({ projectName, currentDeadline, onSubmit, o
   return (
     <FormModal
       title="Hạn bàn giao dự án"
-      description={`Ngày dự kiến bàn giao dự án "${projectName}". Dùng để tính KPI bàn giao đúng hạn của PM.`}
+      description={`Ngày dự kiến bàn giao dự án "${projectName}". Dùng để tính KPI bàn giao đúng hạn của KT.`}
       maxWidth="max-w-md"
       closeOnBackdrop={false}
       onClose={onClose}

@@ -22,7 +22,7 @@ import {
   MAX_PASSWORD_BYTES,
   MIN_PASSWORD_LENGTH,
 } from '#utils/constants.js'
-import { getEffectivePermissions, hasPermission } from '#utils/permissions.js'
+import { getEffectivePermissions, hasPermission } from '#domain/permissions.js'
 import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 import { disconnectSessions } from '#modules/realtime/socketHub.js'
 import {
@@ -39,6 +39,12 @@ import {
   maskEmail,
   isOtpEnabled,
 } from '#utils/otp.js'
+import {
+  clearOtpVerifyAccountFailures,
+  consumeOtpIssueLimit,
+  isOtpVerifyAccountBlocked,
+  recordOtpVerifyAccountFailure,
+} from '#middlewares/rateLimiter.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import logger from '#utils/logger.js'
 import { toPortalCustomer } from '#modules/portal/portalDto.js'
@@ -71,6 +77,7 @@ export const toPublicUser = (user) => ({
   role: user.role,
   permissions: getEffectivePermissions(user),
   isActive: user.isActive,
+  twoFactorEnabled: user.twoFactorEnabled !== false,
 })
 
 export const signPrincipalAccessToken = (account, sessionId, principalType) => {
@@ -233,14 +240,66 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
       return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
     }
 
-    if (!isOtpEnabled()) return completeSignIn(req, res, account)
+    if (!isOtpEnabled() || account.twoFactorEnabled === false) {
+      return completeSignIn(req, res, account)
+    }
+
+    const now = Date.now()
+    const existingChallenge = await OtpChallenge.findOne({
+      userId: account._id,
+      ...typeFilter,
+    })
+      .sort({ createdAt: -1 })
+      .lean()
+    if (existingChallenge && existingChallenge.resendAvailableAt.getTime() > now) {
+      const wait = Math.max(
+        1,
+        Math.ceil((existingChallenge.resendAvailableAt.getTime() - now) / 1000)
+      )
+      return fail(
+        res,
+        StatusCodes.TOO_MANY_REQUESTS,
+        `Vui lòng đợi ${wait} giây trước khi yêu cầu mã OTP mới.`
+      )
+    }
+
+    const issueLimit = consumeOtpIssueLimit({
+      principalType,
+      userId: account._id,
+      ip: req.ip,
+      cooldownMs: OTP_RESEND_COOLDOWN_MS,
+      now,
+    })
+    if (!issueLimit.ok) {
+      return fail(
+        res,
+        StatusCodes.TOO_MANY_REQUESTS,
+        issueLimit.reason === 'cooldown'
+          ? `Vui lòng đợi ${issueLimit.retryAfterSeconds} giây trước khi yêu cầu mã OTP mới.`
+          : 'Yêu cầu mã OTP quá nhiều lần. Vui lòng thử lại sau 15 phút.'
+      )
+    }
+
+    if (existingChallenge) {
+      const claimed = await OtpChallenge.findOneAndDelete({
+        _id: existingChallenge._id,
+        resendAvailableAt: { $lte: new Date(now) },
+      })
+      if (!claimed) {
+        issueLimit.refund()
+        return fail(
+          res,
+          StatusCodes.TOO_MANY_REQUESTS,
+          'Vui lòng đợi trước khi yêu cầu mã OTP mới.'
+        )
+      }
+    }
 
     await OtpChallenge.deleteMany({ userId: account._id, ...typeFilter })
 
     const otp = generateOtp()
     const challengeToken = generateChallengeToken()
     const tokenHash = hashChallengeToken(challengeToken)
-    const now = Date.now()
     const challenge = await OtpChallenge.create({
       userId: account._id,
       principalType,
@@ -259,6 +318,7 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
         ttlSeconds: OTP_TTL_MS / 1000,
       })
     } catch (error) {
+      issueLimit.refund()
       await OtpChallenge.deleteOne({ _id: challenge._id })
       logger.error('[OTP] Lỗi gửi mail:', error.message)
       return fail(res, StatusCodes.SERVICE_UNAVAILABLE, 'Không gửi được mã OTP. Vui lòng thử lại sau.')
@@ -298,6 +358,18 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
     const tokenHash = hashChallengeToken(challengeToken)
     const now = new Date()
 
+    const precheck = await OtpChallenge.findOne({ tokenHash, ...typeFilter })
+      .select('userId')
+      .lean()
+    if (precheck && isOtpVerifyAccountBlocked(principalType, precheck.userId, now.getTime())) {
+      await OtpChallenge.deleteOne({ _id: precheck._id })
+      return fail(
+        res,
+        StatusCodes.TOO_MANY_REQUESTS,
+        'Bạn đã nhập sai mã OTP quá nhiều lần. Vui lòng thử lại sau 15 phút.'
+      )
+    }
+
     const challenge = await OtpChallenge.findOneAndUpdate(
       { tokenHash, ...typeFilter, expiresAt: { $gt: now }, attempts: { $lt: OTP_MAX_ATTEMPTS } },
       { $inc: { attempts: 1 } },
@@ -321,6 +393,7 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
     }
 
     if (!verifyOtpHash(otp, tokenHash, challenge.otpHash)) {
+      recordOtpVerifyAccountFailure(principalType, challenge.userId, now.getTime())
       const remaining = OTP_MAX_ATTEMPTS - challenge.attempts
       await recordAuditLog({
         req,
@@ -347,6 +420,8 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
     if (!consumed) {
       return fail(res, StatusCodes.NOT_FOUND, 'Phiên xác thực không còn hiệu lực. Vui lòng đăng nhập lại.')
     }
+
+    clearOtpVerifyAccountFailures(principalType, challenge.userId)
 
     const account = await loadAccountById(Model, challenge.userId, principalType)
     if (!account || !isAccountActive(account, principalType)) {
@@ -410,6 +485,32 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
       return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
     }
 
+    const issueLimit = consumeOtpIssueLimit({
+      principalType,
+      userId: account._id,
+      ip: req.ip,
+      cooldownMs: 0,
+      now,
+    })
+    if (!issueLimit.ok) {
+      await OtpChallenge.updateOne(
+        { _id: previous._id, resendCount: previous.resendCount + 1 },
+        {
+          $set: {
+            otpHash: previous.otpHash,
+            expiresAt: previous.expiresAt,
+            resendAvailableAt: previous.resendAvailableAt,
+            resendCount: previous.resendCount,
+          },
+        }
+      ).catch(() => {})
+      return fail(
+        res,
+        StatusCodes.TOO_MANY_REQUESTS,
+        'Yêu cầu gửi lại mã quá nhiều lần. Vui lòng thử lại sau 15 phút.'
+      )
+    }
+
     try {
       await sendLoginOtpEmail({
         to: account.email,
@@ -418,6 +519,7 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
         ttlSeconds: OTP_TTL_MS / 1000,
       })
     } catch (error) {
+      issueLimit.refund()
       // Khôi phục OTP cũ nếu chưa có challenge mới ghi đè
       await OtpChallenge.updateOne(
         { _id: previous._id, resendCount: previous.resendCount + 1 },
@@ -474,14 +576,14 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
     }
 
     if (session.expiresAt <= now) {
-      await Session.deleteOne({ _id: session._id, ...typeFilter })
+      await revokeSessions({ _id: session._id, ...typeFilter })
       res.clearCookie(cookieName, getRefreshCookieOptions())
       return fail(res, StatusCodes.FORBIDDEN, 'Refresh token đã hết hạn')
     }
 
     const account = await loadAccountById(Model, session.userId, principalType)
     if (!account || !isAccountActive(account, principalType)) {
-      await Session.deleteOne({ _id: session._id, ...typeFilter })
+      await revokeSessions({ _id: session._id, ...typeFilter })
       res.clearCookie(cookieName, getRefreshCookieOptions())
       return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản không khả dụng')
     }
@@ -586,6 +688,18 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
 
     const passwordCorrect = await bcrypt.compare(currentPassword, account.hashedPassword)
     if (!passwordCorrect) {
+      const displayName = getAccountDisplayName(account, principalType)
+      await recordAuditLog({
+        req,
+        actorId: isCustomer ? null : account._id,
+        action: isCustomer ? 'CUSTOMER_PORTAL_CHANGE_PASSWORD' : 'USER_CHANGE_PASSWORD',
+        targetType,
+        targetId: account._id,
+        targetName: displayName,
+        outcome: 'failure',
+        summary: `Đổi mật khẩu thất bại cho "${account.username}": mật khẩu hiện tại không đúng`,
+        details: { principalType, username: account.username },
+      })
       return fail(res, StatusCodes.BAD_REQUEST, 'Mật khẩu hiện tại không đúng.')
     }
 
@@ -595,19 +709,20 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
     }
     await account.save()
 
+    const currentSid = req.auth?.sid || null
     const currentRefreshToken = req.cookies?.[cookieName]
     const currentTokenHash =
       typeof currentRefreshToken === 'string' && currentRefreshToken
         ? hashRefreshToken(currentRefreshToken)
         : null
-    const currentSid = req.auth?.sid || null
+    // Ưu tiên sid đã được xác thực trong access token thay vì cookie có thể cũ / khác phiên
     await revokeSessions({
       userId: account._id,
       ...typeFilter,
-      ...(currentTokenHash
-        ? { refreshToken: { $ne: currentTokenHash }, previousRefreshToken: { $ne: currentTokenHash } }
-        : currentSid
-          ? { _id: { $ne: currentSid } }
+      ...(currentSid
+        ? { _id: { $ne: currentSid } }
+        : currentTokenHash
+          ? { refreshToken: { $ne: currentTokenHash }, previousRefreshToken: { $ne: currentTokenHash } }
           : {}),
     })
     await OtpChallenge.deleteMany({ userId: account._id, ...typeFilter })
@@ -627,6 +742,92 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
     return okMessage(res, 'Đổi mật khẩu thành công.')
   })
 
+  const updateTwoFactor = asyncHandler(async (req, res) => {
+    const { enabled, password } = req.body ?? {}
+    if (typeof enabled !== 'boolean') {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Trạng thái bảo mật 2 lớp không hợp lệ.')
+    }
+
+    const principalId = isCustomer ? req.customer?._id : req.user?._id
+    const account = await loadAccountById(Model, principalId, principalType, {
+      withPassword: !enabled,
+    })
+    if (!account) {
+      return fail(res, StatusCodes.NOT_FOUND, 'Tài khoản không tồn tại.')
+    }
+
+    const currentEnabled = account.twoFactorEnabled !== false
+    const displayName = getAccountDisplayName(account, principalType)
+
+    if (!enabled) {
+      if (typeof password !== 'string' || !password) {
+        return fail(
+          res,
+          StatusCodes.BAD_REQUEST,
+          'Vui lòng nhập mật khẩu hiện tại để tắt bảo mật 2 lớp.'
+        )
+      }
+      if (
+        Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES ||
+        !account.hashedPassword ||
+        !(await bcrypt.compare(password, account.hashedPassword))
+      ) {
+        await recordAuditLog({
+          req,
+          actorId: isCustomer ? null : account._id,
+          action: isCustomer ? 'CUSTOMER_PORTAL_TWO_FACTOR_UPDATE' : 'USER_TWO_FACTOR_UPDATE',
+          targetType,
+          targetId: account._id,
+          targetName: displayName,
+          outcome: 'failure',
+          summary: `Tắt bảo mật 2 lớp thất bại cho "${account.username}": mật khẩu không đúng`,
+          details: { principalType, username: account.username, requested: false },
+        })
+        return fail(res, StatusCodes.BAD_REQUEST, 'Mật khẩu hiện tại không đúng.')
+      }
+    } else if (!account.email) {
+      return fail(
+        res,
+        StatusCodes.BAD_REQUEST,
+        'Tài khoản chưa có email để nhận mã OTP bảo mật 2 lớp.'
+      )
+    }
+
+    if (currentEnabled !== enabled) {
+      account.twoFactorEnabled = enabled
+      await account.save()
+      if (!enabled) {
+        await OtpChallenge.deleteMany({ userId: account._id, ...typeFilter })
+      }
+      await recordAuditLog({
+        req,
+        actorId: isCustomer ? null : account._id,
+        action: isCustomer ? 'CUSTOMER_PORTAL_TWO_FACTOR_UPDATE' : 'USER_TWO_FACTOR_UPDATE',
+        targetType,
+        targetId: account._id,
+        targetName: displayName,
+        summary: `${enabled ? 'Bật' : 'Tắt'} bảo mật 2 lớp cho tài khoản "${account.username}"`,
+        details: { principalType, username: account.username, before: currentEnabled, after: enabled },
+      })
+    }
+
+    const message = enabled
+      ? 'Đã bật bảo mật 2 lớp (OTP qua email).'
+      : 'Đã tắt bảo mật 2 lớp.'
+    if (isCustomer) {
+      return send(res, {
+        message,
+        customer: toPortalCustomer(account),
+        systemOtpEnabled: isOtpEnabled(),
+      })
+    }
+    return send(res, {
+      message,
+      user: toPublicUser(account),
+      systemOtpEnabled: isOtpEnabled(),
+    })
+  })
+
   return {
     signIn,
     verifyOtp,
@@ -634,5 +835,6 @@ export const createPrincipalAuthHandlers = ({ Model, cookieName, principalType }
     refreshToken,
     signOut,
     changePassword,
+    updateTwoFactor,
   }
 }

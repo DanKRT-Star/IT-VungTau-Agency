@@ -279,7 +279,7 @@ export function PriceListPage() {
               <Fragment key={service._id}>
                 <tr className="border-y border-primary/25 bg-primary/12">
                   <th
-                    colSpan={columns.length + 1}
+                    colSpan={columns.length}
                     scope="colgroup"
                     className="px-4 py-2.5 text-left text-xs font-semibold text-primary"
                   >

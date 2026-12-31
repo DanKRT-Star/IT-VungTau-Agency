@@ -7,35 +7,35 @@ import User from '#models/User.js'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
+import PaymentIntent from '#modules/payment/PaymentIntent.js'
 import Board from '#models/Board.js'
 import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Ticket, { TERMINAL_TICKET_STATUSES } from '#modules/ticket/Ticket.js'
-import { isAdminUser } from '#utils/financeRules.js'
+import { isAdminUser } from '#domain/financeRules.js'
 import { fail, ok, okMessage } from '#utils/response.js'
-import { getProjectScope, roleFromScope, serializeProject } from '#utils/projectAccess.js'
-import { lockInvoice } from '#utils/invoiceLock.js'
+import { getProjectScope, roleFromScope, serializeProject } from '#domain/projectAccess.js'
+import { lockInvoice } from '#domain/invoiceLock.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
-import { buildDefaultBoard } from '#utils/board.js'
+import { buildDefaultBoard } from '#domain/board.js'
 import {
   buildAddedItemsInvoiceData,
   buildInvoiceAdjustment,
   buildSaleInvoiceData,
   makeAdjustmentNumber,
   makeInvoiceNumber,
-} from '#utils/invoice.js'
+} from '#domain/invoice.js'
 import {
   calculateProjectInvoiceGrossTotal,
   createInitialSaleEvent,
   createServiceSaleEvent,
-} from '#utils/financials.js'
+} from '#domain/financials.js'
 import {
   buildSupersededEventCopies,
   getActiveProjectEvents,
-  recordLedgerEvents,
-} from '#utils/ledger.js'
-import { applyAutoStatus } from '#utils/projectAutoStatus.js'
-import { calculateEndDate, resolveServiceItemEndDate } from '#utils/serviceDates.js'
+} from '#domain/ledger.js'
+import { applyAutoStatus } from '#domain/projectAutoStatus.js'
+import { calculateEndDate, resolveServiceItemEndDate } from '#domain/serviceDates.js'
 import { formatVND, unitLabel } from '#utils/format.js'
 import { parseDeadline } from '#utils/time.js'
 import { toIdString } from '#utils/ids.js'
@@ -60,7 +60,7 @@ import { UNCOLLECTED_STATUSES } from '#services/invoiceVoidService.js'
 import { getLinkedWorkspace } from '#services/workspaceService.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { getFinancialEditBlock } from '#utils/financeRules.js'
+import { getFinancialEditBlock } from '#domain/financeRules.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import {
   buildPaginationMeta,
@@ -69,12 +69,36 @@ import {
   parsePagination,
   readSearchQuery,
 } from '#utils/pagination.js'
-import { hasPermission } from '#utils/permissions.js'
-import { getCustomerScope } from '#utils/customerAccess.js'
+import { hasPermission } from '#domain/permissions.js'
+import { getCustomerScope } from '#domain/customerAccess.js'
 import { consumeTicketAtomically, validateTicketForExecution } from '#modules/ticket/ticketGuard.js'
 
 const normalizeWorkspaceName = (value) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 100) : ''
+
+const MAX_MONEY_VND = 100_000_000_000
+const validateProjectMoneyFields = (data) => {
+  for (const [field, label] of [
+    ['websiteDevFee', 'Phí làm web'],
+    ['websiteDevCost', 'Chi phí làm web'],
+    ['discount', 'Giảm giá'],
+  ]) {
+    if (!Object.hasOwn(data, field)) continue
+    const val = data[field]
+    if (
+      typeof val !== 'number' &&
+      (typeof val !== 'string' || val.trim() === '')
+    ) {
+      return `${label} phải là số nguyên không âm hợp lệ`
+    }
+    const num = Number(val)
+    if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0 || num > MAX_MONEY_VND) {
+      return `${label} phải là số nguyên từ 0 đến ${formatVND(MAX_MONEY_VND)}`
+    }
+    data[field] = num
+  }
+  return null
+}
 
 // Đổi Kĩ thuật phụ trách dự án thì đồng bộ lead của workspace đang liên kết (nếu có):
 // PM cũ về MEMBER, PM mới lên LEAD. Xóa hàm này nếu muốn lead workspace hoàn toàn độc lập.
@@ -103,6 +127,10 @@ const createProject = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Danh sách gói dịch vụ không hợp lệ')
   }
   const base = pick(req.body, PROJECT_FIELDS)
+  const moneyError = validateProjectMoneyFields(base)
+  if (moneyError) {
+    return fail(res, StatusCodes.BAD_REQUEST, moneyError)
+  }
   if (Object.hasOwn(base, 'deadline')) {
     const parsed = parseDeadline(base.deadline)
     if (parsed.error) {
@@ -145,18 +173,23 @@ const createProject = asyncHandler(async (req, res) => {
   if (catalog.error) {
     return fail(res, StatusCodes.BAD_REQUEST, catalog.error)
   }
-  const normalizedItems = catalog.items.map((item) => {
+  const normalizedItems = []
+  for (const item of catalog.items) {
     const start = item.startDate ? new Date(item.startDate) : new Date()
+    if (Number.isNaN(start.getTime())) {
+      return fail(res, StatusCodes.BAD_REQUEST, 'Ngày bắt đầu gói dịch vụ không hợp lệ')
+    }
     const end = calculateEndDate(start, item.duration, item.durationUnit)
-    return {
+    normalizedItems.push({
       ...item,
       isInitial: true,
       startDate: start,
       endDate: end,
-      status: 'ACTIVE',
+      // Gói chỉ bắt đầu chạy kỳ và ghi nhận doanh thu khi hóa đơn ban đầu được thanh toán
+      status: 'PENDING_PAYMENT',
       reminder30SentAt: null,
-    }
-  })
+    })
+  }
 
   const refError = await validateServiceAndVendorRefs(normalizedItems)
   if (refError) {
@@ -208,7 +241,6 @@ const createProject = asyncHandler(async (req, res) => {
     createdAt: soldAt,
     updatedAt: soldAt,
   })
-  const initialSale = createInitialSaleEvent(project, soldAt)
   const invoice = new Invoice(buildSaleInvoiceData(project, customer, soldAt))
   invoice.invoiceNumber = makeInvoiceNumber(invoice._id, soldAt)
   invoice.paymentStatus = 'DRAFT'
@@ -259,17 +291,6 @@ const createProject = asyncHandler(async (req, res) => {
       }
       await Board.create([buildDefaultBoard(workspaceId, req.user?._id)], { session })
     }
-    await recordLedgerEvents(
-      [initialSale],
-      {
-        projectId: project._id,
-        projectName: project.projectName,
-        leadId: project.leadId,
-        customerName: customer.fullName,
-        invoiceId: invoice._id,
-      },
-      session
-    )
     await recordAuditLog({
       session,
       req,
@@ -443,6 +464,10 @@ const updateProject = asyncHandler(async (req, res) => {
     serviceItems: current.serviceItems.map((item) => item.toObject()),
   }
   const payload = pick(req.body, PROJECT_FIELDS)
+  const moneyError = validateProjectMoneyFields(payload)
+  if (moneyError) {
+    return fail(res, StatusCodes.BAD_REQUEST, moneyError)
+  }
   let shouldUpdateServiceItems = Array.isArray(req.body.serviceItems)
   if (shouldUpdateServiceItems) {
     if (current.status !== 'DRAFT') {
@@ -897,12 +922,21 @@ const updateProject = asyncHandler(async (req, res) => {
       }
 
       for (const invoice of invoices) {
+        // Không bao giờ sửa đè hóa đơn đã hủy / hủy vĩnh viễn (tránh kích hoạt miễn phí hoặc lệch lịch sử/phạm vi xem)
+        if (invoice.paymentStatus === 'VOID' || invoice.voidedPermanently) {
+          continue
+        }
+
         // Dựng lại nội dung hóa đơn theo dự án đã sửa (nếu có sửa tiền / gói)
         let rebuilt = null
         if (financialValuesChanged) {
           if (
-            initialSaleEvent?.invoiceId &&
-            String(invoice._id) === String(initialSaleEvent.invoiceId)
+            (initialSaleEvent?.invoiceId &&
+              String(invoice._id) === String(initialSaleEvent.invoiceId)) ||
+            (!initialSaleEvent &&
+              invoice.sourceType === 'SALE' &&
+              !invoice.pendingAction &&
+              !addedInvoiceItemsMap.has(String(invoice._id)))
           ) {
             rebuilt = buildSaleInvoiceData(
               { ...current.toObject(), serviceItems: initialItems },
@@ -947,6 +981,8 @@ const updateProject = asyncHandler(async (req, res) => {
           continue
         }
 
+        const prevTotal = Math.round(Number(invoice.total ?? 0))
+        const prevCustomerId = String(invoice.customerId)
         invoice.leadId = current.leadId ?? null
         invoice.customerId = current.customerId
         invoice.customerName = customer.fullName
@@ -965,12 +1001,25 @@ const updateProject = asyncHandler(async (req, res) => {
             // Đã xóa hết gói của hóa đơn bổ sung trên dự án nháp -> hủy vĩnh viễn để không thu nhầm / không mở lại nhầm
             invoice.paymentStatus = 'VOID'
             invoice.statusBeforeVoid = null
+            invoice.voidedPermanently = true
             invoice.voidedAt = now
           }
         }
 
         invoice.$locals.allowProjectCorrection = true
         await invoice.save({ session })
+
+        if (
+          invoice.paymentStatus === 'VOID' ||
+          Math.round(Number(invoice.total ?? 0)) !== prevTotal ||
+          String(invoice.customerId) !== prevCustomerId
+        ) {
+          await PaymentIntent.updateMany(
+            { invoiceId: invoice._id, status: 'PENDING' },
+            { $set: { status: 'SUPERSEDED' } },
+            { session }
+          )
+        }
       }
       if (adjustmentDocs.length > 0) {
         await InvoiceAdjustment.insertMany(adjustmentDocs, { session })
@@ -1102,71 +1151,103 @@ const bulkDeleteProjects = asyncHandler(async (req, res) => {
 
   // Cùng phạm vi với xem / sửa dự án: người không có project.view_all chỉ xóa được dự án mình làm Lead
   const { filter: scopeFilter } = await getProjectScope(req.user)
-  const projects =
-    objectIds.length > 0
-      ? await Project.find({ _id: { $in: objectIds }, archivedAt: null, ...scopeFilter })
-      : []
-  const projectMap = new Map(projects.map((p) => [String(p._id), p]))
-
-  const deletable = []
-  const failed = [...invalidFailures]
+  let deletedIds = []
+  let failed = [...invalidFailures]
   const now = new Date()
-  const [debtIds, openTicketProjectIds] = await Promise.all([
-    Invoice.distinct('projectId', uncollectedInvoiceFilter({ $in: objectIds })),
-    Ticket.distinct('projectId', {
-      projectId: { $in: objectIds },
-      status: { $nin: TERMINAL_TICKET_STATUSES },
-    }),
-  ])
-  const withDebt = new Set(debtIds.map(String))
-  const withOpenTickets = new Set(openTicketProjectIds.map(String))
 
-  for (const id of validIds) {
-    const project = projectMap.get(id)
-    if (!project) {
-      failed.push({ id, name: id, reason: 'Không tìm thấy dự án' })
-      continue
-    }
-    const blockReason =
-      getDeleteProjectBlockReason(project, now) ||
-      (withDebt.has(id) ? UNCOLLECTED_DELETE_REASON : null) ||
-      (withOpenTickets.has(id)
-        ? 'Dự án đang có ticket chưa đóng. Hãy hoàn tất hoặc hủy ticket trước khi xóa'
-        : null)
-    if (blockReason) {
-      failed.push({
-        id,
-        name: project.projectName,
-        reason: `${project.projectName}: ${blockReason}`,
-      })
-      continue
-    }
-    deletable.push(project)
-  }
-
-  const deletedIds = deletable.map((p) => String(p._id))
-  if (deletable.length > 0) {
-    const deletableObjectIds = deletable.map((p) => p._id)
-    await mongoose.connection.transaction(async (session) => {
-      await Workspace.updateMany(
-        { projectId: { $in: deletableObjectIds } },
-        { $set: { projectId: null } },
+  if (objectIds.length > 0) {
+    const result = await mongoose.connection.transaction(async (session) => {
+      const localDeletedIds = []
+      const localFailed = [...invalidFailures]
+      const projects = await Project.find({
+        _id: { $in: objectIds },
+        archivedAt: null,
+        ...scopeFilter,
+      }).session(session)
+      const debtIds = await Invoice.distinct(
+        'projectId',
+        uncollectedInvoiceFilter({ $in: objectIds }),
         { session }
       )
-      await Project.deleteMany({ _id: { $in: deletableObjectIds } }, { session })
-    for (const project of deletable) {
-      await recordAuditLog({
-        req,
-        session,
-        action: 'PROJECT_DELETE',
-        targetType: 'Project',
-        targetId: project._id,
-        targetName: project.projectName,
-        summary: `Xóa dự án "${project.projectName}"`,
-        details: buildDeleteProjectAuditDetails(project),
-      })
-    }
+      const openTicketProjectIds = await Ticket.distinct(
+        'projectId',
+        {
+          projectId: { $in: objectIds },
+          status: { $nin: TERMINAL_TICKET_STATUSES },
+        },
+        { session }
+      )
+      const projectMap = new Map(projects.map((p) => [String(p._id), p]))
+      const withDebt = new Set(debtIds.map(String))
+      const withOpenTickets = new Set(openTicketProjectIds.map(String))
+      const deletable = []
+
+      for (const id of validIds) {
+        const project = projectMap.get(id)
+        if (!project) {
+          localFailed.push({ id, name: id, reason: 'Không tìm thấy dự án' })
+          continue
+        }
+        const blockReason =
+          getDeleteProjectBlockReason(project, now) ||
+          (withDebt.has(id) ? UNCOLLECTED_DELETE_REASON : null) ||
+          (withOpenTickets.has(id)
+            ? 'Dự án đang có ticket chưa đóng. Hãy hoàn tất hoặc hủy ticket trước khi xóa'
+            : null)
+        if (blockReason) {
+          localFailed.push({
+            id,
+            name: project.projectName,
+            reason: `${project.projectName}: ${blockReason}`,
+          })
+          continue
+        }
+        deletable.push(project)
+      }
+
+      const actuallyDeleted = []
+      for (const project of deletable) {
+        const deleted = await Project.findOneAndDelete(
+          { _id: project._id, status: 'CANCELLED', __v: project.__v },
+          { session }
+        )
+        if (!deleted) {
+          localFailed.push({
+            id: String(project._id),
+            name: project.projectName,
+            reason: `${project.projectName}: Trạng thái dự án vừa thay đổi, vui lòng tải lại`,
+          })
+          continue
+        }
+        actuallyDeleted.push(project)
+        localDeletedIds.push(String(project._id))
+      }
+
+      if (actuallyDeleted.length > 0) {
+        const deletableObjectIds = actuallyDeleted.map((p) => p._id)
+        await Workspace.updateMany(
+          { projectId: { $in: deletableObjectIds } },
+          { $set: { projectId: null } },
+          { session }
+        )
+        for (const project of actuallyDeleted) {
+          await recordAuditLog({
+            req,
+            session,
+            action: 'PROJECT_DELETE',
+            targetType: 'Project',
+            targetId: project._id,
+            targetName: project.projectName,
+            summary: `Xóa dự án "${project.projectName}"`,
+            details: buildDeleteProjectAuditDetails(project),
+          })
+        }
+      }
+
+      return { deletedIds: localDeletedIds, failed: localFailed }
     })
+    deletedIds = result.deletedIds
+    failed = result.failed
   }
 
   return respondBulkDelete(res, {

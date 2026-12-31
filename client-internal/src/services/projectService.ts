@@ -16,6 +16,20 @@ export interface ProjectListParams {
   customerId?: string
 }
 
+export interface DeferredInvoiceSummary {
+  _id: string
+  invoiceNumber: string
+  total: number
+  paymentStatus: string
+  pendingActionType?: 'SERVICE_ADD' | 'SERVICE_RENEW' | null
+}
+
+export interface DeferredProjectResponse {
+  project: Project
+  deferred: boolean
+  invoice: DeferredInvoiceSummary | null
+}
+
 export const projectService = {
   fetchProjects: async (): Promise<Project[]> => {
     const res = await api.get('/projects', { params: { all: true } })
@@ -83,12 +97,16 @@ export const projectService = {
   addServiceItems: async (
     projectId: string,
     payload: AddServiceItemsPayload
-  ): Promise<Project> => {
+  ): Promise<DeferredProjectResponse> => {
     const res = await api.post(`/projects/${projectId}/items`, payload)
-    return res.data.data
+    return {
+      project: res.data.data,
+      deferred: Boolean(res.data.deferred),
+      invoice: res.data.invoice ?? null,
+    }
   },
 
-  // Gia hạn thêm `duration` tháng/năm (theo đơn vị của gói). Trả về dự án đã cập nhật kèm financials
+  // Xuất hóa đơn gia hạn (chờ thanh toán). Gói chỉ gia hạn khi hóa đơn được xác nhận đã thanh toán.
   renewServiceItem: async (
     projectId: string,
     itemId: string,
@@ -99,9 +117,13 @@ export const projectService = {
       overrideTicket?: boolean
       overrideReason?: string
     }
-  ): Promise<Project> => {
+  ): Promise<DeferredProjectResponse> => {
     const res = await api.post(`/projects/${projectId}/items/${itemId}/renew`, payload)
-    return res.data.data
+    return {
+      project: res.data.data,
+      deferred: Boolean(res.data.deferred),
+      invoice: res.data.invoice ?? null,
+    }
   },
 
   // Xóa lần gia hạn gần nhất của một gói: trả hạn gói, sổ cái và hóa đơn về trước lần gia hạn đó
@@ -127,9 +149,13 @@ export const projectService = {
       overrideTicket?: boolean
       overrideReason?: string
     }
-  ): Promise<Project> => {
+  ): Promise<DeferredProjectResponse> => {
     const res = await api.post(`/projects/${projectId}/items/renew`, payload)
-    return res.data.data
+    return {
+      project: res.data.data,
+      deferred: Boolean(res.data.deferred),
+      invoice: res.data.invoice ?? null,
+    }
   },
 
   // Báo hủy: gói chạy đến hết hạn rồi bị hủy

@@ -8,6 +8,32 @@ import type { TargetStoreState } from '../types/store'
 // Chỉ nhận kết quả của lần tải mới nhất (đổi tuần / tháng liên tục thì phản hồi cũ không được ghi đè)
 let latestTargetsRequestId = 0
 
+const refreshTargetsAfterMutation = async (
+  set: (partial: Partial<TargetStoreState>) => void,
+  get: () => TargetStoreState,
+  successMessage: string
+) => {
+  const requestId = ++latestTargetsRequestId
+  const { frequency, periodKey } = get()
+  try {
+    const refreshed = await targetService.listTargets(frequency, periodKey || undefined)
+    if (requestId === latestTargetsRequestId) {
+      set({
+        items: refreshed.items,
+        periodKey: refreshed.periodKey,
+        submitting: false,
+      })
+    } else {
+      set({ submitting: false })
+    }
+    toast.success(successMessage)
+  } catch (refreshError) {
+    console.error('Lỗi tải lại chỉ tiêu sau khi cập nhật:', refreshError)
+    set({ submitting: false })
+    toast.warning(`${successMessage} (chưa tải lại được danh sách mới nhất)`)
+  }
+}
+
 export const useTargetStore = create<TargetStoreState>()((set, get) => ({
   frequency: 'WEEKLY',
   periodKey: '',
@@ -18,7 +44,8 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
   submitting: false,
   error: null,
 
-  reset: () =>
+  reset: () => {
+    latestTargetsRequestId += 1
     set({
       frequency: 'WEEKLY',
       periodKey: '',
@@ -28,7 +55,8 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
       loadingStaff: false,
       submitting: false,
       error: null,
-    }),
+    })
+  },
 
   fetchTargets: async (frequency, period) => {
     const targetFreq = frequency ?? get().frequency
@@ -66,15 +94,6 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
     try {
       set({ submitting: true, error: null })
       await targetService.createTarget(payload)
-      const { frequency, periodKey } = get()
-      const refreshed = await targetService.listTargets(frequency, periodKey || undefined)
-      set({
-        items: refreshed.items,
-        periodKey: refreshed.periodKey,
-        submitting: false,
-      })
-      toast.success('Đã tạo chỉ tiêu định kỳ')
-      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi createTarget:', error)
       const message = getApiErrorMessage(error, 'Lỗi tạo chỉ tiêu')
@@ -82,21 +101,14 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
       toast.error(message)
       return false
     }
+    await refreshTargetsAfterMutation(set, get, 'Đã tạo chỉ tiêu định kỳ')
+    return true
   },
 
   updateTarget: async (targetId, payload) => {
     try {
       set({ submitting: true, error: null })
       await targetService.updateTarget(targetId, payload)
-      const { frequency, periodKey } = get()
-      const refreshed = await targetService.listTargets(frequency, periodKey || undefined)
-      set({
-        items: refreshed.items,
-        periodKey: refreshed.periodKey,
-        submitting: false,
-      })
-      toast.success('Đã cập nhật chỉ tiêu')
-      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi updateTarget:', error)
       const message = getApiErrorMessage(error, 'Lỗi cập nhật chỉ tiêu')
@@ -104,6 +116,8 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
       toast.error(message)
       return false
     }
+    await refreshTargetsAfterMutation(set, get, 'Đã cập nhật chỉ tiêu')
+    return true
   },
 
   addTargetLog: async (targetId, payload) => {
@@ -113,15 +127,6 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
         ...payload,
         periodKey: payload.periodKey || get().periodKey || undefined,
       })
-      const { frequency, periodKey } = get()
-      const refreshed = await targetService.listTargets(frequency, periodKey || undefined)
-      set({
-        items: refreshed.items,
-        periodKey: refreshed.periodKey,
-        submitting: false,
-      })
-      toast.success('Đã ghi nhận kết quả')
-      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi addTargetLog:', error)
       const message = getApiErrorMessage(error, 'Lỗi nộp kết quả')
@@ -129,21 +134,14 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
       toast.error(message)
       return false
     }
+    await refreshTargetsAfterMutation(set, get, 'Đã ghi nhận kết quả')
+    return true
   },
 
   deleteTargetLog: async (targetId, logId) => {
     try {
       set({ submitting: true, error: null })
       await targetService.deleteLog(targetId, logId)
-      const { frequency, periodKey } = get()
-      const refreshed = await targetService.listTargets(frequency, periodKey || undefined)
-      set({
-        items: refreshed.items,
-        periodKey: refreshed.periodKey,
-        submitting: false,
-      })
-      toast.success('Đã xóa lượt nộp')
-      return true
     } catch (error) {
       console.error('Lỗi xảy ra khi deleteTargetLog:', error)
       const message = getApiErrorMessage(error, 'Lỗi xóa lượt nộp')
@@ -151,6 +149,8 @@ export const useTargetStore = create<TargetStoreState>()((set, get) => ({
       toast.error(message)
       return false
     }
+    await refreshTargetsAfterMutation(set, get, 'Đã xóa lượt nộp')
+    return true
   },
 
   archiveTarget: async (targetId) => {

@@ -8,8 +8,10 @@
     "node": ">=20"
   },
   "imports": {
+    "#bootstrap/*": "./bootstrap/*",
     "#config/*": "./config/*",
     "#controllers/*": "./controllers/*",
+    "#domain/*": "./domain/*",
     "#jobs/*": "./jobs/*",
     "#models/*": "./models/*",
     "#modules/*": "./modules/*",
@@ -20,7 +22,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "migrate:user-phone-index": "node scripts/migrateUserPhoneIndex.js",
+    "migrate:user-phone-index": "node scripts/migrations/migrateUserPhoneIndex.js",
     "start": "node server.js",
     "dev": "nodemon server.js"
   },

@@ -4,6 +4,7 @@ import type {
   ChangePasswordPayload,
   SignInResponse,
   SignInSuccessResponse,
+  UpdateTwoFactorPayload,
 } from '../types/auth'
 import { API_BASE_URL } from '../configs/api'
 
@@ -43,8 +44,27 @@ export const authService = {
   },
 
   async getMe(token: string) {
-    const res = await authClient.get<{ user: AuthUser }>('/auth/me', bearer(token))
-    return res.data.user
+    const res = await authClient.get<{ user: AuthUser; systemOtpEnabled?: boolean }>(
+      '/auth/me',
+      bearer(token)
+    )
+    return {
+      user: res.data.user,
+      systemOtpEnabled: res.data.systemOtpEnabled !== false,
+    }
+  },
+
+  async updateTwoFactor(payload: UpdateTwoFactorPayload, token: string) {
+    const res = await authClient.patch<{
+      user: AuthUser
+      systemOtpEnabled?: boolean
+      message?: string
+    }>('/auth/me/two-factor', payload, bearer(token))
+    return {
+      user: res.data.user,
+      systemOtpEnabled: res.data.systemOtpEnabled !== false,
+      message: res.data.message,
+    }
   },
 
   async changePassword(payload: ChangePasswordPayload, token: string) {

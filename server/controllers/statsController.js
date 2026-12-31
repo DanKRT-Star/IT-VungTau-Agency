@@ -2,16 +2,16 @@ import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
 import FinancialEvent from '#models/FinancialEvent.js'
 import Service from '#models/Service.js'
-import { addRecentPackageTransactions } from '#utils/packageStats.js'
-import { getActiveEventsFilter } from '#utils/ledger.js'
+import { addRecentPackageTransactions } from '#domain/packageStats.js'
+import { queryActiveEvents } from '#domain/ledger.js'
 import { fail, ok } from '#utils/response.js'
 import { DAY_MS, VN_OFFSET_MS } from '#utils/time.js'
 import { toIdString } from '#utils/ids.js'
-import { buildRenewedDueKeys, retentionOutcome } from '#utils/retention.js'
+import { buildRenewedDueKeys, retentionOutcome } from '#domain/retention.js'
 import { num } from '#utils/numbers.js'
-import { pickRenewalPricing } from '#utils/renewalPricing.js'
+import { pickRenewalPricing } from '#domain/renewalPricing.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 
 const round = (v) => Math.round(v)
 
@@ -158,23 +158,15 @@ const getOverview = asyncHandler(async (req, res) => {
   const windowStart = new Date(Math.min(from.getTime(), sixMonthsAgo.getTime()))
   const windowEnd = new Date(Math.max(to.getTime(), now.getTime()))
 
-  const activeEventFilter = await getActiveEventsFilter({
-    ...scope,
-    $or: [
-      { occurredAt: { $gte: windowStart, $lte: windowEnd } }, // kỳ báo cáo + 6 tháng cho top/dead packages
-      { previousEndDate: { $gte: from, $lte: to } }, // RENEWAL/CHURN tính theo ngày đến hạn
-    ],
-  })
-
-  const [events, liveProjects, services] = await Promise.all([
-    // Doanh thu / giá vốn / retention: hoàn toàn từ sổ cái bất biến (bỏ qua sự kiện đã bị supersedes trỏ tới)
-    FinancialEvent.find(activeEventFilter)
-      .populate('customerId', 'fullName')
-      .populate('serviceId', 'name code')
-      .populate('vendorId', 'name')
-      .populate('lines.serviceId', 'name code')
-      .populate('lines.vendorId', 'name')
-      .lean(),
+  const [rawEvents, liveProjects, services] = await Promise.all([
+    // Doanh thu / giá vốn / retention: hoàn toàn từ sổ cái bất biến (lọc supersedes bằng $lookup thay vì $nin toàn cục)
+    queryActiveEvents({
+      ...scope,
+      $or: [
+        { occurredAt: { $gte: windowStart, $lte: windowEnd } }, // kỳ báo cáo + 6 tháng cho top/dead packages
+        { previousEndDate: { $gte: from, $lte: to } }, // RENEWAL/CHURN tính theo ngày đến hạn
+      ],
+    }),
     // MRR / sắp hết hạn / gói đang chạy là trạng thái HIỆN TẠI: loại trừ dự án nháp chưa thu và dự án đã hủy
     Project.find({ ...scope, archivedAt: null, status: { $nin: ['DRAFT', 'CANCELLED'] } })
       .populate('customerId', 'fullName')
@@ -182,6 +174,13 @@ const getOverview = asyncHandler(async (req, res) => {
       .populate('serviceItems.vendorId', 'name')
       .lean(),
     Service.find().lean(),
+  ])
+  const events = await FinancialEvent.populate(rawEvents, [
+    { path: 'customerId', select: 'fullName' },
+    { path: 'serviceId', select: 'name code' },
+    { path: 'vendorId', select: 'name' },
+    { path: 'lines.serviceId', select: 'name code' },
+    { path: 'lines.vendorId', select: 'name' },
   ])
   const packagesByService = new Map(services.map((svc) => [toIdString(svc._id), svc.packages || []]))
   const liveItems = new Map(
@@ -355,7 +354,14 @@ const getOverview = asyncHandler(async (req, res) => {
   for (const project of liveProjects) {
     for (const item of project.serviceItems || []) {
       const packageId = toIdString(item.packageId)
-      if (!packageId || !['ACTIVE', 'EXPIRING_SOON'].includes(item.status)) continue
+      if (
+        !packageId ||
+        !['ACTIVE', 'EXPIRING_SOON'].includes(item.status) ||
+        new Date(item.startDate) > now ||
+        new Date(item.endDate) <= now
+      ) {
+        continue
+      }
       if (!activePackageProjects.has(packageId)) {
         activePackageProjects.set(packageId, new Set())
       }
@@ -456,7 +462,14 @@ const getOverview = asyncHandler(async (req, res) => {
       profit: round(customer.profit),
     }))
     .sort((a, b) => b.revenue - a.revenue)
-  const top5Revenue = customerRows.slice(0, 5).reduce((sum, customer) => sum + customer.revenue, 0)
+  const positiveCustomers = customerRows.filter((customer) => customer.revenue > 0)
+  const top5Revenue = positiveCustomers
+    .slice(0, 5)
+    .reduce((sum, customer) => sum + customer.revenue, 0)
+  const positiveCustomerTotal = positiveCustomers.reduce(
+    (sum, customer) => sum + customer.revenue,
+    0
+  )
 
   const timeline = [...byBucket.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
@@ -502,7 +515,8 @@ const getOverview = asyncHandler(async (req, res) => {
       revenue: round(totalRevenue),
       webRevenue: round(totals.web),
       serviceRevenue: round(totals.serviceRevenue),
-      recurringSharePct: rate(totals.serviceRevenue, totalRevenue),
+      recurringSharePct:
+        totals.web < 0 || totals.serviceRevenue < 0 ? null : rate(totals.serviceRevenue, totalRevenue),
       grossProfit: round(grossProfit),
       marginPct: totalRevenue > 0 ? Math.round((grossProfit / totalRevenue) * 1000) / 10 : null,
       discount: round(totals.discount),
@@ -529,15 +543,12 @@ const getOverview = asyncHandler(async (req, res) => {
     },
     attachRatePct: rate(projectsWithServices.withServices, projectsWithServices.total),
     concentration: {
-      top5SharePct: rate(
-        top5Revenue,
-        customerRows.reduce((sum, customer) => sum + customer.revenue, 0)
-      ),
+      top5SharePct: rate(top5Revenue, positiveCustomerTotal),
     },
     timeline,
     services: serviceRows,
     vendors: vendorRows,
-    topCustomers: customerRows.slice(0, 10),
+    topCustomers: positiveCustomers.slice(0, 10),
     topPackages,
     // "Gói không phát sinh giao dịch" là số liệu toàn danh mục, chỉ admin có
     deadPackages: isAdmin ? deadPackages : [],

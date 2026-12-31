@@ -17,7 +17,7 @@ import {
   addMembersBulk,
 } from '#controllers/workspaceMemberController.js'
 import { requirePermission } from '#middlewares/authMiddleware.js'
-import { requireWorkspaceAccess } from '#utils/workspaceAccess.js'
+import { requireWorkspaceAccess } from '#domain/workspaceAccess.js'
 import {
   listTargetsWithProgress,
   createTarget,

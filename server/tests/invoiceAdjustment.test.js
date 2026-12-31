@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import mongoose from 'mongoose'
 import Invoice from '../models/Invoice.js'
-import { buildInvoiceAdjustment, makeAdjustmentNumber } from '../utils/invoice.js'
+import { buildInvoiceAdjustment, makeAdjustmentNumber } from '#domain/invoice.js'
 
 const baseItem = {
   description: 'Phí làm web',
@@ -53,11 +53,11 @@ test('Hóa đơn chưa thanh toán vẫn được đính chính khi có allowPro
   assert.doesNotThrow(() => runSaveHooks(invoice))
 })
 
-test('Đổi trạng thái thanh toán PAID -> UNPAID vẫn hợp lệ', () => {
+test('Chặn đổi trạng thái thanh toán PAID -> UNPAID ở tầng model', () => {
   const invoice = makeInvoice({ paymentStatus: 'PAID', paidAt: new Date() })
   invoice.paymentStatus = 'UNPAID'
   invoice.paidAt = null
-  assert.doesNotThrow(() => runSaveHooks(invoice))
+  assert.throws(() => runSaveHooks(invoice), /không được chuyển sang trạng thái khác/)
 })
 
 test('buildInvoiceAdjustment: không đổi thì không lập phiếu', () => {

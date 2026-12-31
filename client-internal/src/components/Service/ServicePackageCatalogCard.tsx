@@ -6,10 +6,17 @@ interface Props {
   service: ServiceCatalog
   pkg: ServicePackage
   vendorName: string
+  canEdit?: boolean
   onEdit: () => void
 }
 
-export function ServicePackageCatalogCard({ service, pkg, vendorName, onEdit }: Props) {
+export function ServicePackageCatalogCard({
+  service,
+  pkg,
+  vendorName,
+  canEdit = false,
+  onEdit,
+}: Props) {
   const unitText = pkg.unitPeriod === 'YEAR' ? 'năm' : 'tháng'
   const catalogMargin =
     pkg.sellingPrice > 0 ? ((pkg.sellingPrice - pkg.costPrice) / pkg.sellingPrice) * 100 : 0
@@ -25,13 +32,15 @@ export function ServicePackageCatalogCard({ service, pkg, vendorName, onEdit }: 
           <Badge tone="neutral">Theo {unitText}</Badge>
         </div>
 
-        <button
-          type="button"
-          onClick={onEdit}
-          className="rounded-xl bg-warning px-3.5 py-1.5 text-xs font-medium text-on-solid transition-colors hover:bg-warning-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning"
-        >
-          Chỉnh sửa gói
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="rounded-xl bg-warning px-3.5 py-1.5 text-xs font-medium text-on-solid transition-colors hover:bg-warning-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning"
+          >
+            Chỉnh sửa gói
+          </button>
+        )}
       </div>
 
       <p className="mt-1.5 text-xs text-fg-muted">

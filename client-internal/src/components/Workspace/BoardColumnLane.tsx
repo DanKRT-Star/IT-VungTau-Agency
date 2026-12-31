@@ -80,55 +80,56 @@ export function ColumnVisualContent({
             </button>
           </form>
         ) : (
-          <div className="flex items-center justify-between gap-2">
-            <div
-              ref={dragHandleRef}
-              className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 ${
-                canManage ? 'cursor-grab active:cursor-grabbing' : ''
-              }`}
-            >
-              <span className="text-xs text-fg-muted select-none" aria-hidden="true">
-                ⋮⋮
-              </span>
-              <h3 className="truncate text-sm font-semibold text-fg">{column.name}</h3>
-              <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-fg-soft">
-                {cards.length}
-              </span>
-            </div>
-
-            {column.isDone && (
-              <span className="shrink-0 rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-semibold text-success">
-                Hoàn thành
-              </span>
-            )}
-
-            {canManage && !isRenaming && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
               <div
-                className="flex shrink-0 items-center gap-1 text-xs"
-                onPointerDown={(e) => e.stopPropagation()}
+                ref={dragHandleRef}
+                className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 ${
+                  canManage ? 'cursor-grab active:cursor-grabbing' : ''
+                }`}
               >
-                <button type="button" onClick={startRename} className="btn btn-ghost px-2 py-1">
-                  Đổi tên
-                </button>
-                <button
-                  type="button"
-                  onClick={onDelete}
-                  disabled={saving}
-                  className="gap-1.5 btn btn-danger px-2 py-1"
-                >
-                  <IconTrash2 className="size-4 shrink-0" aria-hidden />
-                  <span>Xóa</span>
-                </button>
+                <span className="text-xs text-fg-muted select-none" aria-hidden="true">
+                  ⋮⋮
+                </span>
+                <h3 className="truncate text-sm font-semibold text-fg">{column.name}</h3>
+                <span className="shrink-0 rounded-full bg-hover px-2 py-0.5 text-xs text-fg-soft">
+                  {cards.length}
+                </span>
               </div>
-            )}
+
+              {column.isDone && (
+                <span className="shrink-0 rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-semibold text-success">
+                  Hoàn thành
+                </span>
+              )}
+            </div>
           </div>
         )}
 
         {canManage && !isRenaming && (
-          <label className="flex items-center gap-2 text-xs text-fg-soft">
-            <input type="checkbox" checked={column.isDone} disabled={saving} onChange={onToggleDone} />
-            Cột hoàn thành
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-xs text-fg-soft">
+              <input type="checkbox" checked={column.isDone} disabled={saving} onChange={onToggleDone} />
+              Cột hoàn thành
+            </label>
+            <div
+              className="flex shrink-0 items-center gap-1 text-xs"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button type="button" onClick={startRename} className="btn btn-ghost px-2 py-1">
+                Đổi tên
+              </button>
+              <button
+                type="button"
+                onClick={onDelete}
+                disabled={saving}
+                className="gap-1.5 btn btn-danger px-2 py-1"
+              >
+                <IconTrash2 className="size-3.5 shrink-0" aria-hidden />
+                <span>Xóa</span>
+              </button>
+            </div>
+          </div>
         )}
       </header>
 

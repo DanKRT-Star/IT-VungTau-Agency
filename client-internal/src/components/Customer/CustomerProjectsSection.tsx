@@ -9,7 +9,7 @@ import { Badge } from '../ui/Badge'
 
 interface Props {
   projects: Project[]
-  canEdit: boolean
+  canEditProject: (project: Project) => boolean
   onRenewItem: (projectId: string, item: ProjectServiceItem) => void
   onCancelItem: (projectId: string, item: ProjectServiceItem) => void
   onUndoCancelItem: (projectId: string, item: ProjectServiceItem) => void
@@ -17,7 +17,7 @@ interface Props {
 
 export function CustomerProjectsSection({
   projects,
-  canEdit,
+  canEditProject,
   onRenewItem,
   onCancelItem,
   onUndoCancelItem,
@@ -77,7 +77,7 @@ export function CustomerProjectsSection({
                   ) : (
                     <ServiceItemsTable
                       items={project.serviceItems}
-                      canEdit={canEdit}
+                      canEdit={canEditProject(project)}
                       onRenew={(item) => onRenewItem(project._id, item)}
                       onCancel={(item) => onCancelItem(project._id, item)}
                       onUndoCancel={(item) => onUndoCancelItem(project._id, item)}

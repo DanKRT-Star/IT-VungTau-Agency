@@ -20,6 +20,7 @@ import type {
   StaffAccount,
   StaffPresencePeriod,
   ChangePasswordPayload,
+  UpdateTwoFactorPayload,
   UpdateStaffPayload,
   PendingOtp,
 } from './auth'
@@ -212,9 +213,12 @@ export interface AuthState {
   initialized: boolean
   error: string | null
   signOut: () => Promise<void>
+  clearSessionLocal: () => void
   refreshSession: () => Promise<string | null>
   refreshProfile: () => Promise<AuthUser | null>
   changePassword: (payload: ChangePasswordPayload) => Promise<boolean>
+  systemOtpEnabled: boolean
+  updateTwoFactor: (payload: UpdateTwoFactorPayload) => Promise<{ ok: boolean; error?: string }>
   clearError: () => void
   pendingOtp: PendingOtp | null
   cancelOtp: () => void
@@ -240,6 +244,7 @@ export interface InvoiceState {
   updatingPayment: boolean
   error: string | null
   clearError: () => void
+  reset: () => void
   fetchInvoices: (params?: InvoiceListParams) => Promise<void>
   updatePaymentStatus: (
     id: string,
@@ -254,6 +259,7 @@ export interface StatsState {
   loadingKey: string | null
   error: string | null
   errorKey: string | null
+  reset: () => void
   fetchOverview: (params: { from?: string; to?: string }) => Promise<void>
 }
 
@@ -283,6 +289,7 @@ export interface StaffState {
   kpiError: string | null
   myKpiError: string | null
   clearError: () => void
+  reset: () => void
   fetchPermissionCatalog: () => Promise<void>
   fetchStaffAccounts: () => Promise<void>
   fetchStaffAccountsPage: (params?: StaffListParams) => Promise<void>
@@ -290,7 +297,7 @@ export interface StaffState {
   fetchPresenceForDay: (id: string, from: string, to: string) => Promise<void>
   fetchStaffKpi: (id: string, from: string, to: string) => Promise<void>
   fetchMyKpi: (from: string, to: string) => Promise<void>
-  exportKpiReport: (scope: KpiReportScope, from: string, to: string) => Promise<void>
+  exportKpiReport: (scope: KpiReportScope, from: string, to: string) => Promise<boolean>
   createStaffAccount: (payload: CreateStaffPayload) => Promise<boolean>
   updateStaffAccount: (id: string, payload: UpdateStaffPayload) => Promise<boolean>
   deactivateStaffAccount: (id: string) => Promise<boolean>
@@ -399,7 +406,7 @@ export interface CardStoreState {
   moveCard: (
     workspaceId: string,
     cardId: string,
-    payload: { targetColumnId: string; targetIndex?: number }
+    payload: { targetColumnId: string; targetIndex?: number; reason?: string }
   ) => Promise<boolean>
   deleteCard: (workspaceId: string, cardId: string) => Promise<boolean>
   addTask: (

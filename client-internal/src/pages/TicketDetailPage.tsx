@@ -18,6 +18,7 @@ import {
   PROFILE_FIELD_LABELS,
   formatProfileFieldValue,
 } from '../utils/ticket'
+import { isSafeHttpUrl } from '../utils/url'
 import { Badge } from '../components/ui/Badge'
 import { FormModal } from '../components/ui/FormModal'
 import { usePermissions } from '../hooks/usePermissions'
@@ -58,7 +59,7 @@ export function TicketDetailPage() {
   } = usePermissions()
 
   const {
-    selectedTicket: ticket,
+    selectedTicket,
     loading,
     submitting,
     error,
@@ -66,6 +67,7 @@ export function TicketDetailPage() {
     updateTicketStatus,
     addMessage,
   } = useTicketStore()
+  const ticket = selectedTicket?._id === ticketId ? selectedTicket : null
 
   const [messageBody, setMessageBody] = useState('')
   const [isInternalNote, setIsInternalNote] = useState(false)
@@ -108,19 +110,23 @@ export function TicketDetailPage() {
     ticket.createdByUser?._id === currentUser?._id
 
   const hasApprovePermission = (() => {
-    if (ticket.type === 'PROFILE_CHANGE' || ticket.type === 'PROJECT_CREATE') {
+    if (
+      ticket.type === 'PROFILE_CHANGE' ||
+      ticket.type === 'PROJECT_CREATE' ||
+      ticket.type === 'PROJECT_CANCEL'
+    ) {
       return canApproveProfileTickets
     }
     if (ticket.type === 'INVOICE_PAYMENT') {
       return (
         canUpdatePayment &&
-        (canViewAllProjects || ticket.project?.leadId === currentUser?._id)
+        (canViewAllProjects || String(ticket.project?.leadId ?? '') === String(currentUser?._id ?? ''))
       )
     }
     if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(ticket.type)) {
       return (
         canApproveServiceTickets &&
-        (canViewAllTickets || ticket.project?.leadId === currentUser?._id)
+        (canViewAllTickets || String(ticket.project?.leadId ?? '') === String(currentUser?._id ?? ''))
       )
     }
     return canManageTickets
@@ -147,7 +153,14 @@ export function TicketDetailPage() {
       ...(dialog.requireReason ? { reason: trimmed } : {}),
       ...(trimmed ? { reviewNote: trimmed } : {}),
     })
-    if (updated) setDialog(null)
+    if (updated) {
+      setDialog(null)
+    } else {
+      setDialogError(useTicketStore.getState().error || 'Không thể cập nhật trạng thái ticket.')
+      if (dialog.targetStatus === 'APPROVED') {
+        void fetchTicketById(ticket._id)
+      }
+    }
   }
 
   const handleSendMessage = async (e: React.FormEvent) => {
@@ -177,6 +190,7 @@ export function TicketDetailPage() {
     Math.round(Number(paymentPayload.amount ?? 0)) !== Math.round(paymentPayload.expectedAmount)
   const isServicePayloadType = [
     'PROJECT_CREATE',
+    'PROJECT_CANCEL',
     'SERVICE_ADD',
     'SERVICE_RENEW',
     'SERVICE_CANCEL',
@@ -244,25 +258,39 @@ export function TicketDetailPage() {
                     title:
                       ticket.type === 'PROFILE_CHANGE'
                         ? 'Duyệt & cập nhật thông tin khách hàng'
-                        : ticket.type === 'INVOICE_PAYMENT'
-                          ? 'Duyệt & xác nhận thanh toán hóa đơn'
-                          : 'Duyệt ticket',
+                        : ticket.type === 'PROJECT_CANCEL'
+                          ? 'Duyệt & hủy dự án'
+                          : ticket.type === 'INVOICE_PAYMENT'
+                            ? 'Duyệt & xác nhận thanh toán hóa đơn'
+                            : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+                              ? 'Duyệt & xuất hóa đơn thanh toán'
+                              : 'Duyệt ticket',
                     description:
                       ticket.type === 'PROFILE_CHANGE'
                         ? 'Khi duyệt, thông tin mới sẽ được áp dụng ngay cho khách hàng và đồng bộ các hóa đơn chưa thu (DRAFT/UNPAID).'
-                        : ticket.type === 'INVOICE_PAYMENT'
-                          ? paymentPayload?.paymentKind === 'BALANCE'
-                            ? 'Khi duyệt, hệ thống sẽ ghi nhận thu đủ khoản chênh lệch của hóa đơn này và hoàn thành ticket.'
-                            : 'Khi duyệt, hóa đơn sẽ được đánh dấu Đã thanh toán ngay (và tự kích hoạt dự án chờ thanh toán nếu đủ điều kiện).'
-                          : 'Xác nhận duyệt yêu cầu này.',
-                    requireReason: false,
+                        : ticket.type === 'PROJECT_CANCEL'
+                          ? 'Khi duyệt, hệ thống kiểm tra lại toàn bộ gói đã hủy / hết hạn, sau đó chuyển dự án sang Đã hủy và hủy các hóa đơn chưa thu (nếu có).'
+                          : ticket.type === 'INVOICE_PAYMENT'
+                            ? paymentPayload?.paymentKind === 'BALANCE'
+                              ? 'Khi duyệt, hệ thống sẽ ghi nhận thu đủ khoản chênh lệch của hóa đơn này và hoàn thành ticket.'
+                              : 'Khi duyệt, hóa đơn sẽ được đánh dấu Đã thanh toán ngay (và tự kích hoạt dự án / tự gia hạn / thêm gói nếu có).'
+                            : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+                              ? `Khi duyệt, hệ thống sẽ xuất hóa đơn thanh toán theo giá danh mục hiện tại. Sau khi khách thanh toán (QR động SePay hoặc duyệt ticket QR tĩnh), hệ thống sẽ tự động ${
+                                  ticket.type === 'SERVICE_RENEW' ? 'gia hạn gói' : 'thêm gói mới'
+                                } và hoàn thành ticket.`
+                              : 'Xác nhận duyệt yêu cầu này.',
+                    requireReason: ticket.type === 'INVOICE_PAYMENT' && paymentAmountMismatch,
                     confirmLabel:
                       ticket.type === 'PROFILE_CHANGE'
                         ? 'Duyệt & Áp dụng'
-                        : ticket.type === 'INVOICE_PAYMENT'
-                          ? 'Duyệt & Xác nhận đã thu'
-                          : 'Duyệt ticket',
-                    toneClass: 'btn-primary',
+                        : ticket.type === 'PROJECT_CANCEL'
+                          ? 'Duyệt & Hủy dự án'
+                          : ticket.type === 'INVOICE_PAYMENT'
+                            ? 'Duyệt & Xác nhận đã thu'
+                            : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+                              ? 'Duyệt & Xuất hóa đơn'
+                              : 'Duyệt ticket',
+                    toneClass: ticket.type === 'PROJECT_CANCEL' ? 'btn-danger-solid' : 'btn-primary',
                   })
                 }
                 className="gap-1.5 btn btn-primary"
@@ -271,9 +299,13 @@ export function TicketDetailPage() {
                 <span>
                   {ticket.type === 'PROFILE_CHANGE'
                     ? 'Duyệt & Áp dụng'
-                    : ticket.type === 'INVOICE_PAYMENT'
-                      ? 'Duyệt & Xác nhận đã thu'
-                      : 'Duyệt'}
+                    : ticket.type === 'PROJECT_CANCEL'
+                      ? 'Duyệt & Hủy dự án'
+                      : ticket.type === 'INVOICE_PAYMENT'
+                        ? 'Duyệt & Xác nhận đã thu'
+                        : ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD'
+                          ? 'Duyệt & Xuất hóa đơn'
+                          : 'Duyệt'}
                 </span>
               </button>
 
@@ -305,6 +337,20 @@ export function TicketDetailPage() {
             ) &&
             (() => {
               const payload = (ticket.payload ?? {}) as ServiceTicketPayload
+              if (
+                (ticket.type === 'SERVICE_ADD' || ticket.type === 'SERVICE_RENEW') &&
+                payload.invoiceNumber
+              ) {
+                return (
+                  <Link
+                    to={`/invoices?q=${encodeURIComponent(payload.invoiceNumber)}`}
+                    className="gap-1.5 btn btn-ghost"
+                  >
+                    <span>Xem hóa đơn {payload.invoiceNumber}</span>
+                    <ArrowRight className="size-4 shrink-0" aria-hidden />
+                  </Link>
+                )
+              }
               let executeHref: string | null = null
               if (ticket.type === 'PROJECT_CREATE') {
                 executeHref = `/projects?ticketId=${ticket._id}`
@@ -327,9 +373,13 @@ export function TicketDetailPage() {
 
           {ticket.status === 'APPROVED' &&
             canManageTickets &&
-            !['PROJECT_CREATE', 'SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(
-              ticket.type
-            ) && (
+            ![
+              'PROJECT_CREATE',
+              'PROJECT_CANCEL',
+              'SERVICE_ADD',
+              'SERVICE_RENEW',
+              'SERVICE_CANCEL',
+            ].includes(ticket.type) && (
             <button
               type="button"
               disabled={submitting}
@@ -350,7 +400,10 @@ export function TicketDetailPage() {
             </button>
           )}
 
-          {!isTerminal && canManageTickets && !ticket.usedAt && (
+          {!isTerminal &&
+            canManageTickets &&
+            !ticket.usedAt &&
+            (ticket.status !== 'APPROVED' || canApproveOrReject) && (
             <button
               type="button"
               disabled={submitting}
@@ -391,7 +444,9 @@ export function TicketDetailPage() {
 
       {!isTerminal && ticket.status !== 'APPROVED' && !isCreatorSelf && !hasApprovePermission && (
         <div className="rounded-xl border border-line bg-subtle/60 px-4 py-3 text-xs text-fg-soft">
-          {ticket.type === 'PROFILE_CHANGE' || ticket.type === 'PROJECT_CREATE'
+          {ticket.type === 'PROFILE_CHANGE' ||
+          ticket.type === 'PROJECT_CREATE' ||
+          ticket.type === 'PROJECT_CANCEL'
             ? 'Loại ticket này chỉ Admin (hoặc người có quyền duyệt thông tin / dự án) mới được duyệt hoặc từ chối.'
             : ticket.type === 'INVOICE_PAYMENT'
               ? 'Chỉ Kĩ thuật phụ trách hóa đơn hoặc quản trị viên có quyền cập nhật thanh toán mới được duyệt yêu cầu này.'
@@ -558,9 +613,32 @@ export function TicketDetailPage() {
               </div>
             )}
 
+            {ticket.type === 'PROJECT_CANCEL' && (
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-subtle/40 p-4 text-sm sm:grid-cols-2">
+                <div>
+                  <span className="text-xs text-fg-muted">Dự án yêu cầu hủy</span>
+                  <div className="mt-0.5 font-medium text-fg">
+                    {servicePayload.projectName || ticket.project?.projectName || '-'}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-xs text-fg-muted">Số gói dịch vụ đã ghi nhận</span>
+                  <div className="mt-0.5 font-medium text-fg tabular-nums">
+                    {typeof servicePayload.itemCount === 'number' ? servicePayload.itemCount : '-'}
+                  </div>
+                </div>
+                {servicePayload.reason && (
+                  <div className="sm:col-span-2">
+                    <span className="text-xs text-fg-muted">Lý do hủy dự án</span>
+                    <div className="mt-0.5 text-fg-soft">{servicePayload.reason}</div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {Array.isArray(servicePayload.items) && servicePayload.items.length > 0 && (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full min-w-135 text-left text-sm">
                   <thead className="table-head">
                     <tr>
                       <th className="px-3 py-2 font-medium">Gói dịch vụ</th>
@@ -606,6 +684,7 @@ export function TicketDetailPage() {
             )}
 
             {ticket.type !== 'SERVICE_CANCEL' &&
+              ticket.type !== 'PROJECT_CANCEL' &&
               typeof servicePayload.estimatedTotal === 'number' && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-subtle/40 px-4 py-3 text-sm">
                   <span className="text-fg-soft">Tổng tạm tính</span>
@@ -640,7 +719,7 @@ export function TicketDetailPage() {
                 )}
               </div>
               <Link
-                to="/invoices"
+                to={`/invoices?q=${encodeURIComponent(paymentPayload.invoiceNumber)}`}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
               >
                 <span>Mở trang Hóa đơn</span>
@@ -721,15 +800,21 @@ export function TicketDetailPage() {
                 <div className="sm:col-span-2 lg:col-span-3">
                   <dt className="text-xs text-fg-muted">Link biên lai</dt>
                   <dd className="mt-0.5">
-                    <a
-                      href={paymentPayload.proofUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 break-all text-xs font-medium text-primary hover:underline"
-                    >
-                      <span>{paymentPayload.proofUrl}</span>
-                      <ExternalLink className="size-3.5 shrink-0" aria-hidden />
-                    </a>
+                    {isSafeHttpUrl(paymentPayload.proofUrl) ? (
+                      <a
+                        href={paymentPayload.proofUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 break-all text-xs font-medium text-primary hover:underline"
+                      >
+                        <span>{paymentPayload.proofUrl}</span>
+                        <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+                      </a>
+                    ) : (
+                      <span className="break-all text-xs text-fg-soft">
+                        {paymentPayload.proofUrl}
+                      </span>
+                    )}
                   </dd>
                 </div>
               )}
@@ -745,7 +830,7 @@ export function TicketDetailPage() {
               Chi tiết thông tin đề xuất thay đổi
             </h2>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full min-w-120 text-left text-sm">
                 <thead className="table-head">
                   <tr>
                     <th className="px-3 py-2 font-medium">Trường thông tin</th>

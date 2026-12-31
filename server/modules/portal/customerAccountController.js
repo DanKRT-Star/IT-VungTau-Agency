@@ -6,7 +6,7 @@ import OtpChallenge from '#models/OtpChallenge.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { BCRYPT_COST, MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from '#utils/constants.js'
-import { getCustomerScope } from '#utils/customerAccess.js'
+import { getCustomerScope } from '#domain/customerAccess.js'
 import { fail, ok } from '#utils/response.js'
 import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 

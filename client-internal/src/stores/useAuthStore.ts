@@ -1,10 +1,17 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { authService, getAuthErrorMessage, getErrorStatus } from '../services/authService'
+import { resetAllStores } from './resetAllStores'
 import type { AuthState } from '../types/store'
 import { toast } from 'sonner'
 
 let refreshInFlight: Promise<string | null> | null = null
+let authEpoch = 0
+
+export const getAuthEpoch = () => authEpoch
+const bumpAuthEpoch = () => {
+  authEpoch += 1
+}
 
 const callWithToken = async <T>(
   get: () => AuthState,
@@ -24,6 +31,22 @@ const callWithToken = async <T>(
   }
 }
 
+const resetAuthState = (
+  set: (partial: Partial<AuthState>) => void
+) => {
+  bumpAuthEpoch()
+  set({
+    user: null,
+    systemOtpEnabled: true,
+    accessToken: null,
+    pendingOtp: null,
+    loading: false,
+    initialized: true,
+    error: null,
+  })
+  resetAllStores()
+}
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
@@ -33,9 +56,11 @@ export const useAuthStore = create<AuthState>()(
       initialized: false,
       error: null,
       pendingOtp: null, // đang chờ nhập OTP (không persist)
+      systemOtpEnabled: true,
 
       clearError: () => set({ error: null }),
       cancelOtp: () => set({ pendingOtp: null, error: null }),
+      clearSessionLocal: () => resetAuthState(set),
 
       // 'otp': mật khẩu đúng, cần nhập OTP | 'done': đã đăng nhập (khi tắt 2FA) | 'failed': lỗi
       signIn: async (username, password) => {
@@ -56,6 +81,7 @@ export const useAuthStore = create<AuthState>()(
             toast.success('Đã gửi mã OTP tới email của bạn')
             return 'otp'
           }
+          bumpAuthEpoch()
           set({ accessToken: data.accessToken, user: data.user, loading: false, initialized: true })
           toast.success('Đăng nhập thành công')
           return 'done'
@@ -73,6 +99,7 @@ export const useAuthStore = create<AuthState>()(
         set({ loading: true, error: null })
         try {
           const { accessToken, user } = await authService.verifyOtp(pending.challengeToken, otp)
+          bumpAuthEpoch()
           set({ accessToken, user, pendingOtp: null, loading: false, initialized: true })
           toast.success('Đăng nhập thành công')
           return true
@@ -116,17 +143,21 @@ export const useAuthStore = create<AuthState>()(
 
       refreshSession: () => {
         if (refreshInFlight) return refreshInFlight // dedupe
+        const startEpoch = authEpoch
         refreshInFlight = (async () => {
           try {
             const token = await authService.refresh()
-            set({ accessToken: token })
-            const user = await authService.getMe(token)
-            set({ user })
+            const { user, systemOtpEnabled } = await authService.getMe(token)
+            if (authEpoch !== startEpoch) return null
+            set({ accessToken: token, user, systemOtpEnabled })
             return token
           } catch (err) {
+            if (authEpoch !== startEpoch) return null
             const status = getErrorStatus(err)
             // chỉ xóa phiên khi server từ chối, lỗi mạng thì giữ nguyên
-            if (status === 401 || status === 403) set({ user: null, accessToken: null })
+            if (status === 401 || status === 403) {
+              resetAuthState(set)
+            }
             return null
           } finally {
             set({ initialized: true })
@@ -141,8 +172,10 @@ export const useAuthStore = create<AuthState>()(
         try {
           await authService.signOut()
           toast.success('Đã đăng xuất')
+        } catch {
+          toast.warning('Đã đăng xuất cục bộ (không kết nối được máy chủ)')
         } finally {
-          set({ user: null, accessToken: null, loading: false, initialized: true, error: null })
+          resetAuthState(set)
         }
       },
 
@@ -154,8 +187,10 @@ export const useAuthStore = create<AuthState>()(
           return get().user
         }
         try {
-          const user = await callWithToken(get, (token) => authService.getMe(token))
-          set({ user })
+          const { user, systemOtpEnabled } = await callWithToken(get, (token) =>
+            authService.getMe(token)
+          )
+          set({ user, systemOtpEnabled })
           return user
         } catch {
           return null
@@ -174,6 +209,27 @@ export const useAuthStore = create<AuthState>()(
           set({ loading: false, error: message })
           toast.error(message)
           return false
+        }
+      },
+
+      updateTwoFactor: async (payload) => {
+        try {
+          const data = await callWithToken(get, (token) =>
+            authService.updateTwoFactor(payload, token)
+          )
+          set((state) => ({
+            user: state.user ? { ...state.user, ...data.user } : data.user,
+            systemOtpEnabled: data.systemOtpEnabled !== false,
+          }))
+          toast.success(
+            data.message ||
+              (payload.enabled ? 'Đã bật bảo mật 2 lớp.' : 'Đã tắt bảo mật 2 lớp.')
+          )
+          return { ok: true }
+        } catch (err) {
+          const message = getAuthErrorMessage(err, 'Không thể cập nhật bảo mật 2 lớp')
+          toast.error(message)
+          return { ok: false, error: message }
         }
       },
 

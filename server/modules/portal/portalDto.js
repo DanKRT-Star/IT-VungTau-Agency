@@ -1,5 +1,5 @@
 import { toIdString } from '#utils/ids.js'
-import { pickRenewalPricing } from '#utils/renewalPricing.js'
+import { pickRenewalPricing } from '#domain/renewalPricing.js'
 
 const STAFF_ROLES_VISIBLE_TO_CUSTOMER = new Set(['pm', 'sales'])
 
@@ -25,6 +25,7 @@ export const toPortalCustomer = (customer) => {
     email: plain.email,
     address: plain.address || '',
     portalEnabled: Boolean(plain.portalEnabled),
+    twoFactorEnabled: plain.twoFactorEnabled !== false,
     mustChangePassword: Boolean(plain.mustChangePassword),
     lastLoginAt: plain.lastLoginAt || null,
     supportStaff,
@@ -183,6 +184,12 @@ export const toPortalInvoiceDto = (invoice, { balance = 0, pendingPaymentTicket 
   paidAt: invoice.paidAt ?? null,
   createdAt: invoice.createdAt,
   balance: Number(balance ?? 0),
+  // Chỉ trả loại hành động chờ thực thi, tuyệt đối không trả pendingAction.items (chứa costPrice / vendorId)
+  pendingActionType:
+    invoice.pendingAction?.type === 'SERVICE_RENEW' || invoice.pendingAction?.type === 'SERVICE_ADD'
+      ? invoice.pendingAction.type
+      : null,
+  pendingActionApplied: Boolean(invoice.appliedAt),
   pendingPaymentTicket: pendingPaymentTicket
     ? {
         _id: pendingPaymentTicket._id,

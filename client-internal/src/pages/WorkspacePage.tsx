@@ -28,6 +28,7 @@ type WorkspaceFilter = '' | 'STANDALONE' | Project['status']
 export function WorkspacePage() {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
+  const isAuthenticated = useAuthStore((s) => Boolean(s.accessToken))
   const {
     canAccessAllWorkspaces,
     canManageWorkspace,
@@ -71,11 +72,20 @@ export function WorkspacePage() {
   }, [canManageTargets, fetchStaff])
 
   useEffect(() => {
-    if (activeTab !== 'TARGETS') return
+    if (activeTab !== 'TARGETS' || !isAuthenticated) return
     const socket = connectInternalSocket()
     if (!socket) return
 
-    const join = () => socket.emit('targets:join')
+    let hasConnectedOnce = false
+
+    const join = () => {
+      socket.emit('targets:join')
+      if (hasConnectedOnce) {
+        const { frequency, periodKey } = useTargetStore.getState()
+        void useTargetStore.getState().fetchTargets(frequency, periodKey || undefined)
+      }
+      hasConnectedOnce = true
+    }
     const onChanged = (payload: {
       actorId?: string | null
       actorName?: string
@@ -94,11 +104,11 @@ export function WorkspacePage() {
     if (socket.connected) join()
 
     return () => {
-      socket.emit('targets:leave')
+      if (socket.connected) socket.emit('targets:leave')
       socket.off('connect', join)
       socket.off('targets:changed', onChanged)
     }
-  }, [activeTab, user?._id])
+  }, [activeTab, isAuthenticated, user?._id])
 
   // Dữ liệu của tài khoản khác (đăng nhập lại trong cùng phiên) thì không hiển thị
   const myBoards = useMemo(
@@ -243,7 +253,7 @@ export function WorkspacePage() {
               {!hasFilter
                 ? canAccessAllWorkspaces
                   ? 'Chưa có workspace nào.'
-                  : 'Bạn chưa phụ trách hoặc được mời vào workspace nào. Hãy nhờ PM hoặc Admin thêm bạn vào workspace.'
+                  : 'Bạn chưa phụ trách hoặc được mời vào workspace nào. Hãy nhờ kĩ thuật phụ trách hoặc Admin thêm bạn vào workspace.'
                 : 'Không tìm thấy workspace phù hợp với tìm kiếm hoặc bộ lọc.'}
             </div>
           ) : (

@@ -15,6 +15,7 @@ import {
   type TableColumn,
 } from '../ui/DataTable'
 import { PERM } from '../../utils/permissions'
+import { usePermissions } from '../../hooks/usePermissions'
 
 interface AddWorkspaceMemberModalProps {
   workspaceId: string
@@ -39,16 +40,22 @@ export function AddWorkspaceMemberModal({
   onAdded,
   onClose,
 }: AddWorkspaceMemberModalProps) {
-  const { staffAccounts, fetchStaffAccounts, loading: staffLoading } = useStaffStore()
+  const {
+    staffAccounts,
+    fetchStaffAccounts,
+    loading: staffLoading,
+    error: staffError,
+  } = useStaffStore()
   const { addMembersBulk, saving: submitting } = useWorkspaceStore()
+  const { canViewStaff } = usePermissions()
 
   const [query, setQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [role, setRole] = useState<WorkspaceMemberRole>('MEMBER')
 
   useEffect(() => {
-    void fetchStaffAccounts()
-  }, [fetchStaffAccounts])
+    if (canViewStaff) void fetchStaffAccounts()
+  }, [canViewStaff, fetchStaffAccounts])
 
   const availableUsers = useMemo(() => {
     const existingSet = new Set(existingUserIds)
@@ -59,7 +66,7 @@ export function AddWorkspaceMemberModal({
     const keyword = normalize(query)
     if (!keyword) return availableUsers
     return availableUsers.filter((u) =>
-      normalize(`${u.displayName ?? ''} ${u.username} ${u.role}`).includes(keyword)
+      normalize(`${u.displayName ?? ''} ${u.username ?? ''} ${u.role}`).includes(keyword)
     )
   }, [availableUsers, query])
 
@@ -72,7 +79,7 @@ export function AddWorkspaceMemberModal({
   // Chỉ cho chọn LEAD khi tất cả người đã chọn đều có quyền làm Lead dự án
   const canBeLead =
     selectedUsers.length > 0 &&
-    selectedUsers.every((u) => u.permissions?.includes(PERM.projectLead))
+    selectedUsers.every((u) => u.canBeLead ?? u.permissions?.includes(PERM.projectLead) ?? false)
   const effectiveRole: WorkspaceMemberRole = role === 'LEAD' && !canBeLead ? 'MEMBER' : role
 
   const filteredIds = filteredUsers.map((u) => u._id)
@@ -149,6 +156,17 @@ export function AddWorkspaceMemberModal({
           placeholder="Tìm theo tên hoặc tài khoản"
         />
 
+        {!canViewStaff && (
+          <div role="alert" className="alert-error py-2 text-xs">
+            Bạn không có quyền xem danh sách nhân sự (staff.view).
+          </div>
+        )}
+        {canViewStaff && staffError && (
+          <div role="alert" className="alert-error py-2 text-xs">
+            {staffError}
+          </div>
+        )}
+
         <div className="max-h-80 overflow-y-auto rounded-xl">
           <DataTable columns={columns} minWidth="min-w-120">
             {staffLoading ? (
@@ -181,7 +199,9 @@ export function AddWorkspaceMemberModal({
                     <Td>
                       <AvatarCell name={u.displayName || u.username} />
                     </Td>
-                    <Td className="text-xs text-fg-soft">@{u.username}</Td>
+                    <Td className="text-xs text-fg-soft">
+                      {u.username ? `@${u.username}` : '—'}
+                    </Td>
                     <Td className="text-xs text-fg-soft">{u.role.toUpperCase()}</Td>
                   </Tr>
                 )
@@ -201,7 +221,7 @@ export function AddWorkspaceMemberModal({
             <option value="MEMBER">Thành viên (MEMBER)</option>
             <option value="VIEWER">Chỉ xem (VIEWER)</option>
             <option value="LEAD" disabled={!canBeLead}>
-              Phụ trách / Lead (LEAD){!canBeLead ? ' — chỉ khi tất cả người chọn là PM' : ''}
+              Phụ trách / Lead (LEAD){!canBeLead ? ' — chỉ khi tất cả người chọn là KT' : ''}
             </option>
           </select>
         </label>

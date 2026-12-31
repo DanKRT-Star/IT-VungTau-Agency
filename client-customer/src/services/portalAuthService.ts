@@ -5,10 +5,12 @@ import type {
   PortalCustomer,
   SignInResponse,
   SignInSuccessResponse,
+  UpdateTwoFactorPayload,
 } from '../types/portal'
 
 const authClient = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 30_000,
   withCredentials: true,
 })
 
@@ -42,12 +44,27 @@ export const portalAuthService = {
   },
 
   async getMe(token: string) {
-    const res = await authClient.get<{ customer: PortalCustomer }>('/portal/auth/me', bearer(token))
-    return res.data.customer
+    const res = await authClient.get<{ customer: PortalCustomer; systemOtpEnabled?: boolean }>(
+      '/portal/auth/me',
+      bearer(token)
+    )
+    return {
+      customer: res.data.customer,
+      systemOtpEnabled: res.data.systemOtpEnabled !== false,
+    }
   },
 
   async changePassword(payload: ChangePasswordPayload, token: string) {
     const res = await authClient.post('/portal/auth/change-password', payload, bearer(token))
+    return res.data
+  },
+
+  async updateTwoFactor(payload: UpdateTwoFactorPayload, token: string) {
+    const res = await authClient.patch<{
+      message: string
+      customer: PortalCustomer
+      systemOtpEnabled?: boolean
+    }>('/portal/auth/two-factor', payload, bearer(token))
     return res.data
   },
 

@@ -38,8 +38,8 @@ const tooltipStyle = {
 
 const axisTick = { fill: 'var(--color-fg-muted)', fontSize: 11 }
 
-// Tắt animation khi người dùng bật "giảm chuyển động"
-const animate =
+// Đọc động cấu hình giảm chuyển động thay vì cố định lúc nạp module
+const shouldAnimateChart = () =>
   typeof window === 'undefined' ||
   !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -75,6 +75,7 @@ export function MetricBarChart({
   seriesName?: string
 }) {
   const chartHeight = Math.max(220, Math.min(360, data.length * 38 + 72))
+  const yAxisWidth = typeof window !== 'undefined' && window.innerWidth < 640 ? 88 : 128
 
   return (
     <ChartPanel title={title} description={description}>
@@ -103,7 +104,7 @@ export function MetricBarChart({
               <YAxis
                 type="category"
                 dataKey="label"
-                width={128}
+                width={yAxisWidth}
                 tick={axisTick}
                 axisLine={false}
                 tickLine={false}
@@ -118,7 +119,7 @@ export function MetricBarChart({
                 name={seriesName}
                 radius={[0, 6, 6, 0]}
                 maxBarSize={24}
-                isAnimationActive={animate}
+                isAnimationActive={shouldAnimateChart()}
                 animationDuration={900}
                 animationEasing="ease-out"
               >
@@ -163,7 +164,7 @@ export function MetricDonutChart({
                 outerRadius="78%"
                 paddingAngle={3}
                 stroke="none"
-                isAnimationActive={animate}
+                isAnimationActive={shouldAnimateChart()}
                 animationDuration={1000}
                 animationEasing="ease-out"
               >
@@ -234,7 +235,7 @@ export function RevenueSparkline({
             stroke="var(--color-success)"
             strokeWidth={2.5}
             fill="url(#dashboardRevenueFill)"
-            isAnimationActive={animate}
+            isAnimationActive={shouldAnimateChart()}
             animationDuration={1400}
             animationEasing="ease-out"
           />
@@ -297,7 +298,7 @@ export function RevenueProfitChart({
             name="revenue"
             fill="var(--chart-1)"
             radius={[4, 4, 0, 0]}
-            isAnimationActive={animate}
+            isAnimationActive={shouldAnimateChart()}
             animationBegin={0}
             animationDuration={900}
             animationEasing="ease-out"
@@ -307,7 +308,7 @@ export function RevenueProfitChart({
             name="profit"
             fill="var(--chart-2)"
             radius={[4, 4, 0, 0]}
-            isAnimationActive={animate}
+            isAnimationActive={shouldAnimateChart()}
             animationBegin={350}
             animationDuration={900}
             animationEasing="ease-out"

@@ -82,7 +82,7 @@ export function VendorTable({
       : []),
     { label: 'Tên NCC' },
     { label: 'Mã số thuế' },
-    { label: 'PM / Kinh doanh NCC' },
+    { label: 'KT / Kinh doanh NCC' },
     { label: 'Địa chỉ' },
     { label: 'Thao tác' },
   ]
@@ -136,7 +136,7 @@ export function VendorTable({
                     <p className="truncate font-medium text-fg">{v.name}</p>
                     <p className="mt-0.5 truncate text-xs text-fg-muted">
                       {pm || sales
-                        ? [pm && `PM: ${pm.fullName}`, sales && `KD: ${sales.fullName}`]
+                        ? [pm && `KT: ${pm.fullName}`, sales && `KD: ${sales.fullName}`]
                             .filter(Boolean)
                             .join(' · ')
                         : 'Chưa gán người hỗ trợ'}
@@ -198,7 +198,7 @@ export function VendorTable({
                   <Td>
                     {pm || sales ? (
                       <div className="space-y-0.5 text-xs text-fg-soft">
-                        <div>PM: {pm ? `${pm.fullName} (${pm.phone})` : '—'}</div>
+                        <div>KT: {pm ? `${pm.fullName} (${pm.phone})` : '—'}</div>
                         <div>KD: {sales ? `${sales.fullName} (${sales.phone})` : '—'}</div>
                       </div>
                     ) : (

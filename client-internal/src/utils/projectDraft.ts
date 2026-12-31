@@ -34,8 +34,11 @@ export interface DraftItem {
 // Không dùng toISOString().slice(0, 10) trực tiếp vì nó trả ngày UTC (sai ngày trong khoảng 0h-7h sáng giờ VN).
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000
 
-export const toVnDateInput = (value: string | number | Date) =>
-  new Date(new Date(value).getTime() + VN_OFFSET_MS).toISOString().slice(0, 10)
+export const toVnDateInput = (value: string | number | Date) => {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return new Date(parsed.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10)
+}
 
 export const todayInput = () => toVnDateInput(Date.now())
 
@@ -125,7 +128,9 @@ export const toServiceItemPayload = (item: DraftItem): ProjectServiceItem => ({
   startDate:
     item.existingStartDate && item.startDate === toVnDateInput(item.existingStartDate)
       ? item.existingStartDate
-      : new Date(item.startDate).toISOString(),
+      : item.startDate && !Number.isNaN(new Date(item.startDate).getTime())
+        ? new Date(item.startDate).toISOString()
+        : new Date().toISOString(),
 })
 
 export const validateDiscount = (discount: number, invoiceTotal: number) =>

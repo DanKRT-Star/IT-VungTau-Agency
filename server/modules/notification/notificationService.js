@@ -206,11 +206,12 @@ export const listNotifications = async ({
 
 export const markNotificationRead = async ({ id, recipientType, recipientId }) => {
   if (!mongoose.isValidObjectId(id)) return null
-  const updated = await Notification.findOneAndUpdate(
-    { _id: id, recipientType, recipientId },
-    { $set: { readAt: new Date() } },
-    { returnDocument: 'after' }
-  ).lean()
+  const updated =
+    (await Notification.findOneAndUpdate(
+      { _id: id, recipientType, recipientId, readAt: null },
+      { $set: { readAt: new Date() } },
+      { returnDocument: 'after' }
+    ).lean()) || (await Notification.findOne({ _id: id, recipientType, recipientId }).lean())
   if (!updated) return null
 
   const unreadCount = await countUnread(recipientType, recipientId)

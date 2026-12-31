@@ -1,5 +1,5 @@
 import mongoose from 'mongoose'
-import { PERMISSIONS, ROLES } from '#utils/permissions.js'
+import { PERMISSIONS, ROLES } from '#domain/permissions.js'
 
 const userSchema = new mongoose.Schema(
   {
@@ -14,10 +14,18 @@ const userSchema = new mongoose.Schema(
       match: [/^[a-z0-9._-]+$/, 'Tên đăng nhập chỉ được gồm chữ thường không dấu, số và . _ -'],
     },
     hashedPassword: { type: String, required: true, select: false },
-    email: { type: String, required: true, unique: true, trim: true, lowercase: true },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      lowercase: true,
+      maxlength: 254,
+      match: [/^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+$/, 'Email không hợp lệ'],
+    },
     phone: { type: String, trim: true, maxlength: 30 },
     displayName: { type: String, required: true, trim: true, maxlength: 150 },
-    // role = chức danh + mẫu quyền (xem utils/permissions.js). Quyền thật nằm ở `permissions`.
+    // role = chức danh + mẫu quyền (xem domain/permissions.js). Quyền thật nằm ở `permissions`.
     role: { type: String, enum: ROLES, default: 'dev', required: true },
     // default: undefined để phân biệt tài khoản cũ chưa migrate (chưa có trường) với tài khoản không có quyền nào ([])
     permissions: {
@@ -29,6 +37,7 @@ const userSchema = new mongoose.Schema(
       },
     },
     isActive: { type: Boolean, default: true },
+    twoFactorEnabled: { type: Boolean, default: true },
   },
   { timestamps: true }
 )

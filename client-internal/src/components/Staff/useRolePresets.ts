@@ -4,7 +4,7 @@ import type { PermissionKey, RolePreset } from '../../types/auth'
 
 // Mẫu dự phòng khi chưa tải được danh mục quyền: chỉ có tên role, không có danh sách quyền
 const FALLBACK_ROLES: Record<string, RolePreset> = {
-  pm: { label: 'Project Manager (PM)', permissions: [] },
+  pm: { label: 'Project Manager (KT)', permissions: [] },
   dev: { label: 'Developer (Dev)', permissions: [] },
   sales: { label: 'Kinh doanh (Sales)', permissions: [] },
 }

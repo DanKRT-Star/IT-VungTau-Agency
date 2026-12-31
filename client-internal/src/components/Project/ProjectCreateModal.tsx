@@ -52,7 +52,9 @@ function ProjectCreateModalBody({
   const { canAssignLead, canBeLead, canViewStaff } = usePermissions()
   const pmOptions = useMemo(
     () =>
-      staffAccounts.filter((a) => a.isActive && a.permissions?.includes(PERM.projectLead)),
+      staffAccounts.filter(
+        (a) => a.isActive && (a.canBeLead ?? a.permissions?.includes(PERM.projectLead) ?? false)
+      ),
     [staffAccounts]
   )
   useEffect(() => {
@@ -74,8 +76,8 @@ function ProjectCreateModalBody({
       pmOptions.map((pm) => ({
         value: pm._id,
         label: pm.displayName,
-        subLabel: pm.email,
-        keywords: pm.username,
+        subLabel: pm.email || undefined,
+        keywords: pm.username || undefined,
       })),
     [pmOptions]
   )
@@ -88,6 +90,7 @@ function ProjectCreateModalBody({
   // Bước 1
   const [customerId, setCustomerId] = useState('')
   const [leadId, setLeadId] = useState('')
+  const [leadManuallyChanged, setLeadManuallyChanged] = useState(false)
   // true = khách đã có tên miền; false = thuê tên miền bên mình
   const [hasExistingDomain, setHasExistingDomain] = useState(false)
   const [domainChoiceSelected, setDomainChoiceSelected] = useState(false)
@@ -110,14 +113,41 @@ function ProjectCreateModalBody({
   const [overrideReason, setOverrideReason] = useState('')
   const [autoFillWarning, setAutoFillWarning] = useState('')
 
-  const ticketPayload = (selectedTicket?.payload ?? null) as
-    | (ServiceTicketPayload & { discount?: number })
-    | null
   const lockApprovedFields = Boolean(selectedTicket) && !(isAdmin && overrideTicket)
+
+  // Khi tạo dự án từ ticket PROJECT_CREATE, mặc định PM phụ trách dự án là PM phụ trách khách hàng đó
+  const defaultTicketPmId = useMemo(() => {
+    if (!canAssignLead || !selectedTicket) return ''
+    const ticketCustomer = selectedTicket.customer
+    const storeCustomer = ticketCustomer?._id
+      ? customers.find((c) => c._id === ticketCustomer._id)
+      : undefined
+    const rawRefs = [
+      ...(storeCustomer?.supportStaffIds ?? []),
+      ...(ticketCustomer?.supportStaffIds ?? []),
+    ]
+    if (rawRefs.length === 0) return ''
+
+    const candidateIds = rawRefs
+      .map((entry) => (typeof entry === 'object' && entry !== null ? entry._id : String(entry)))
+      .filter(Boolean)
+    const pmOptionSet = new Set(pmOptions.map((pm) => pm._id))
+
+    // Ưu tiên nhân sự có role 'pm' đang hoạt động và có quyền làm Lead dự án
+    const explicitPm = pmOptions.find(
+      (pm) => pm.role === 'pm' && candidateIds.includes(pm._id)
+    )
+    if (explicitPm) return explicitPm._id
+    return candidateIds.find((id) => pmOptionSet.has(id)) ?? ''
+  }, [canAssignLead, selectedTicket, customers, pmOptions])
+
+  const effectiveLeadId = leadManuallyChanged ? leadId : leadId || defaultTicketPmId
 
   const handleSelectTicket = useCallback(
     (ticket: TicketItem | null) => {
       setSelectedTicket(ticket)
+      setLeadManuallyChanged(false)
+      setLeadId('')
       setOverrideTicket(false)
       setOverrideReason('')
       setAutoFillWarning('')
@@ -162,10 +192,7 @@ function ProjectCreateModalBody({
       setMoney((prev) => ({
         websiteDevFee: Math.max(0, Math.round(Number(payload.websiteDevFee ?? 0))),
         websiteDevCost: prev.websiteDevCost,
-        discount:
-          payload.discount !== undefined
-            ? Math.max(0, Math.round(Number(payload.discount)))
-            : prev.discount,
+        discount: Math.max(0, Math.round(Number(payload.discount ?? 0))),
       }))
     },
     [services, vendorOf, domainStartDate, setItems]
@@ -246,7 +273,8 @@ function ProjectCreateModalBody({
         return 'Vui lòng chọn ticket tạo dự án mới đã được Admin duyệt ở bước 1.'
       }
       if (!customerId) return 'Vui lòng chọn khách hàng trước khi tiếp tục.'
-      if (canAssignLead && !canBeLead && !leadId) return 'Vui lòng chọn người phụ trách dự án.'
+      if (canAssignLead && !canBeLead && !effectiveLeadId)
+        return 'Vui lòng chọn người phụ trách dự án.'
       if (!domainChoiceSelected) return 'Vui lòng cho biết khách hàng đã có tên miền hay chưa.'
     }
     if (current === 2) {
@@ -305,7 +333,7 @@ function ProjectCreateModalBody({
     // Không gửi status: backend tự đặt (DRAFT nếu chưa có phí và chưa có gói, ngược lại ACTIVE)
     const created = await createProject({
       customerId,
-      ...(canAssignLead && leadId ? { leadId } : {}),
+      ...(canAssignLead && effectiveLeadId ? { leadId: effectiveLeadId } : {}),
       projectName: projectName.trim(),
       ...money,
       serviceItems: items.map(toServiceItemPayload),
@@ -325,7 +353,7 @@ function ProjectCreateModalBody({
   }
 
   const customerName = customers.find((c) => c._id === customerId)?.fullName || '—'
-  const pmName = pmOptions.find((pm) => pm._id === leadId)?.displayName || '—'
+  const pmName = pmOptions.find((pm) => pm._id === effectiveLeadId)?.displayName || '—'
 
   const choiceClass = (active: boolean) =>
     `rounded-lg border p-3 text-left text-sm transition-colors ${
@@ -432,18 +460,21 @@ function ProjectCreateModalBody({
                   placeholder="Tìm tên hoặc email PM..."
                   emptyOptionLabel="-- Chọn Kĩ thuật phụ trách --"
                   options={pmSelectOptions}
-                  value={leadId}
+                  value={effectiveLeadId}
                   onChange={(val) => {
+                    setLeadManuallyChanged(true)
                     setLeadId(val)
                     clearError()
                   }}
                 />
                 <p className="mt-1 text-xs text-fg-muted">
-                  PM này sẽ thấy và quản lý dự án, đồng thời mời được thành viên.
+                  {selectedTicket && defaultTicketPmId && effectiveLeadId === defaultTicketPmId && !leadManuallyChanged
+                    ? 'Tự động chọn theo kĩ thuật phụ trách khách hàng của ticket (có thể đổi nếu cần).'
+                    : 'Kĩ thuật này sẽ thấy và quản lý dự án, đồng thời mời được thành viên.'}
                 </p>
                 {pmOptions.length === 0 && (
                   <p className="mt-1 text-xs text-warning">
-                    Chưa có PM nào đang hoạt động. Hãy tạo tài khoản PM trước.
+                    Chưa có nhân viên kĩ thuật phụ trách nào đang hoạt động. Hãy tạo tài khoản kĩ thuật phụ trách trước.
                   </p>
                 )}
               </div>
@@ -680,10 +711,10 @@ function ProjectCreateModalBody({
               <ProjectMoneyFields
                 {...money}
                 lockFee={lockApprovedFields}
-                lockDiscount={lockApprovedFields && ticketPayload?.discount !== undefined}
+                lockDiscount={lockApprovedFields}
                 hint={
                   lockApprovedFields
-                    ? 'Phí làm web đã khóa theo ticket đã duyệt; chi phí làm web vẫn sửa được.'
+                    ? 'Phí làm web và giảm giá đã khóa theo ticket đã duyệt; chi phí làm web vẫn sửa được.'
                     : undefined
                 }
                 onChange={(patch) => {

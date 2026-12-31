@@ -44,7 +44,12 @@ export function StaffPage() {
 
   useMobileCreateAction(
     canManageStaff ? 'Cấp tài khoản nhân viên' : null,
-    canManageStaff ? () => setShowCreate(true) : null
+    canManageStaff
+      ? () => {
+          clearError()
+          setShowCreate(true)
+        }
+      : null
   )
   const [showExport, setShowExport] = useState(false)
   const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
@@ -130,13 +135,18 @@ export function StaffPage() {
                 <span className="max-sm:sr-only">Xuất báo cáo KPI</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              className="hidden btn btn-soft h-10 px-4 py-2 text-sm md:inline-flex"
-            >
-              + Cấp tài khoản
-            </button>
+            {canManageStaff && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearError()
+                  setShowCreate(true)
+                }}
+                className="hidden btn btn-soft h-10 px-4 py-2 text-sm md:inline-flex"
+              >
+                + Cấp tài khoản
+              </button>
+            )}
           </div>
         </div>
       </Reveal>

@@ -38,19 +38,27 @@ export function InvoiceAdjustments({
     }
   }, [invoiceId, version])
 
+  const [errorVersion, setErrorVersion] = useState(0)
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
     try {
       await action()
-      // Cập nhật lại nhãn công nợ trên danh sách
+      // Cập nhật lại nhãn công nợ trên danh sách và tải lại sổ điều chỉnh trước khi mở khóa nút
       const { lastPageParams, fetchInvoices } = useInvoiceStore.getState()
-      if (lastPageParams) void fetchInvoices(lastPageParams)
+      const tasks: Promise<unknown>[] = [
+        invoiceService.fetchLedger(invoiceId).then((data) => setLedger(data)),
+      ]
+      if (lastPageParams) tasks.push(fetchInvoices(lastPageParams))
+      await Promise.allSettled(tasks)
+      setVersion((value) => value + 1)
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Không cập nhật được thanh toán'))
+      setErrorVersion((value) => value + 1)
+    } finally {
+      setBusy(false)
     }
-    setVersion((value) => value + 1)
-    setBusy(false)
   }
+  void errorVersion
 
   if (!ledger || ledger.adjustments.length === 0) return null
   const { adjustments, settlements, balance } = ledger

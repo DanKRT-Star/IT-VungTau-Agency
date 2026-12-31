@@ -67,6 +67,10 @@ export function CustomerInfoCard({
 }: Props) {
   // Chỉ người có quyền "Xem mọi khách hàng" mới được chọn / đổi nhân viên phụ trách
   const canAssignSupport = useAuthStore((s) => hasPermission(s.user, PERM.customerViewAll))
+  const canManagePortalAccounts = useAuthStore((s) =>
+    hasPermission(s.user, PERM.customerAccountManage)
+  )
+  const lockPortalEmail = Boolean(customer.username) && !canManagePortalAccounts
 
   const methods = useForm<CustomerDetailValues>({
     resolver: zodResolver(customerDetailSchema),
@@ -217,7 +221,23 @@ export function CustomerInfoCard({
               </div>
               <div>
                 <label className="label">Email</label>
-                <input required type="email" {...register('email')} className="field" />
+                <input
+                  required
+                  type="email"
+                  disabled={lockPortalEmail}
+                  title={
+                    lockPortalEmail
+                      ? 'Chỉ người có quyền quản lý tài khoản portal mới được đổi email nhận OTP.'
+                      : undefined
+                  }
+                  {...register('email')}
+                  className="field disabled:cursor-not-allowed disabled:opacity-60"
+                />
+                {lockPortalEmail && (
+                  <p className="mt-1 text-[11px] text-fg-muted">
+                    Khách đã có tài khoản portal — cần quyền quản lý tài khoản để đổi email nhận OTP.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="label">Địa chỉ</label>
@@ -228,15 +248,6 @@ export function CustomerInfoCard({
 
               <div className="sm:col-span-2 lg:col-span-3">
                 <CustomerSupportStaffFields readOnly={!canAssignSupport} currentStaff={currentStaff} />
-              </div>
-
-              <div className="sm:col-span-2 lg:col-span-3">
-                <label className="label">Ghi chú</label>
-                <input
-                  {...register('note')}
-                  placeholder="Ghi chú thêm về khách hàng..."
-                  className="field"
-                />
               </div>
             </div>
 

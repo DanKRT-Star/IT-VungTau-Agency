@@ -37,6 +37,7 @@ export interface AuthUser {
   role: UserRole
   phone?: string
   isActive: boolean
+  twoFactorEnabled?: boolean
   /** Danh sách quyền thực tế (admin: mọi quyền hành động) */
   permissions?: PermissionKey[]
   createdAt?: string
@@ -45,6 +46,11 @@ export interface AuthUser {
 export interface ChangePasswordPayload {
   currentPassword: string
   newPassword: string
+}
+
+export interface UpdateTwoFactorPayload {
+  enabled: boolean
+  password?: string
 }
 
 export interface CreateStaffPayload {
@@ -66,6 +72,8 @@ export interface StaffAccount extends AuthUser {
   role: StaffRole
   phone: string
   createdAt: string
+  /** Có quyền làm Lead dự án / workspace (backend trả kèm trong danh sách tối giản cho staff.view) */
+  canBeLead?: boolean
 }
 
 export interface StaffPresencePeriod {

@@ -17,6 +17,18 @@ export const useInvoiceStore = create<InvoiceState>()((set, get) => ({
 
   clearError: () => set({ error: null }),
 
+  reset: () => {
+    latestInvoiceRequestId += 1
+    set({
+      invoices: [],
+      pagination: createInitialPagination(),
+      lastPageParams: null,
+      loading: false,
+      updatingPayment: false,
+      error: null,
+    })
+  },
+
   fetchInvoices: async (params = {}) => {
     const requestId = ++latestInvoiceRequestId
     try {

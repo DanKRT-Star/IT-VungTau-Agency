@@ -24,7 +24,10 @@ const CUSTOMER_NAV = [
 export function App() {
   const { pathname } = useLocation()
   const customer = usePortalAuthStore((s) => s.customer)
-  const accessToken = usePortalAuthStore((s) => s.accessToken)
+  const customerId = customer?._id ?? null
+  const socketEnabled = usePortalAuthStore((s) =>
+    Boolean(s.accessToken && s.customer && !s.customer.mustChangePassword)
+  )
   const mobileComposer = useMobileComposerStore((s) => s.composer)
   const mobileSearchOpen = useMobileSearchStore((s) => s.open)
   const openMobileSearch = useMobileSearchStore((s) => s.openSearch)
@@ -32,7 +35,7 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(() => getSavedTheme())
 
   useEffect(() => {
-    if (accessToken && !customer?.mustChangePassword) {
+    if (socketEnabled && customerId) {
       connectPortalSocket()
     } else {
       disconnectPortalSocket()
@@ -40,7 +43,7 @@ export function App() {
     return () => {
       disconnectPortalSocket()
     }
-  }, [accessToken, customer?.mustChangePassword])
+  }, [socketEnabled, customerId])
 
   const toggleTheme = () => {
     const next: Theme = theme === 'dark' ? 'light' : 'dark'
@@ -71,12 +74,12 @@ export function App() {
   ]
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-fg">
+    <div className="flex min-h-dvh flex-col bg-canvas text-fg">
       <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div className="flex shrink-0 items-center gap-2.5">
-              <img src={Logo} alt="IT VungTau Agency" className="h-8 w-auto" />
+              <img src={Logo} alt="IT VungTau Agency" width={32} height={32} className="size-8 shrink-0 object-contain" />
               <div className="hidden sm:block">
                 <p className="text-xs font-semibold text-fg">IT VungTau Agency</p>
                 <p className="text-[11px] text-fg-muted">Cổng khách hàng</p>

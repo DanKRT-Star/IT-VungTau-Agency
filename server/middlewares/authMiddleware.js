@@ -4,7 +4,7 @@ import User from '#models/User.js'
 import Customer from '#models/Customer.js'
 import Session from '#models/Session.js'
 import { fail } from '#utils/response.js'
-import { hasAllPermissions, hasAnyPermission } from '#utils/permissions.js'
+import { hasAllPermissions, hasAnyPermission } from '#domain/permissions.js'
 import { principalTypeFilter } from '#utils/sessions.js'
 
 const extractBearerToken = (req) => req.headers.authorization?.split(' ')[1]
@@ -44,6 +44,7 @@ export const protectedRoute = async (req, res, next) => {
       !(await Session.exists({
         _id: decoded.sid,
         userId: user._id,
+        expiresAt: { $gt: new Date() },
         ...principalTypeFilter('user'),
       }))
     ) {
@@ -92,6 +93,7 @@ export const protectedCustomerRoute = async (req, res, next) => {
       !(await Session.exists({
         _id: decoded.sid,
         userId: customer._id,
+        expiresAt: { $gt: new Date() },
         ...principalTypeFilter('customer'),
       }))
     ) {

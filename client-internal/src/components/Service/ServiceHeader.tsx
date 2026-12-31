@@ -4,12 +4,19 @@ import { Badge } from '../ui/Badge'
 
 interface Props {
   service: ServiceCatalog
+  canAdd?: boolean
   canDelete: boolean
   onAddPackage: () => void
   onDelete: () => void
 }
 
-export function ServiceHeader({ service, canDelete, onAddPackage, onDelete }: Props) {
+export function ServiceHeader({
+  service,
+  canAdd = false,
+  canDelete,
+  onAddPackage,
+  onDelete,
+}: Props) {
   return (
     <div className="surface flex flex-wrap items-center justify-between gap-3 p-5">
       <div className="min-w-0">
@@ -23,10 +30,12 @@ export function ServiceHeader({ service, canDelete, onAddPackage, onDelete }: Pr
       </div>
 
       <div className="flex gap-2">
-        <button type="button" onClick={onAddPackage} className="gap-1.5 btn btn-soft" title={'Thêm gói dịch vụ'}>
-          <IconPlus className="size-4 shrink-0" aria-hidden />
-          <span className="max-sm:sr-only">Thêm gói dịch vụ</span>
-        </button>
+        {canAdd && (
+          <button type="button" onClick={onAddPackage} className="gap-1.5 btn btn-soft" title={'Thêm gói dịch vụ'}>
+            <IconPlus className="size-4 shrink-0" aria-hidden />
+            <span className="max-sm:sr-only">Thêm gói dịch vụ</span>
+          </button>
+        )}
         {canDelete && (
           <button type="button" onClick={onDelete} className="gap-1.5 btn btn-danger" title={'Xóa loại dịch vụ'}>
             <IconTrash2 className="size-4 shrink-0" aria-hidden />

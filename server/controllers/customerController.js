@@ -8,12 +8,13 @@ import Project from '#models/Project.js'
 import User from '#models/User.js'
 import OtpChallenge from '#models/OtpChallenge.js'
 import Ticket, { TERMINAL_TICKET_STATUSES } from '#modules/ticket/Ticket.js'
-import { hasPermission } from '#utils/permissions.js'
+import { hasPermission } from '#domain/permissions.js'
 import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 import { revokeRemovedSupportStaffFromChat } from '#modules/chat/chatService.js'
-import { getCustomerScope } from '#utils/customerAccess.js'
+import { getCustomerScope } from '#domain/customerAccess.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
+import logger from '#utils/logger.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import { fail, ok, okPaged, okMessage } from '#utils/response.js'
 import {
@@ -21,7 +22,7 @@ import {
   sameIdSet,
   toIdList,
   validateSupportStaff,
-} from '#utils/supportStaff.js'
+} from '#domain/supportStaff.js'
 import {
   buildPaginationMeta,
   buildSearchRegex,
@@ -225,7 +226,22 @@ const updateCustomer = asyncHandler(async (req, res) => {
   }
 
   const previousSupportIds = (customer[SUPPORT_FIELD] || []).map(String)
+  const previousEmail = String(customer.email ?? '').trim().toLowerCase()
   const payload = pickCustomerPayload(req.body)
+
+  const hasIncomingEmail = Object.hasOwn(payload, 'email')
+  const incomingEmail = hasIncomingEmail
+    ? String(payload.email ?? '').trim().toLowerCase()
+    : previousEmail
+  const isPortalEmailChanging =
+    Boolean(customer.username) && hasIncomingEmail && incomingEmail !== previousEmail
+  if (isPortalEmailChanging && !hasPermission(req.user, 'customer.account_manage')) {
+    return fail(
+      res,
+      StatusCodes.FORBIDDEN,
+      'Chỉ người có quyền quản lý tài khoản cổng khách hàng mới được đổi email đăng nhập nhận OTP.'
+    )
+  }
 
   // Chỉ admin được đổi nhân viên phụ trách. Frontend gửi lại nguyên danh sách cũ thì bỏ qua, không coi là đổi.
   let support = null
@@ -250,6 +266,11 @@ const updateCustomer = asyncHandler(async (req, res) => {
     customer,
     payload,
   })
+
+  if (isPortalEmailChanging) {
+    await revokeSessions({ userId: customer._id, ...principalTypeFilter('customer') })
+    await OtpChallenge.deleteMany({ userId: customer._id, ...principalTypeFilter('customer') })
+  }
 
   // Đổi loại khách hàng thì so sánh toàn bộ field, vì field của loại cũ bị xóa
   const changedFields = Object.hasOwn(payload, 'customerType')
@@ -278,7 +299,12 @@ const updateCustomer = asyncHandler(async (req, res) => {
     const nextIdSet = new Set(support.ids.map(String))
     const removedSupportIds = previousSupportIds.filter((id) => !nextIdSet.has(String(id)))
     if (removedSupportIds.length > 0) {
-      await revokeRemovedSupportStaffFromChat(customer._id, removedSupportIds).catch(() => {})
+      await revokeRemovedSupportStaffFromChat(customer._id, removedSupportIds).catch((err) => {
+        logger.error(
+          `[Customer] Không gỡ được nhân viên khỏi phòng chat khách ${customer._id}:`,
+          err?.message || err
+        )
+      })
     }
   }
   await customer.populate(SUPPORT_FIELD, SUPPORT_POPULATE)
@@ -346,75 +372,100 @@ const bulkDeleteCustomers = asyncHandler(async (req, res) => {
     'Không tìm thấy khách hàng'
   )
   const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
+  const scope = visibilityScope(req)
 
-  const [customers, projectCounts, unpaidCounts, openBalances, openTicketCounts] =
-    objectIds.length > 0
-      ? await Promise.all([
-          Customer.find({ _id: { $in: objectIds }, ...visibilityScope(req) }),
-          Project.aggregate([
-            { $match: { customerId: { $in: objectIds } } },
-            { $group: { _id: '$customerId', count: { $sum: 1 } } },
-          ]),
-          Invoice.aggregate([
-            { $match: { customerId: { $in: objectIds }, paymentStatus: { $in: UNCOLLECTED_STATUSES }, total: { $gt: 0 } } },
-            { $group: { _id: '$customerId', count: { $sum: 1 } } },
-          ]),
-          countOpenBalancesByCustomer(objectIds),
-          Ticket.aggregate([
-            { $match: { customerId: { $in: objectIds }, status: { $nin: TERMINAL_TICKET_STATUSES } } },
-            { $group: { _id: '$customerId', count: { $sum: 1 } } },
-          ]),
-        ])
-      : [[], [], [], new Map(), []]
+  let deletedIds = []
+  let deletableIds = []
+  let failed = [...invalidFailures]
 
-  const customerMap = new Map(customers.map((c) => [String(c._id), c]))
-  const projectCountMap = new Map(projectCounts.map((r) => [String(r._id), r.count]))
-  const unpaidCountMap = new Map(unpaidCounts.map((r) => [String(r._id), r.count]))
-  const openTicketCountMap = new Map(openTicketCounts.map((r) => [String(r._id), r.count]))
+  await mongoose.connection.transaction(async (session) => {
+    const txDeletable = []
+    const txFailed = [...invalidFailures]
 
-  const deletable = []
-  const failed = [...invalidFailures]
+    if (objectIds.length > 0) {
+      // Chạy tuần tự trên cùng MongoDB ClientSession (không dùng Promise.all song song)
+      const customers = await Customer.find({ _id: { $in: objectIds }, ...scope }).session(session)
+      const projectCounts = await Project.aggregate([
+        { $match: { customerId: { $in: objectIds } } },
+        { $group: { _id: '$customerId', count: { $sum: 1 } } },
+      ]).session(session)
+      const unpaidCounts = await Invoice.aggregate([
+        {
+          $match: {
+            customerId: { $in: objectIds },
+            paymentStatus: { $in: UNCOLLECTED_STATUSES },
+            total: { $gt: 0 },
+          },
+        },
+        { $group: { _id: '$customerId', count: { $sum: 1 } } },
+      ]).session(session)
+      const openBalances = await countOpenBalancesByCustomer(objectIds, session)
+      const openTicketCounts = await Ticket.aggregate([
+        { $match: { customerId: { $in: objectIds }, status: { $nin: TERMINAL_TICKET_STATUSES } } },
+        { $group: { _id: '$customerId', count: { $sum: 1 } } },
+      ]).session(session)
 
-  for (const id of validIds) {
-    const customer = customerMap.get(id)
-    if (!customer) {
-      failed.push({ id, name: id, reason: 'Không tìm thấy khách hàng' })
-      continue
+      const customerMap = new Map(customers.map((c) => [String(c._id), c]))
+      const projectCountMap = new Map(projectCounts.map((r) => [String(r._id), r.count]))
+      const unpaidCountMap = new Map(unpaidCounts.map((r) => [String(r._id), r.count]))
+      const openTicketCountMap = new Map(openTicketCounts.map((r) => [String(r._id), r.count]))
+
+      for (const id of validIds) {
+        const customer = customerMap.get(id)
+        if (!customer) {
+          txFailed.push({ id, name: id, reason: 'Không tìm thấy khách hàng' })
+          continue
+        }
+        const openTickets = openTicketCountMap.get(id) || 0
+        const blockReason =
+          getDeleteCustomerBlockReason({
+            projectCount: projectCountMap.get(id) || 0,
+            unpaidInvoiceCount: unpaidCountMap.get(id) || 0,
+            openBalanceCount: openBalances.get(id) || 0,
+          }) ||
+          (openTickets > 0
+            ? `Khách hàng đang có ${openTickets} ticket chưa đóng. Hãy hoàn tất hoặc hủy ticket trước khi xóa`
+            : null)
+        if (blockReason) {
+          txFailed.push({
+            id,
+            name: customer.fullName,
+            reason: `${customer.fullName}: ${blockReason}`,
+          })
+          continue
+        }
+        txDeletable.push(customer)
+      }
+
+      if (txDeletable.length > 0) {
+        const txIds = txDeletable.map((c) => c._id)
+        await Customer.deleteMany({ _id: { $in: txIds } }, { session })
+        for (const customer of txDeletable) {
+          await recordAuditLog({
+            req,
+            session,
+            action: 'CUSTOMER_DELETE',
+            targetType: 'Customer',
+            targetId: customer._id,
+            targetName: customer.fullName,
+            summary: `Xóa khách hàng "${customer.fullName}"`,
+            details: { changes: getAuditChanges(customer, null, CUSTOMER_AUDIT_FIELDS) },
+          })
+        }
+        deletableIds = txIds
+        deletedIds = txDeletable.map((c) => String(c._id))
+      } else {
+        deletableIds = []
+        deletedIds = []
+      }
     }
-    const openTickets = openTicketCountMap.get(id) || 0
-    const blockReason =
-      getDeleteCustomerBlockReason({
-        projectCount: projectCountMap.get(id) || 0,
-        unpaidInvoiceCount: unpaidCountMap.get(id) || 0,
-        openBalanceCount: openBalances.get(id) || 0,
-      }) ||
-      (openTickets > 0
-        ? `Khách hàng đang có ${openTickets} ticket chưa đóng. Hãy hoàn tất hoặc hủy ticket trước khi xóa`
-        : null)
-    if (blockReason) {
-      failed.push({ id, name: customer.fullName, reason: `${customer.fullName}: ${blockReason}` })
-      continue
-    }
-    deletable.push(customer)
-  }
 
-  const deletedIds = deletable.map((c) => String(c._id))
-  if (deletable.length > 0) {
-    const deletableIds = deletable.map((c) => c._id)
-    await Customer.deleteMany({ _id: { $in: deletableIds } })
+    failed = txFailed
+  })
+
+  if (deletableIds.length > 0) {
     await revokeSessions({ userId: { $in: deletableIds }, ...principalTypeFilter('customer') })
     await OtpChallenge.deleteMany({ userId: { $in: deletableIds }, ...principalTypeFilter('customer') })
-    for (const customer of deletable) {
-      await recordAuditLog({
-        req,
-        action: 'CUSTOMER_DELETE',
-        targetType: 'Customer',
-        targetId: customer._id,
-        targetName: customer.fullName,
-        summary: `Xóa khách hàng "${customer.fullName}"`,
-        details: { changes: getAuditChanges(customer, null, CUSTOMER_AUDIT_FIELDS) },
-      })
-    }
   }
 
   return respondBulkDelete(res, {

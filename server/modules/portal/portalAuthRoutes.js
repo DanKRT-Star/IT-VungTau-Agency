@@ -6,6 +6,7 @@ import {
   otpVerifyLimiter,
   otpResendLimiter,
   apiLimiter,
+  passwordCheckLimiter,
 } from '#middlewares/rateLimiter.js'
 import {
   signIn,
@@ -15,6 +16,7 @@ import {
   signOut,
   getMe,
   changePassword,
+  updateTwoFactor,
 } from './portalAuthController.js'
 
 const router = Router()
@@ -26,6 +28,7 @@ router.post('/refresh', refreshLimiter, refreshToken)
 router.post('/signout', signOut)
 
 router.get('/me', protectedCustomerRoute, apiLimiter, getMe)
-router.post('/change-password', protectedCustomerRoute, apiLimiter, changePassword)
+router.patch('/two-factor', protectedCustomerRoute, apiLimiter, passwordCheckLimiter, updateTwoFactor)
+router.post('/change-password', protectedCustomerRoute, apiLimiter, passwordCheckLimiter, changePassword)
 
 export default router
