@@ -3,7 +3,7 @@ import { StatusCodes } from 'http-status-codes'
 import Session from '#models/Session.js'
 import StaffPresence from '#models/StaffPresence.js'
 import User from '#models/User.js'
-import { fail } from '#utils/response.js'
+import { fail, send, noContent } from '#utils/response.js'
 import { sessionTokenFilter } from '#utils/refreshToken.js'
 import {
   closeOpenPresence,
@@ -57,7 +57,11 @@ const recordPresenceHeartbeat = asyncHandler(async (req, res) => {
     now.getTime() - currentPresence.lastActivityAt.getTime() >=
     STAFF_INACTIVITY_TIMEOUT_MS
   ) {
-    await closeOpenPresence(authSession._id, now, 'timeout')
+    try {
+      await closeOpenPresence(authSession._id, now, 'timeout')
+    } catch (error) {
+      if (error?.name !== 'VersionError') throw error
+    }
     await createPresencePeriod({
       userId: req.user._id,
       authSessionId: authSession._id,
@@ -65,11 +69,16 @@ const recordPresenceHeartbeat = asyncHandler(async (req, res) => {
       lastActivityAt: now,
     })
   } else {
-    currentPresence.lastActivityAt = now
-    await currentPresence.save()
+    try {
+      currentPresence.lastActivityAt = now
+      await currentPresence.save()
+    } catch (error) {
+      // Hai tab cùng gửi heartbeat hoặc đóng timeout đồng thời: bỏ qua VersionError / xung đột không nghiêm trọng
+      if (error?.name !== 'VersionError') throw error
+    }
   }
 
-  return res.sendStatus(StatusCodes.NO_CONTENT)
+  return noContent(res)
 })
 
 const getStaffPresence = asyncHandler(async (req, res) => {
@@ -117,8 +126,7 @@ const getStaffPresence = asyncHandler(async (req, res) => {
     }))
     .filter((period) => period.endedAt == null || period.endedAt >= from)
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     user: {
       _id: user._id,
       username: user.username,

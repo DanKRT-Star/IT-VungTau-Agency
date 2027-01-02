@@ -1,10 +1,12 @@
 import { StatusCodes } from 'http-status-codes'
+import logger from '#utils/logger.js'
+import { fail } from '#utils/response.js'
 
 // Message mặc định của Mongoose là tiếng Anh ("Path `x` is required."), không trả ra client.
 // Chỉ giữ message do mình tự đặt trong schema (vd "CCCD phải gồm 12 chữ số").
 const MONGOOSE_DEFAULT_MESSAGE = /^(Path `|`|Cast to |Validator failed)/
 
-const sendError = (res, status, message) => res.status(status).json({ success: false, message })
+const sendError = fail
 
 const getValidationMessage = (error) => {
   const custom = Object.values(error.errors || {})
@@ -47,6 +49,6 @@ export const errorHandler = (err, req, res, next) => {
     Number.isInteger(candidate) && candidate >= 400 && candidate < 600
       ? candidate
       : StatusCodes.INTERNAL_SERVER_ERROR
-  if (status >= 500) console.error(err)
+  if (status >= 500) logger.error(`[Error] ${req.method} ${req.originalUrl}`, err)
   return sendError(res, status, status >= 500 ? 'Lỗi máy chủ. Vui lòng thử lại sau.' : err.message)
 }

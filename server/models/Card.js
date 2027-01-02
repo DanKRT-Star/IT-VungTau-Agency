@@ -41,18 +41,52 @@ const cardSchema = new mongoose.Schema(
     completedAt: { type: Date, default: null },
     completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     completedAssignees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // Bỏ cột khỏi "hoàn thành" thì cất mốc vào đây để bật lại không mất lịch sử
+    previousCompletion: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Thẻ đã có công việc hoàn thành bị "xóa" chỉ được ẩn đi, để KPI quá khứ còn nguyên
+    archivedAt: { type: Date, default: null },
     order: { type: Number, required: true },
     assignees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     tasks: { type: [taskItemSchema], default: [] },
+    // Task đã hoàn thành bị "xóa" được chuyển vào đây: ẩn khỏi thẻ nhưng vẫn tính KPI
+    archivedTasks: { type: [taskItemSchema], default: [] },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 )
 
 cardSchema.index({ boardId: 1, columnId: 1, order: 1 })
 // Truy vấn KPI: thẻ hoàn thành của một người trong một kỳ
 cardSchema.index({ completedAssignees: 1, completedAt: -1 })
+cardSchema.index({ workspaceId: 1, completedAt: -1 })
+cardSchema.index({ 'tasks.completedAt': -1 })
+cardSchema.index({ 'archivedTasks.completedAt': -1 })
+
+// Mặc định ẩn thẻ đã lưu trữ; truy vấn KPI dùng .setOptions({ withArchived: true })
+cardSchema.pre(
+  [
+    'find',
+    'findOne',
+    'countDocuments',
+    'distinct',
+    'updateOne',
+    'updateMany',
+    'findOneAndUpdate',
+    'findOneAndDelete',
+    'deleteOne',
+    'deleteMany',
+  ],
+  function () {
+    if (!this.getOptions().withArchived) this.where({ archivedAt: null })
+  }
+)
+
+cardSchema.pre('aggregate', function () {
+  if (!this.options?.withArchived) {
+    this.pipeline().unshift({ $match: { archivedAt: null } })
+  }
+})
 
 const Card = mongoose.model('Card', cardSchema)
 
-export default Card
+export default Card

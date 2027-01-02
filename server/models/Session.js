@@ -1,8 +1,17 @@
 import mongoose from 'mongoose'
 
+export const PRINCIPAL_TYPES = ['user', 'customer']
+
 const sessionSchema = new mongoose.Schema(
   {
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
+    principalType: {
+      type: String,
+      enum: PRINCIPAL_TYPES,
+      default: 'user',
+      required: true,
+      index: true,
+    },
     // SHA-256 của refresh token (token gốc chỉ nằm trong cookie, không lưu trong DB)
     refreshToken: { type: String, required: true, unique: true },
     // Hash của token ngay trước lần xoay gần nhất, để request song song còn dùng được trong khoảng ân hạn
@@ -13,6 +22,7 @@ const sessionSchema = new mongoose.Schema(
   { timestamps: true }
 )
 
+sessionSchema.index({ userId: 1, principalType: 1 })
 // Tự xóa session khi tới expiresAt
 sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 

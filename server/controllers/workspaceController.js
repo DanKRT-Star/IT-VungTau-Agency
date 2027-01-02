@@ -6,16 +6,16 @@ import Workspace from '#models/Workspace.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
 import User from '#models/User.js'
-import { canManageProject } from '#utils/projectAccess.js'
-import { hasPermission } from '#utils/permissions.js'
+import { canManageProject } from '#domain/projectAccess.js'
+import { hasPermission } from '#domain/permissions.js'
 import {
   getWorkspaceScope,
   resolveWorkspaceRole,
   canManageWorkspace,
-} from '#utils/workspaceAccess.js'
-import { ensureBoard, serializeBoard } from '#utils/board.js'
+} from '#domain/workspaceAccess.js'
+import { ensureBoard, serializeBoard } from '#domain/board.js'
 import { sameId } from '#utils/ids.js'
-import { fail, ok } from '#utils/response.js'
+import { fail, ok, okPaged } from '#utils/response.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -28,12 +28,21 @@ import {
   readSearchQuery,
 } from '#utils/pagination.js'
 import {
+  closeWorkspaceProjectLink,
   createWorkspaceWithLead,
   deleteWorkspaceCascade,
   linkedProjectPopulate,
+  openWorkspaceProjectLink,
   serializeLinkedProject,
   loadWorkspaceMeta,
+  ensureProjectLeadMember,
 } from '#services/workspaceService.js'
+import { emitWorkspaceEvent, evictWorkspaceRoom } from '#modules/realtime/socketHub.js'
+
+const actorOf = (req) => ({
+  actorId: req.user?._id ? String(req.user._id) : null,
+  actorName: req.user?.displayName || req.user?.username || 'Thành viên',
+})
 
 const MAX_NAME_LENGTH = 100
 const MAX_DESCRIPTION_LENGTH = 1000
@@ -120,8 +129,9 @@ const listWorkspaces = handle(async (req, res) => {
   const conditions = [{ archivedAt: null }]
   if (Object.keys(scopeFilter).length > 0) conditions.push(scopeFilter)
 
-  if (req.query.projectId && mongoose.isValidObjectId(req.query.projectId)) {
-    conditions.push({ projectId: req.query.projectId })
+  const projectIdParam = getAsString(req.query.projectId)
+  if (projectIdParam && mongoose.isValidObjectId(projectIdParam)) {
+    conditions.push({ projectId: projectIdParam })
   }
 
   const status = getAsString(req.query.status)
@@ -247,11 +257,7 @@ const listWorkspaces = handle(async (req, res) => {
     }
   })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, data, buildPaginationMeta(paging, total))
 })
 
 // GET /workspace/:id
@@ -305,7 +311,7 @@ const createWorkspace = handle(async (req, res) => {
     }
     leadId = lead._id
   } else if (project?.leadId) {
-    // Admin tạo workspace cho dự án: mặc định lấy PM phụ trách dự án (nếu còn hoạt động)
+    // Admin tạo workspace cho dự án: mặc định lấy Kĩ thuật phụ trách dự án (nếu còn hoạt động)
     const lead = await User.findOne({ _id: project.leadId, isActive: true, permissions: 'project.lead' }).select(
       '_id'
     )
@@ -329,6 +335,7 @@ const createWorkspace = handle(async (req, res) => {
   }
 
   if (project) {
+    await ensureProjectLeadMember(workspace._id, project.leadId, req.user._id)
     await pushProjectHistory(
       req,
       project._id,
@@ -397,6 +404,10 @@ const updateWorkspace = handle(async (req, res) => {
       `Cập nhật workspace "${workspace.name}"`,
       { workspaceId: workspace._id, changes }
     )
+    emitWorkspaceEvent(workspace._id, 'workspace:updated', {
+      ...actorOf(req),
+      summary: `đã cập nhật thông tin workspace "${workspace.name}"`,
+    })
   }
   return respondWithMeta(req, res, workspace._id, role)
 })
@@ -428,6 +439,10 @@ const deleteWorkspace = handle(async (req, res) => {
     `Xóa workspace "${workspace.name}"`,
     { workspaceId: workspace._id, projectId: previousProjectId }
   )
+  await evictWorkspaceRoom(workspace._id, {
+    ...actorOf(req),
+    summary: `đã xóa workspace "${workspace.name}"`,
+  }).catch(() => {})
   return ok(res, { _id: workspace._id })
 })
 
@@ -482,9 +497,18 @@ const bulkDeleteWorkspaces = handle(async (req, res) => {
     }
 
     const previousProjectId = workspace.projectId
-    await mongoose.connection.transaction(async (session) => {
-      await deleteWorkspaceCascade(workspace._id, session)
-    })
+    try {
+      await mongoose.connection.transaction(async (session) => {
+        await deleteWorkspaceCascade(workspace._id, session)
+      })
+    } catch (err) {
+      failed.push({
+        id,
+        name: workspace.name,
+        reason: err?.message || `Không thể xóa workspace "${workspace.name}"`,
+      })
+      continue
+    }
 
     if (previousProjectId) {
       await pushProjectHistory(
@@ -501,6 +525,10 @@ const bulkDeleteWorkspaces = handle(async (req, res) => {
       `Xóa workspace "${workspace.name}"`,
       { workspaceId: workspace._id, projectId: previousProjectId }
     )
+    await evictWorkspaceRoom(workspace._id, {
+      ...actorOf(req),
+      summary: `đã xóa workspace "${workspace.name}"`,
+    }).catch(() => {})
     deletedIds.push(id)
   }
 
@@ -522,10 +550,30 @@ const linkProject = handle(async (req, res) => {
   if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
 
   if (sameId(workspace.projectId, check.project._id)) {
+    await ensureProjectLeadMember(workspace._id, check.project.leadId, req.user._id)
     return respondWithMeta(req, res, workspaceId, role)
   }
 
+  if (workspace.projectId) {
+    const currentProject = await Project.findOne({ _id: workspace.projectId, archivedAt: null })
+      .select('leadId')
+      .lean()
+    const canManageCurrent =
+      !currentProject ||
+      canManageProject(req.user, Boolean(currentProject.leadId) && sameId(currentProject.leadId, req.user._id))
+    if (!canManageCurrent) {
+      return fail(
+        res,
+        StatusCodes.FORBIDDEN,
+        'Bạn không có quyền gỡ liên kết dự án hiện tại của workspace này'
+      )
+    }
+  }
+
   const previousProjectId = workspace.projectId
+  const now = new Date()
+  closeWorkspaceProjectLink(workspace, now)
+  openWorkspaceProjectLink(workspace, check.project._id, now)
   workspace.projectId = check.project._id
   try {
     await workspace.save()
@@ -536,6 +584,7 @@ const linkProject = handle(async (req, res) => {
     throw error
   }
 
+  await ensureProjectLeadMember(workspace._id, check.project.leadId, req.user._id)
   if (previousProjectId) {
     await pushProjectHistory(
       req,
@@ -557,6 +606,10 @@ const linkProject = handle(async (req, res) => {
     `Liên kết workspace "${workspace.name}" với dự án "${check.project.projectName}"`,
     { workspaceId: workspace._id, projectId: check.project._id, previousProjectId }
   )
+  emitWorkspaceEvent(workspace._id, 'workspace:updated', {
+    ...actorOf(req),
+    summary: `đã liên kết dự án "${check.project.projectName}"`,
+  })
   return respondWithMeta(req, res, workspaceId, role)
 })
 
@@ -568,7 +621,21 @@ const unlinkProject = handle(async (req, res) => {
   if (!workspace) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy workspace')
 
   if (workspace.projectId) {
+    const currentProject = await Project.findOne({ _id: workspace.projectId, archivedAt: null })
+      .select('leadId')
+      .lean()
+    const canManageCurrent =
+      !currentProject ||
+      canManageProject(req.user, Boolean(currentProject.leadId) && sameId(currentProject.leadId, req.user._id))
+    if (!canManageCurrent) {
+      return fail(
+        res,
+        StatusCodes.FORBIDDEN,
+        'Bạn không có quyền gỡ liên kết dự án hiện tại của workspace này'
+      )
+    }
     const previousProjectId = workspace.projectId
+    closeWorkspaceProjectLink(workspace, new Date())
     workspace.projectId = null
     await workspace.save()
 
@@ -585,6 +652,10 @@ const unlinkProject = handle(async (req, res) => {
       `Gỡ liên kết workspace "${workspace.name}" khỏi dự án`,
       { workspaceId: workspace._id, projectId: previousProjectId }
     )
+    emitWorkspaceEvent(workspace._id, 'workspace:updated', {
+      ...actorOf(req),
+      summary: 'đã gỡ liên kết dự án khỏi workspace',
+    })
   }
   return respondWithMeta(req, res, workspaceId, role)
 })

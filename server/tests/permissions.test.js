@@ -13,8 +13,8 @@ import {
   getPresetPermissions,
   hasPermission,
   normalizePermissions,
-} from '../utils/permissions.js'
-import { requirePermission } from '../middlewares/authMiddleWare.js'
+} from '#domain/permissions.js'
+import { requirePermission } from '../middlewares/authMiddleware.js'
 
 const user = (role, permissions) => ({ role, ...(permissions ? { permissions } : {}) })
 
@@ -26,9 +26,13 @@ const LEGACY_STAFF = {
     'project.view', 'project.create', 'project.manage', 'project.lead', 'workspace.manage',
     'target.manage', 'service.view', 'service.manage', 'vendor.view', 'vendor.manage',
     'supporter.view', 'supporter.manage', 'invoice.view', 'invoice.update_payment', 'stats.view',
+    'ticket.view', 'ticket.create', 'ticket.manage', 'ticket.approve_service',
   ],
   dev: ['presence.track', 'kpi.view_own', 'project.view'],
-  sales: ['presence.track', 'staff.view', 'customer.view', 'customer.manage'],
+  sales: [
+    'presence.track', 'staff.view', 'customer.view', 'customer.manage',
+    'ticket.view', 'ticket.create', 'ticket.manage',
+  ],
 }
 
 test('mẫu role staff tái hiện đúng ma trận quyền cũ', () => {

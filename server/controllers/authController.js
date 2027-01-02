@@ -1,24 +1,18 @@
+import mongoose from 'mongoose'
 import bcrypt from 'bcrypt'
-import jwt from 'jsonwebtoken'
 import { StatusCodes } from 'http-status-codes'
 import User from '#models/User.js'
-import Session from '#models/Session.js'
 import Customer from '#models/Customer.js'
 import Project from '#models/Project.js'
-import StaffPresence from '#models/StaffPresence.js'
 import OtpChallenge from '#models/OtpChallenge.js'
-import { sendLoginOtpEmail } from '#services/emailService.js'
-import { fail } from '#utils/response.js'
+import { fail, send } from '#utils/response.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
-import { closeOpenPresence } from '#utils/staffPresence.js'
 import {
-  REFRESH_GRACE_MS,
-  REFRESH_TOKEN_TTL,
-  generateRefreshToken,
-  hashRefreshToken,
-  sessionTokenFilter,
-} from '#utils/refreshToken.js'
-import { STAFF_ROLES, BCRYPT_COST, MIN_PASSWORD_LENGTH } from '#utils/constants.js'
+  STAFF_ROLES,
+  BCRYPT_COST,
+  MAX_PASSWORD_BYTES,
+  MIN_PASSWORD_LENGTH,
+} from '#utils/constants.js'
 import {
   ROLE_PRESETS,
   canGrantPermissions,
@@ -27,22 +21,9 @@ import {
   getPresetPermissions,
   hasPermission,
   normalizePermissions,
-} from '#utils/permissions.js'
-import { revokeSessions } from '#utils/sessions.js'
-import {
-  OTP_LENGTH,
-  OTP_TTL_MS,
-  OTP_MAX_ATTEMPTS,
-  OTP_RESEND_COOLDOWN_MS,
-  OTP_MAX_RESENDS,
-  generateOtp,
-  generateChallengeToken,
-  hashChallengeToken,
-  hashOtp,
-  verifyOtpHash,
-  maskEmail,
-  isOtpEnabled,
-} from '#utils/otp.js'
+} from '#domain/permissions.js'
+import { getSupportStaffSlot } from '#domain/supportStaff.js'
+import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
   buildPaginationMeta,
@@ -51,45 +32,34 @@ import {
   parsePagination,
   readSearchQuery,
 } from '#utils/pagination.js'
+import { createPrincipalAuthHandlers, toPublicUser } from '#services/principalAuthService.js'
 
-const ACCESS_TOKEN_TTL = '15m'
-const MAX_PASSWORD_BYTES = 72
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL_PATTERN = /^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+$/
 
-// Hash giả để vẫn chạy bcrypt khi không tìm thấy tài khoản, tránh lộ username có tồn tại qua thời gian phản hồi
-const DUMMY_PASSWORD_HASH = bcrypt.hashSync('khong-phai-mat-khau-that', BCRYPT_COST)
-
-const getRefreshCookieOptions = () => {
-  const isProd = process.env.NODE_ENV === 'production'
-  return {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
-    maxAge: REFRESH_TOKEN_TTL,
-  }
-}
-
-const signAccessToken = (user, sessionId) =>
-  jwt.sign(
-    { userId: user._id, role: user.role, sid: String(sessionId) },
-    process.env.ACCESS_TOKEN_SECRET,
-    { expiresIn: ACCESS_TOKEN_TTL }
-  )
-
-const toPublicUser = (user) => ({
-  _id: user._id,
-  username: user.username,
-  email: user.email,
-  displayName: user.displayName,
-  role: user.role,
-  permissions: getEffectivePermissions(user),
-  isActive: user.isActive,
+const {
+  signIn,
+  verifyOtp,
+  resendOtp,
+  refreshToken,
+  signOut,
+} = createPrincipalAuthHandlers({
+  Model: User,
+  cookieName: 'refreshToken',
+  principalType: 'user',
 })
 
 const toStaffUser = (user) => ({
   ...toPublicUser(user),
   phone: user.phone || '',
   createdAt: user.createdAt,
+})
+
+const toStaffOptionUser = (user) => ({
+  _id: user._id,
+  displayName: user.displayName,
+  role: user.role,
+  isActive: user.isActive,
+  canBeLead: hasPermission(user, 'project.lead'),
 })
 
 const countManagedProjects = (userId) =>
@@ -133,9 +103,7 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
   if (regex) {
     const orConditions = [
       { displayName: regex },
-      { username: regex },
-      { email: regex },
-      { phone: regex },
+      ...(isAdmin ? [{ username: regex }, { email: regex }, { phone: regex }] : []),
     ]
     const matchingRoles = STAFF_ROLES.filter(
       (role) => regex.test(role) || regex.test(STAFF_ROLE_SEARCH_LABELS[role])
@@ -146,8 +114,11 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
     filter.$or = orConditions
   }
 
+  const selectFields = isAdmin
+    ? '_id username email displayName phone role permissions isActive twoFactorEnabled createdAt'
+    : '_id displayName role permissions isActive'
   const listQuery = User.find(filter)
-    .select('_id username email displayName phone role permissions isActive createdAt')
+    .select(selectFields)
     .sort({ createdAt: -1, _id: -1 })
   if (!paging.all) listQuery.skip(paging.skip).limit(paging.pageSize)
 
@@ -156,37 +127,51 @@ const getStaffAccounts = asyncHandler(async (req, res) => {
     User.countDocuments(filter),
   ])
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    users: users.map(isAdmin ? toStaffUser : toPublicUser),
+  return send(res, {
+    users: users.map(isAdmin ? toStaffUser : toStaffOptionUser),
     pagination: buildPaginationMeta(paging, total),
   })
 })
 
 const createStaffAccount = asyncHandler(async (req, res) => {
-  const { username, password, email, displayName, role = 'dev', phone, permissions } = req.body
+  const { username, password, email, displayName, role = 'dev', phone, permissions } = req.body ?? {}
 
-  if (!username || !password || !email || !displayName) {
+  if (
+    typeof username !== 'string' ||
+    typeof password !== 'string' ||
+    typeof email !== 'string' ||
+    typeof displayName !== 'string' ||
+    !username.trim() ||
+    !password ||
+    !email.trim() ||
+    !displayName.trim()
+  ) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập đầy đủ thông tin bắt buộc.')
   }
-  if (String(password).length < MIN_PASSWORD_LENGTH) {
+  if (phone !== undefined && phone !== null && typeof phone !== 'string') {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Số điện thoại không hợp lệ.')
+  }
+  if (typeof role !== 'string') {
+    return fail(res, StatusCodes.BAD_REQUEST, ROLE_ERROR_MESSAGE)
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
     return fail(
       res,
       StatusCodes.BAD_REQUEST,
       `Mật khẩu phải có ít nhất ${MIN_PASSWORD_LENGTH} ký tự.`
     )
   }
-  if (Buffer.byteLength(String(password), 'utf8') > MAX_PASSWORD_BYTES) {
+  if (Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Mật khẩu quá dài.')
   }
-  if (!EMAIL_PATTERN.test(String(email).trim())) {
+  if (!EMAIL_PATTERN.test(email.trim())) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Email không hợp lệ.')
   }
 
-  const normalizedUsername = String(username).trim().toLowerCase()
-  const normalizedEmail = String(email).trim().toLowerCase()
-  const normalizedPhone = phone ? String(phone).trim() || undefined : undefined
-  const normalizedRole = String(role).trim().toLowerCase()
+  const normalizedUsername = username.trim().toLowerCase()
+  const normalizedEmail = email.trim().toLowerCase()
+  const normalizedPhone = phone ? phone.trim() || undefined : undefined
+  const normalizedRole = role.trim().toLowerCase()
   if (!STAFF_ROLES.includes(normalizedRole)) {
     return fail(res, StatusCodes.BAD_REQUEST, ROLE_ERROR_MESSAGE)
   }
@@ -248,14 +233,16 @@ const createStaffAccount = asyncHandler(async (req, res) => {
     },
   })
 
-  return res.status(StatusCodes.CREATED).json({
-    success: true,
+  return send(res, {
     message: 'Tạo tài khoản nội bộ thành công.',
     user: toPublicUser(created),
-  })
+  }, StatusCodes.CREATED)
 })
 
 const updateStaffAccount = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  }
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
   const allowedFields = ['displayName', 'email', 'phone', 'role', 'permissions', 'isActive']
   const unsupportedFields = Object.keys(body).filter((field) => !allowedFields.includes(field))
@@ -321,6 +308,13 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
   if (isSelf && (set.role || set.permissions || set.isActive === false)) {
     return fail(res, StatusCodes.FORBIDDEN, SELF_CHANGE_MESSAGE)
   }
+  if (isSelf && set.email && set.email !== user.email) {
+    return fail(
+      res,
+      StatusCodes.FORBIDDEN,
+      'Không thể tự đổi email đăng nhập 2FA tại đây. Vui lòng nhờ quản trị viên khác thực hiện.'
+    )
+  }
   if (!canManageUser(req.user, user)) {
     return fail(res, StatusCodes.FORBIDDEN, HIGHER_PRIVILEGE_MESSAGE)
   }
@@ -328,8 +322,17 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
     const grant = canGrantPermissions(req.user, set.permissions)
     if (!grant.ok) return fail(res, StatusCodes.FORBIDDEN, grantDeniedMessage(grant.missing))
   }
-  // Gỡ quyền làm Lead của người đang phụ trách dự án sẽ để dự án mồ côi: chặn giống việc đổi role PM
-  if (set.permissions && hasPermission(user, 'project.lead') && !set.permissions.includes('project.lead')) {
+  // Kiểm tra dựa trên quyền thực tế (và mẫu role nếu tài khoản cũ chưa có mảng permissions):
+  // - Gỡ project.lead khi đang phụ trách dự án sẽ làm dự án mồ côi.
+  // - Gỡ quyền hoặc đổi nhóm phụ trách ('pm' <-> 'sales') khi đang phụ trách khách hàng sẽ làm sai cặp phụ trách.
+  const nextPermissionHolder = {
+    role: set.role ?? user.role,
+    permissions: set.permissions ?? user.permissions,
+    isActive: true,
+  }
+  const losesProjectLead =
+    hasPermission(user, 'project.lead') && !hasPermission(nextPermissionHolder, 'project.lead')
+  if (losesProjectLead) {
     const managedCount = await countManagedProjects(user._id)
     if (managedCount > 0) {
       return fail(
@@ -340,25 +343,19 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
     }
   }
 
-  if (set.role && set.role !== user.role && user.role === 'pm') {
-    const managedCount = await countManagedProjects(user._id)
-    if (managedCount > 0) {
-      return fail(
-        res,
-        StatusCodes.CONFLICT,
-        `Không thể đổi vai trò: PM này đang phụ trách ${managedCount} dự án. Hãy chuyển người phụ trách sang PM khác trước.`
-      )
-    }
-  }
-
-  // PM / kinh doanh đang được gán phụ trách khách hàng thì không đổi sang vai trò khác (khách hàng sẽ thiếu người phụ trách)
-  if (set.role && set.role !== user.role && ['pm', 'sales'].includes(user.role)) {
+  const prevSupportSlot = getSupportStaffSlot({ ...user.toObject(), isActive: true })
+  const nextSupportSlot = getSupportStaffSlot(nextPermissionHolder)
+  if (prevSupportSlot && nextSupportSlot !== prevSupportSlot) {
     const assignedCount = await countAssignedCustomers(user._id)
     if (assignedCount > 0) {
+      const reason =
+        nextSupportSlot === null
+          ? 'Không thể gỡ quyền phụ trách khách hàng'
+          : 'Không thể thay đổi quyền làm đổi nhóm phụ trách khách hàng'
       return fail(
         res,
         StatusCodes.CONFLICT,
-        `Không thể đổi vai trò: nhân viên này đang phụ trách ${assignedCount} khách hàng. Hãy chuyển khách hàng sang người khác trước.`
+        `${reason}: nhân viên này đang phụ trách ${assignedCount} khách hàng. Hãy chuyển khách hàng sang người khác trước.`
       )
     }
   }
@@ -387,12 +384,24 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
   }
   if (!updated) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
 
+  const prevPerms = [...getEffectivePermissions(user)].sort().join(',')
+  const nextPerms = [...getEffectivePermissions(updated)].sort().join(',')
+  const emailChanged = updated.email !== user.email
+  const accessChanged = updated.role !== user.role || prevPerms !== nextPerms || emailChanged
+
   let managedProjectCount = 0
   if (!updated.isActive) {
-    if (user.isActive && updated.role === 'pm') {
+    if (user.isActive && hasPermission(user, 'project.lead')) {
       managedProjectCount = await countManagedProjects(updated._id)
     }
-    await revokeSessions({ userId: user._id })
+    await revokeSessions({ userId: user._id, ...principalTypeFilter('user') })
+    await OtpChallenge.deleteMany({ userId: user._id, ...principalTypeFilter('user') })
+  } else if (accessChanged) {
+    // Thu hồi phiên cũ, OTP đang chờ (nếu đổi email) và ngắt Socket.io ngay khi đổi vai trò/quyền/email 2FA
+    await revokeSessions({ userId: user._id, ...principalTypeFilter('user') })
+    if (emailChanged) {
+      await OtpChallenge.deleteMany({ userId: user._id, ...principalTypeFilter('user') })
+    }
   }
 
   const changes = getAuditChanges(user, updated, allowedFields)
@@ -408,8 +417,7 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
     })
   }
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message:
       managedProjectCount > 0
         ? `Cập nhật tài khoản thành công. Lưu ý: PM này còn phụ trách ${managedProjectCount} dự án, hãy chuyển người phụ trách sang PM khác.`
@@ -420,6 +428,9 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
 })
 
 const deactivateStaffAccount = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  }
   const user = await User.findOne({
     _id: req.params.id,
     role: { $in: STAFF_ROLES },
@@ -434,7 +445,7 @@ const deactivateStaffAccount = asyncHandler(async (req, res) => {
 
   let managedProjectCount = 0
   if (user.isActive) {
-    if (user.role === 'pm') managedProjectCount = await countManagedProjects(user._id)
+    if (hasPermission(user, 'project.lead')) managedProjectCount = await countManagedProjects(user._id)
     user.isActive = false
     await user.save()
     await recordAuditLog({
@@ -447,10 +458,10 @@ const deactivateStaffAccount = asyncHandler(async (req, res) => {
       details: { username: user.username, role: user.role },
     })
   }
-  await revokeSessions({ userId: user._id })
+  await revokeSessions({ userId: user._id, ...principalTypeFilter('user') })
+  await OtpChallenge.deleteMany({ userId: user._id, ...principalTypeFilter('user') })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message:
       managedProjectCount > 0
         ? `Đã vô hiệu hóa tài khoản. Lưu ý: PM này còn phụ trách ${managedProjectCount} dự án, hãy chuyển người phụ trách sang PM khác.`
@@ -460,387 +471,12 @@ const deactivateStaffAccount = asyncHandler(async (req, res) => {
   })
 })
 
-// Tạo phiên đăng nhập thật (session + refresh cookie + access token). Chỉ gọi khi đã qua đủ bước xác thực.
-const completeSignIn = async (req, res, user, { twoFactor = false } = {}) => {
-  const newRefreshToken = generateRefreshToken()
-  const authSession = await Session.create({
-    userId: user._id,
-    refreshToken: hashRefreshToken(newRefreshToken),
-    expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL),
-  })
-  const accessToken = signAccessToken(user, authSession._id)
-
-  if (hasPermission(user, 'presence.track')) {
-    const now = new Date()
-    await StaffPresence.create({
-      userId: user._id,
-      authSessionId: authSession._id,
-      startedAt: now,
-      lastActivityAt: now,
-    })
-  }
-
-  await recordAuditLog({
-    req,
-    actorId: user._id,
-    action: 'AUTH_LOGIN',
-    targetType: 'User',
-    targetId: user._id,
-    targetName: user.displayName,
-    summary: `Đăng nhập thành công với tài khoản "${user.username}"`,
-    details: { username: user.username, role: user.role, twoFactor },
-  })
-
-  res.cookie('refreshToken', newRefreshToken, getRefreshCookieOptions())
-
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    message: `Chào mừng ${user.displayName} đã đăng nhập!`,
-    accessToken,
-    user: toPublicUser(user),
-  })}
-
-const signIn = asyncHandler(async (req, res) => {
-  const { username, password } = req.body
-  if (!username || !password) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập đầy đủ thông tin.')
-  }
-
-  const normalizedUsername = String(username).trim().toLowerCase()
-  const user = await User.findOne({ username: normalizedUsername })
-  if (!user) {
-    await bcrypt.compare(String(password), DUMMY_PASSWORD_HASH)
-    await recordAuditLog({
-      req,
-      action: 'AUTH_LOGIN',
-      targetType: 'User',
-      targetName: normalizedUsername,
-      outcome: 'failure',
-      summary: 'Đăng nhập thất bại: không tìm thấy tài khoản',
-      details: { username: normalizedUsername },
-    })
-    return fail(res, StatusCodes.UNAUTHORIZED, 'Tên đăng nhập hoặc mật khẩu không đúng.')
-  }
-
-  const passwordCorrect = await bcrypt.compare(String(password), user.hashedPassword)
-  if (!passwordCorrect) {
-    await recordAuditLog({
-      req,
-      actorId: user._id,
-      action: 'AUTH_LOGIN',
-      targetType: 'User',
-      targetId: user._id,
-      targetName: user.displayName,
-      outcome: 'failure',
-      summary: 'Đăng nhập thất bại: mật khẩu không đúng',
-      details: { username: user.username },
-    })
-    return fail(res, StatusCodes.UNAUTHORIZED, 'Tên đăng nhập hoặc mật khẩu không đúng.')
-  }
-
-  if (!user.isActive) {
-    await recordAuditLog({
-      req,
-      actorId: user._id,
-      action: 'AUTH_LOGIN',
-      targetType: 'User',
-      targetId: user._id,
-      targetName: user.displayName,
-      outcome: 'failure',
-      summary: 'Đăng nhập bị từ chối: tài khoản đã bị khóa',
-      details: { username: user.username },
-    })
-    return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
-  }
-
-  // Mật khẩu đúng -> chưa cấp phiên, gửi OTP qua email và chờ bước xác thực thứ 2
-  if (!isOtpEnabled()) return completeSignIn(req, res, user)
-
-  // Mỗi tài khoản chỉ giữ 1 challenge đang chờ
-  await OtpChallenge.deleteMany({ userId: user._id })
-
-  const otp = generateOtp()
-  const challengeToken = generateChallengeToken()
-  const tokenHash = hashChallengeToken(challengeToken)
-  const now = Date.now()
-  const challenge = await OtpChallenge.create({
-    userId: user._id,
-    tokenHash,
-    otpHash: hashOtp(otp, tokenHash),
-    expiresAt: new Date(now + OTP_TTL_MS),
-    resendAvailableAt: new Date(now + OTP_RESEND_COOLDOWN_MS),
-  })
-
-  try {
-    await sendLoginOtpEmail({
-      to: user.email,
-      displayName: user.displayName,
-      otp,
-      ttlSeconds: OTP_TTL_MS / 1000,
-    })
-  } catch (error) {
-    await OtpChallenge.deleteOne({ _id: challenge._id })
-    console.error('[OTP] Lỗi gửi mail:', error.message)
-    return fail(res, StatusCodes.SERVICE_UNAVAILABLE, 'Không gửi được mã OTP. Vui lòng thử lại sau.')
-  }
-
-  await recordAuditLog({
-    req,
-    actorId: user._id,
-    action: 'AUTH_LOGIN',
-    targetType: 'User',
-    targetId: user._id,
-    targetName: user.displayName,
-    summary: `Đã gửi mã OTP đăng nhập tới email của "${user.username}"`,
-    details: { username: user.username, step: 'otp_sent' },
-  })
-
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    requiresOtp: true,
-    message: 'Mã OTP đã được gửi tới email của bạn.',
-    challengeToken,
-    email: maskEmail(user.email),
-    expiresInSeconds: OTP_TTL_MS / 1000,
-    resendAfterSeconds: OTP_RESEND_COOLDOWN_MS / 1000,
-  })
-})
-
-const readOtp = (value) => String(value ?? '').trim()
-
-const verifyOtp = asyncHandler(async (req, res) => {
-  const { challengeToken } = req.body || {}
-  const otp = readOtp(req.body?.otp)
-  if (typeof challengeToken !== 'string' || !challengeToken) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Thiếu phiên xác thực. Vui lòng đăng nhập lại.')
-  }
-  if (!new RegExp(`^\\d{${OTP_LENGTH}}$`).test(otp)) {
-    return fail(res, StatusCodes.BAD_REQUEST, `Mã OTP gồm ${OTP_LENGTH} chữ số.`)
-  }
-
-  const tokenHash = hashChallengeToken(challengeToken)
-  const now = new Date()
-
-  // Tăng số lần thử NGUYÊN TỬ trước khi so khớp: nhiều request song song cũng không vượt quá giới hạn
-  const challenge = await OtpChallenge.findOneAndUpdate(
-    { tokenHash, expiresAt: { $gt: now }, attempts: { $lt: OTP_MAX_ATTEMPTS } },
-    { $inc: { attempts: 1 } },
-    { returnDocument: 'after' }
-  )
-
-  if (!challenge) {
-    const existing = await OtpChallenge.findOne({ tokenHash })
-    if (!existing) {
-      return fail(res, StatusCodes.NOT_FOUND, 'Phiên xác thực không còn hiệu lực. Vui lòng đăng nhập lại.')
-    }
-    if (existing.attempts >= OTP_MAX_ATTEMPTS) {
-      await OtpChallenge.deleteOne({ _id: existing._id })
-      return fail(
-        res,
-        StatusCodes.TOO_MANY_REQUESTS,
-        'Bạn đã nhập sai quá nhiều lần. Vui lòng đăng nhập lại.'
-      )
-    }
-    return fail(res, StatusCodes.GONE, 'Mã OTP đã hết hạn. Vui lòng bấm "Gửi lại mã".')
-  }
-
-  if (!verifyOtpHash(otp, tokenHash, challenge.otpHash)) {
-    const remaining = OTP_MAX_ATTEMPTS - challenge.attempts
-    await recordAuditLog({
-      req,
-      actorId: challenge.userId,
-      action: 'AUTH_LOGIN',
-      targetType: 'User',
-      targetId: challenge.userId,
-      outcome: 'failure',
-      summary: 'Đăng nhập thất bại: nhập sai mã OTP',
-      details: { step: 'otp_invalid', attempts: challenge.attempts },
-    })
-    if (remaining <= 0) {
-      await OtpChallenge.deleteOne({ _id: challenge._id })
-      return fail(
-        res,
-        StatusCodes.TOO_MANY_REQUESTS,
-        'Bạn đã nhập sai quá nhiều lần. Vui lòng đăng nhập lại.'
-      )
-    }
-    return fail(res, StatusCodes.UNAUTHORIZED, `Mã OTP không đúng. Còn ${remaining} lần thử.`)
-  }
-
-  // Dùng 1 lần: xóa nguyên tử, request song song nào xóa không được thì bị từ chối
-  const consumed = await OtpChallenge.findOneAndDelete({ _id: challenge._id })
-  if (!consumed) {
-    return fail(res, StatusCodes.NOT_FOUND, 'Phiên xác thực không còn hiệu lực. Vui lòng đăng nhập lại.')
-  }
-
-  const user = await User.findById(challenge.userId)
-  if (!user || !user.isActive) {
-    return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
-  }
-
-  return completeSignIn(req, res, user, { twoFactor: true })
-})
-
-const resendOtp = asyncHandler(async (req, res) => {
-  const { challengeToken } = req.body || {}
-  if (typeof challengeToken !== 'string' || !challengeToken) {
-    return fail(res, StatusCodes.BAD_REQUEST, 'Thiếu phiên xác thực. Vui lòng đăng nhập lại.')
-  }
-
-  const tokenHash = hashChallengeToken(challengeToken)
-  const now = Date.now()
-  const otp = generateOtp()
-
-  const challenge = await OtpChallenge.findOneAndUpdate(
-    {
-      tokenHash,
-      attempts: { $lt: OTP_MAX_ATTEMPTS },
-      resendCount: { $lt: OTP_MAX_RESENDS },
-      resendAvailableAt: { $lte: new Date(now) },
-    },
-    {
-      $set: {
-        otpHash: hashOtp(otp, tokenHash),
-        expiresAt: new Date(now + OTP_TTL_MS),
-        resendAvailableAt: new Date(now + OTP_RESEND_COOLDOWN_MS),
-      },
-      $inc: { resendCount: 1 },
-    },
-    { returnDocument: 'after' }
-  )
-
-  if (!challenge) {
-    const existing = await OtpChallenge.findOne({ tokenHash })
-    if (!existing) {
-      return fail(res, StatusCodes.NOT_FOUND, 'Phiên xác thực không còn hiệu lực. Vui lòng đăng nhập lại.')
-    }
-    if (existing.resendCount >= OTP_MAX_RESENDS || existing.attempts >= OTP_MAX_ATTEMPTS) {
-      return fail(
-        res,
-        StatusCodes.TOO_MANY_REQUESTS,
-        'Đã hết số lần gửi lại mã. Vui lòng đăng nhập lại.'
-      )
-    }
-    const wait = Math.max(1, Math.ceil((existing.resendAvailableAt.getTime() - now) / 1000))
-    return fail(res, StatusCodes.TOO_MANY_REQUESTS, `Vui lòng đợi ${wait} giây rồi gửi lại mã.`)
-  }
-
-  const user = await User.findById(challenge.userId).select('email displayName isActive')
-  if (!user || !user.isActive) {
-    await OtpChallenge.deleteOne({ _id: challenge._id })
-    return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản đã bị khóa. Vui lòng liên hệ Admin.')
-  }
-
-  try {
-    await sendLoginOtpEmail({
-      to: user.email,
-      displayName: user.displayName,
-      otp,
-      ttlSeconds: OTP_TTL_MS / 1000,
-    })
-  } catch (error) {
-    console.error('[OTP] Lỗi gửi lại mail:', error.message)
-    return fail(res, StatusCodes.SERVICE_UNAVAILABLE, 'Không gửi được mã OTP. Vui lòng thử lại sau.')
-  }
-
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    message: 'Đã gửi lại mã OTP.',
-    expiresInSeconds: OTP_TTL_MS / 1000,
-    resendAfterSeconds: OTP_RESEND_COOLDOWN_MS / 1000,
-  })
-})
-
-const refreshToken = asyncHandler(async (req, res) => {
-  const token = req.cookies?.refreshToken
-  if (typeof token !== 'string' || !token) {
-    return fail(res, StatusCodes.UNAUTHORIZED, 'Không tìm thấy refresh token')
-  }
-
-  const now = new Date()
-  const tokenHash = hashRefreshToken(token)
-
-  let session = await Session.findOne({ refreshToken: tokenHash })
-  let alreadyRotated = false
-  if (!session) {
-    session = await Session.findOne({
-      previousRefreshToken: tokenHash,
-      rotatedAt: { $gt: new Date(now.getTime() - REFRESH_GRACE_MS) },
-    })
-    if (!session) {
-      return fail(res, StatusCodes.FORBIDDEN, 'Refresh token không hợp lệ')
-    }
-    alreadyRotated = true
-  }
-
-  if (session.expiresAt <= now) {
-    await Session.deleteOne({ _id: session._id })
-    res.clearCookie('refreshToken', getRefreshCookieOptions())
-    return fail(res, StatusCodes.FORBIDDEN, 'Refresh token đã hết hạn')
-  }
-
-  const user = await User.findById(session.userId).select('-hashedPassword')
-  if (!user || !user.isActive) {
-    await Session.deleteOne({ _id: session._id })
-    res.clearCookie('refreshToken', getRefreshCookieOptions())
-    return fail(res, StatusCodes.FORBIDDEN, 'Tài khoản không khả dụng')
-  }
-
-  if (!alreadyRotated) {
-    const nextToken = generateRefreshToken()
-    const rotated = await Session.findOneAndUpdate(
-      { _id: session._id, refreshToken: tokenHash },
-      {
-        $set: {
-          refreshToken: hashRefreshToken(nextToken),
-          previousRefreshToken: tokenHash,
-          rotatedAt: now,
-          expiresAt: new Date(now.getTime() + REFRESH_TOKEN_TTL),
-        },
-      }
-    )
-    if (rotated) {
-      res.cookie('refreshToken', nextToken, getRefreshCookieOptions())
-    } else if (!(await Session.exists({ _id: session._id, previousRefreshToken: tokenHash }))) {
-      return fail(res, StatusCodes.FORBIDDEN, 'Refresh token không hợp lệ')
-    }
-  }
-
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    accessToken: signAccessToken(user, session._id),
-  })
-})
-
-const signOut = asyncHandler(async (req, res) => {
-  const token = req.cookies?.refreshToken
-  let session = null
-  if (typeof token === 'string' && token) {
-    session = await Session.findOneAndDelete(sessionTokenFilter(token))
-  }
-  res.clearCookie('refreshToken', getRefreshCookieOptions())
-
-  if (session?.userId) {
-    await closeOpenPresence(session._id, new Date())
-    const user = await User.findById(session.userId).select('displayName')
-    await recordAuditLog({
-      req,
-      actorId: session.userId,
-      action: 'AUTH_LOGOUT',
-      targetType: 'User',
-      targetId: session.userId,
-      targetName: user?.displayName || String(session.userId),
-      summary: 'Người dùng đăng xuất',
-    })
-  }
-
-  return res.sendStatus(StatusCodes.NO_CONTENT)
-})
-
 // POST /auth/users/:id/password   body: { newPassword }
 // Admin (hoặc người có staff.reset_password) đặt lại mật khẩu cho nhân sự, không cần mật khẩu cũ.
-// Tự đổi mật khẩu của mình thì dùng /auth/change-password (có xác minh mật khẩu hiện tại).
 const resetStaffPassword = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy tài khoản nhân sự.')
+  }
   const { newPassword } = req.body ?? {}
   if (typeof newPassword !== 'string' || !newPassword) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập mật khẩu mới.')
@@ -872,12 +508,12 @@ const resetStaffPassword = asyncHandler(async (req, res) => {
   user.hashedPassword = await bcrypt.hash(newPassword, BCRYPT_COST)
   await user.save()
 
-  // Mật khẩu cũ coi như đã lộ / bị quên: đăng xuất mọi thiết bị (đóng presence từng phiên)
-  // và hủy các lượt OTP đang chờ được tạo bằng mật khẩu cũ.
-  const revokedSessions = await revokeSessions({ userId: user._id })
-  await OtpChallenge.deleteMany({ userId: user._id })
+  const revokedSessions = await revokeSessions({
+    userId: user._id,
+    ...principalTypeFilter('user'),
+  })
+  await OtpChallenge.deleteMany({ userId: user._id, ...principalTypeFilter('user') })
 
-  // Tuyệt đối không ghi mật khẩu (kể cả đã băm) vào audit log
   await recordAuditLog({
     req,
     actorId: req.user._id,
@@ -889,8 +525,7 @@ const resetStaffPassword = asyncHandler(async (req, res) => {
     details: { username: user.username, revokedSessions },
   })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
+  return send(res, {
     message: 'Đã đặt lại mật khẩu. Nhân sự này cần đăng nhập lại bằng mật khẩu mới.',
     revokedSessions,
   })

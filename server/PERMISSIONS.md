@@ -1,7 +1,7 @@
 # Phân quyền theo quyền (permission)
 
 - **Quyền** là nguồn sự thật (`User.permissions`). **Role** chỉ là chức danh + *mẫu* để tick sẵn quyền.
-- Danh mục quyền và mẫu role nằm ở một chỗ: `utils/permissions.js` (`PERMISSION_GROUPS`, `ROLE_PRESETS`).
+- Danh mục quyền và mẫu role nằm ở một chỗ: `domain/permissions.js` (`PERMISSION_GROUPS`, `ROLE_PRESETS`).
   Thêm mẫu mới (vd `accountant`) = thêm một entry vào `ROLE_PRESETS`, không phải sửa route/controller.
 - Route dùng `requirePermission('project.manage')` (cần đủ tất cả) / `requireAnyPermission(...)`.
 - `admin` luôn có mọi quyền hành động. Quyền loại `trait` (`project.lead`, `kpi.view_own`, `presence.track`) mô tả
@@ -31,6 +31,6 @@ Form tạo nhân sự: chọn role -> `setChecked(presets[role].permissions)`; n
 4. Không gỡ `project.lead` của người đang phụ trách dự án.
 
 ## Triển khai
-Tài khoản cũ chưa có `permissions` được điền theo mẫu role khi server khởi động (`utils/backfillPermissions.js`,
+Tài khoản cũ chưa có `permissions` được điền theo mẫu role khi server khởi động (`bootstrap/backfillPermissions.js`,
 idempotent, không ghi đè quyền đã chỉnh). Trong lúc chưa điền, hệ thống tạm dùng mẫu role nên không ai mất quyền.
 Quyền áp dụng ngay ở request kế tiếp vì middleware đọc user từ DB mỗi lần.

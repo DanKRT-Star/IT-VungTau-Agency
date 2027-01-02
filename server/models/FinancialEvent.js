@@ -17,7 +17,7 @@ const lineSchema = new mongoose.Schema(
     grossRevenue: { type: Number, required: true },
     revenue: { type: Number, required: true },
     cost: { type: Number, required: true },
-    vatRate: { type: Number, default: 0 },
+    vatRate: { type: Number, default: 0, min: 0, max: 100 },
     discountGross: { type: Number, default: 0 },
     discountExVat: { type: Number, default: 0 },
     discountVat: { type: Number, default: 0 },
@@ -30,11 +30,15 @@ const financialEventSchema = new mongoose.Schema(
     // --- Snapshot tại thời điểm phát sinh (sống sót sau khi xóa dự án) ---
     projectId: { type: ObjectId, required: true, index: true },
     projectName: { type: String, required: true, trim: true },
-    leadId: { type: ObjectId, ref: 'User', default: null }, // PM phụ trách LÚC phát sinh
+    leadId: { type: ObjectId, ref: 'User', default: null }, // Kĩ thuật phụ trách LÚC phát sinh
     customerId: { type: ObjectId, ref: 'Customer', default: null },
     customerName: { type: String, default: '', trim: true },
-    invoiceId: { type: ObjectId, ref: 'Invoice', default: null }, // SALE/RENEWAL có hóa đơn; ADJUSTMENT/CHURN thì null
+    invoiceId: { type: ObjectId, ref: 'Invoice', default: null }, // SALE/RENEWAL/settlement có hóa đơn; CHURN thì null
+    settlementId: { type: ObjectId, ref: 'InvoiceSettlement', default: null, index: true }, // Gắn với lần thu thêm / hoàn tiền chênh lệch
     supersedes: { type: ObjectId, ref: 'FinancialEvent', default: null, index: true }, // Trỏ về _id sự kiện gốc bị thay thế khi sửa dự án
+
+    // Bút toán giảm / ghi lại doanh thu khi hủy / mở lại dự án còn hóa đơn chưa thu
+    voidsInvoiceId: { type: ObjectId, ref: 'Invoice', default: null },
 
     // --- Giống financialEventSchema cũ trong Project.js ---
     eventType: { type: String, enum: ['SALE', 'RENEWAL', 'ADJUSTMENT', 'CHURN'], required: true },
@@ -53,6 +57,7 @@ const financialEventSchema = new mongoose.Schema(
 financialEventSchema.index({ occurredAt: -1 })
 financialEventSchema.index({ leadId: 1, occurredAt: -1 })
 financialEventSchema.index({ previousEndDate: 1 })
+financialEventSchema.index({ eventType: 1, previousEndDate: -1 })
 
 // ---- Bất biến (mức ứng dụng). Muốn chặn tuyệt đối: cấp cho user DB của app quyền insert/find, không cấp update/delete ----
 const immutable = () => {

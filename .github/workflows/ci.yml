@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm test
+        env:
+          ACCESS_TOKEN_SECRET: ci-test-secret
+
+  client-internal:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client-internal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client-internal/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  client-customer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client-customer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client-customer/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build

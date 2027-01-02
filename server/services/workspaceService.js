@@ -1,10 +1,11 @@
 import Workspace from '#models/Workspace.js'
+import User from '#models/User.js'
 import WorkspaceMember from '#models/WorkspaceMember.js'
 import Board from '#models/Board.js'
 import Card from '#models/Card.js'
 import CardComment from '#models/CardComment.js'
-import { ensureBoard } from '#utils/board.js'
-import { canManageWorkspace } from '#utils/workspaceAccess.js'
+import { ensureBoard } from '#domain/board.js'
+import { canManageWorkspace } from '#domain/workspaceAccess.js'
 
 // Hàm dùng chung cho các controller của workspace và cho phía dự án (tạo dự án kèm workspace...).
 
@@ -32,6 +33,40 @@ export const serializeLinkedProject = (project) => {
   }
 }
 
+// Đóng khoảng liên kết dự án đang mở (tạo bản ghi cũ nếu workspace trước đây chưa có lịch sử)
+export const closeWorkspaceProjectLink = (workspace, now = new Date()) => {
+  const history = Array.isArray(workspace.projectLinkHistory)
+    ? workspace.projectLinkHistory
+    : (workspace.projectLinkHistory = [])
+  const currentProjectId = workspace.projectId
+  let closedOpen = false
+  for (const entry of history) {
+    if (!entry.unlinkedAt) {
+      entry.unlinkedAt = now
+      closedOpen = true
+    }
+  }
+  if (!closedOpen && currentProjectId) {
+    history.push({
+      projectId: currentProjectId,
+      linkedAt: workspace.createdAt || now,
+      unlinkedAt: now,
+    })
+  }
+  if (currentProjectId) {
+    workspace.formerProjectId = currentProjectId
+  }
+}
+
+export const openWorkspaceProjectLink = (workspace, nextProjectId, now = new Date()) => {
+  if (!Array.isArray(workspace.projectLinkHistory)) workspace.projectLinkHistory = []
+  workspace.projectLinkHistory.push({
+    projectId: nextProjectId,
+    linkedAt: now,
+    unlinkedAt: null,
+  })
+}
+
 // Tạo workspace + (tùy chọn) lead + bảng mặc định. Không dùng transaction nên tự dọn nếu lỗi giữa chừng.
 export const createWorkspaceWithLead = async ({
   name,
@@ -40,7 +75,14 @@ export const createWorkspaceWithLead = async ({
   leadId = null,
   createdBy = null,
 }) => {
-  const workspace = await Workspace.create({ name, description, projectId, createdBy })
+  const now = new Date()
+  const workspace = await Workspace.create({
+    name,
+    description,
+    projectId,
+    createdBy,
+    projectLinkHistory: projectId ? [{ projectId, linkedAt: now, unlinkedAt: null }] : [],
+  })
   try {
     if (leadId) {
       await WorkspaceMember.create({
@@ -80,23 +122,87 @@ export const getWorkspaceMembersList = async (workspaceId, { includeEmail = true
   }))
 }
 
+// Kĩ thuật phụ trách dự án phải vào được workspace liên kết: thêm (hoặc nâng) thành Lead
+export const ensureProjectLeadMember = async (workspaceId, leadId, actorId = null) => {
+  if (!leadId || !(await User.exists({ _id: leadId, isActive: true, permissions: 'project.lead' }))) return
+  await WorkspaceMember.updateOne(
+    { workspaceId, userId: leadId },
+    { $set: { role: 'LEAD' }, $setOnInsert: { addedBy: actorId } },
+    { upsert: true }
+  )
+}
+
 // Workspace đang liên kết với dự án (null nếu chưa có). Dùng cho GET /projects/:id
 export const getLinkedWorkspace = (projectId) =>
   Workspace.findOne({ projectId, archivedAt: null }).select('name').lean()
 
 // Gỡ liên kết mọi workspace khỏi dự án (gọi khi lưu trữ / xóa dự án)
-export const detachWorkspacesFromProject = (projectId) =>
-  Workspace.updateMany({ projectId }, { $set: { projectId: null } })
+export const detachWorkspacesFromProject = async (projectId, session = null) => {
+  const query = Workspace.find({ projectId })
+  if (session) query.session(session)
+  const workspaces = await query
+  const now = new Date()
+  for (const workspace of workspaces) {
+    closeWorkspaceProjectLink(workspace, now)
+    workspace.projectId = null
+    await workspace.save(session ? { session } : undefined)
+  }
+}
 
-// Xóa thật một workspace cùng toàn bộ bảng, cột, thẻ, bình luận và thành viên (KPI đã lưu ở StaffKpiEvent)
+// Thẻ có công việc đã hoàn thành (cả thẻ hoặc ÍT NHẤT MỘT task).
+// Phải dùng $elemMatch: 'tasks.completedAt': { $ne: null } chỉ khớp khi KHÔNG task nào còn null.
+export const completedWorkFilter = (workspaceId) => ({
+  workspaceId,
+  $or: [
+    { completedAt: { $ne: null } },
+    { tasks: { $elemMatch: { completedAt: { $ne: null } } } },
+    { 'archivedTasks.0': { $exists: true } },
+  ],
+})
+
+// Xóa workspace cùng bảng, thẻ, bình luận, thành viên.
+// Nếu có thẻ đã có công việc hoàn thành thì giữ các thẻ đó (và bảng) ở dạng lưu trữ cho KPI.
 export const deleteWorkspaceCascade = async (workspaceId, session = null) => {
   const opts = session ? { session } : {}
 
-  await CardComment.deleteMany({ workspaceId }, opts)
-  await Card.deleteMany({ workspaceId }, opts)
-  await Board.deleteMany({ workspaceId }, opts)
+  // Khóa nguyên tử workspace (chưa lưu trữ) và Board để không đua với createCard/moveCard/delete song song
+  const workspace = await Workspace.findOneAndUpdate(
+    { _id: workspaceId, archivedAt: null },
+    { $inc: { __v: 1 } },
+    { ...opts, returnDocument: 'after' }
+  )
+  if (!workspace) {
+    throw Object.assign(new Error('Không tìm thấy workspace'), { statusCode: 404 })
+  }
+  await Board.findOneAndUpdate({ workspaceId }, { $inc: { __v: 1 } }, opts)
+
+  // Thẻ đã có công việc hoàn thành là dữ liệu KPI: lưu trữ thay vì xóa
+  const kept = await Card.find(completedWorkFilter(workspaceId))
+    .setOptions({ withArchived: true })
+    .select('_id')
+    .session(session)
+    .lean()
+  const keptIds = kept.map((card) => card._id)
+
+  await CardComment.deleteMany({ workspaceId, cardId: { $nin: keptIds } }, opts)
+  await Card.deleteMany({ workspaceId, _id: { $nin: keptIds } }, opts)
   await WorkspaceMember.deleteMany({ workspaceId }, opts)
-  await Workspace.deleteOne({ _id: workspaceId }, opts)
+
+  if (keptIds.length === 0) {
+    await Board.deleteMany({ workspaceId }, opts)
+    await Workspace.deleteOne({ _id: workspaceId, archivedAt: null }, opts)
+    return
+  }
+  const now = new Date()
+  await Card.updateMany(
+    { _id: { $in: keptIds }, archivedAt: null },
+    { $set: { archivedAt: now } },
+    { ...opts, timestamps: false }
+  )
+  closeWorkspaceProjectLink(workspace, now)
+  workspace.projectId = null
+  workspace.archivedAt = now
+  await workspace.save(opts)
 }
 
 // Thông tin workspace + danh sách thành viên cho một người xem cụ thể

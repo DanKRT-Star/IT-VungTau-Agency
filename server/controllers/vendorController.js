@@ -4,9 +4,10 @@ import Vendor from '#models/Vendor.js'
 import Supporter, { SUPPORTER_ROLES } from '#models/Supporter.js'
 import Service from '#models/Service.js'
 import Project from '#models/Project.js'
-import { fail, ok, okMessage } from '#utils/response.js'
+import Invoice from '#models/Invoice.js'
+import { fail, ok, okPaged, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
-import { toIdList } from '#utils/supportStaff.js'
+import { toIdList } from '#domain/supportStaff.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
@@ -50,9 +51,11 @@ const validateSupporterIds = async (input) => {
 
 // Mã số thuế xác định một doanh nghiệp nên không được trùng giữa các nhà cung cấp
 const findDuplicateTaxCodeMessage = async (taxCode, ignoreId = null) => {
-  if (typeof taxCode !== 'string' || !taxCode.trim()) return null
+  const normalized =
+    taxCode === undefined || taxCode === null ? '' : String(taxCode).trim()
+  if (!normalized) return null
   const existing = await Vendor.findOne({
-    taxCode: taxCode.trim(),
+    taxCode: normalized,
     ...(ignoreId ? { _id: { $ne: ignoreId } } : {}),
   })
     .select('name')
@@ -131,11 +134,7 @@ const getVendors = asyncHandler(async (req, res) => {
     Vendor.countDocuments(filter),
   ])
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data: vendors,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, vendors, buildPaginationMeta(paging, total))
 })
 
 const getVendorById = asyncHandler(async (req, res) => {
@@ -203,6 +202,28 @@ const updateVendor = asyncHandler(async (req, res) => {
   return ok(res, vendor)
 })
 
+const getPendingAddVendorCounts = async () => {
+  const invoices = await Invoice.find({
+    paymentStatus: { $in: ['DRAFT', 'UNPAID'] },
+    appliedAt: null,
+    'pendingAction.type': 'SERVICE_ADD',
+  })
+    .select('pendingAction.items')
+    .lean()
+  const counts = new Map()
+  for (const inv of invoices) {
+    const seen = new Set()
+    for (const entry of inv.pendingAction?.items || []) {
+      const vid = String(entry?.vendorId || '')
+      if (vid && !seen.has(vid)) {
+        seen.add(vid)
+        counts.set(vid, (counts.get(vid) || 0) + 1)
+      }
+    }
+  }
+  return counts
+}
+
 const deleteVendor = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy nhà cung cấp')
@@ -213,15 +234,18 @@ const deleteVendor = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy nhà cung cấp')
   }
 
-  // Không xóa khi còn gói dịch vụ hoặc dự án (kể cả đã lưu trữ) tham chiếu tới nhà cung cấp này
-  const [packageServiceCount, projectCount] = await Promise.all([
+  // Không xóa khi còn gói dịch vụ, dự án (kể cả đã lưu trữ), hoặc hóa đơn thêm gói chưa thu tham chiếu tới nhà cung cấp này
+  const [packageServiceCount, projectCount, pendingVendorCounts] = await Promise.all([
     Service.countDocuments({ 'packages.vendorId': vendor._id }),
     Project.countDocuments({ 'serviceItems.vendorId': vendor._id }),
+    getPendingAddVendorCounts(),
   ])
-  if (packageServiceCount > 0 || projectCount > 0) {
+  const pendingCount = pendingVendorCounts.get(String(vendor._id)) || 0
+  if (packageServiceCount > 0 || projectCount > 0 || pendingCount > 0) {
     const usedBy = [
       packageServiceCount > 0 && `${packageServiceCount} loại dịch vụ có gói của nhà cung cấp này`,
       projectCount > 0 && `${projectCount} dự án`,
+      pendingCount > 0 && `${pendingCount} hóa đơn thêm gói chờ thanh toán`,
     ].filter(Boolean)
     return fail(
       res,
@@ -253,7 +277,7 @@ const bulkDeleteVendors = asyncHandler(async (req, res) => {
   )
   const objectIds = validIds.map((id) => new mongoose.Types.ObjectId(id))
 
-  const [vendors, serviceCounts, projectCounts] =
+  const [vendors, serviceCounts, projectCounts, pendingVendorCounts] =
     objectIds.length > 0
       ? await Promise.all([
           Vendor.find({ _id: { $in: objectIds } }),
@@ -269,8 +293,9 @@ const bulkDeleteVendors = asyncHandler(async (req, res) => {
             { $group: { _id: { vendorId: '$serviceItems.vendorId', projectId: '$_id' } } },
             { $group: { _id: '$_id.vendorId', count: { $sum: 1 } } },
           ]),
+          getPendingAddVendorCounts(),
         ])
-      : [[], [], []]
+      : [[], [], [], new Map()]
 
   const vendorMap = new Map(vendors.map((v) => [String(v._id), v]))
   const serviceCountMap = new Map(serviceCounts.map((r) => [String(r._id), r.count]))
@@ -287,10 +312,12 @@ const bulkDeleteVendors = asyncHandler(async (req, res) => {
     }
     const packageServiceCount = serviceCountMap.get(id) || 0
     const projectCount = projectCountMap.get(id) || 0
-    if (packageServiceCount > 0 || projectCount > 0) {
+    const pendingCount = pendingVendorCounts.get(id) || 0
+    if (packageServiceCount > 0 || projectCount > 0 || pendingCount > 0) {
       const usedBy = [
         packageServiceCount > 0 && `${packageServiceCount} loại dịch vụ có gói của nhà cung cấp này`,
         projectCount > 0 && `${projectCount} dự án`,
+        pendingCount > 0 && `${pendingCount} hóa đơn thêm gói chờ thanh toán`,
       ].filter(Boolean)
       failed.push({
         id,

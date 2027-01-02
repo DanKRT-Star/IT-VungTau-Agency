@@ -2,7 +2,7 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Supporter, { SUPPORTER_ROLES } from '#models/Supporter.js'
 import Vendor from '#models/Vendor.js'
-import { fail, ok, okMessage } from '#utils/response.js'
+import { fail, ok, okPaged, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
@@ -16,7 +16,7 @@ import {
 } from '#utils/pagination.js'
 
 const SUPPORTER_AUDIT_FIELDS = ['role', 'fullName', 'phone', 'email', 'note']
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL_PATTERN = /^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+$/
 
 // Email không bắt buộc: để trống thì bỏ qua, có nhập thì phải đúng định dạng
 const validateOptionalEmail = (payload) => {
@@ -145,11 +145,7 @@ const getSupporters = asyncHandler(async (req, res) => {
     vendors: vendorsBySupporter.get(String(s._id)) || [],
   }))
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, data, buildPaginationMeta(paging, total))
 })
 
 const updateSupporter = asyncHandler(async (req, res) => {

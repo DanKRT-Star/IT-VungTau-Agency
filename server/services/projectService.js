@@ -12,11 +12,12 @@ import {
   addVat,
   createRenewalEvent,
   serviceCycleAmounts,
-} from '#utils/financials.js'
-import { getActiveEventsFilter, getActiveProjectEvents } from '#utils/ledger.js'
+} from '#domain/financials.js'
+import { getActiveProjectEvents, queryActiveEvents } from '#domain/ledger.js'
+import { pickRenewalPricing } from '#domain/renewalPricing.js'
 import { toIdString } from '#utils/ids.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
-import { calculateEndDate } from '#utils/serviceDates.js'
+import { calculateEndDate } from '#domain/serviceDates.js'
 import { formatVnDateKey } from '#utils/time.js'
 import { fail } from '#utils/response.js'
 import { MAX_RENEW_DURATION } from '#utils/constants.js'
@@ -104,6 +105,87 @@ export const validateServiceAndVendorRefs = async (
   }
 
   return null
+}
+
+// Server là nguồn giá duy nhất: không nhận giá do client gửi.
+// - Gói đã có trong dự án và không đổi gói (cùng packageId): giữ nguyên dịch vụ, nhà cung cấp, kỳ tính và giá đã lưu
+//   (giá lúc mua, kể cả khi danh mục đã đổi giá).
+// - Gói mới hoặc đổi sang gói khác: lấy dịch vụ, nhà cung cấp, kỳ tính, giá vốn, giá bán và VAT hiện hành
+//   từ danh mục theo packageId. Tên gói do client đặt được giữ lại (gói tên miền dùng tên miền làm tên gói).
+export const resolveCatalogItems = async (
+  rawItems,
+  { existingItems = [], ServiceModel = Service } = {}
+) => {
+  const existingById = new Map(existingItems.map((item) => [String(item._id), item]))
+
+  for (const raw of rawItems) {
+    const duration = Number(raw.duration)
+    if (!Number.isInteger(duration) || duration < 1 || duration > MAX_RENEW_DURATION) {
+      return { error: `Thời lượng gói phải là số nguyên từ 1 đến ${MAX_RENEW_DURATION}` }
+    }
+  }
+
+  const needsCatalog = rawItems.map((raw) => {
+    const existing = raw._id ? existingById.get(String(raw._id)) : null
+    const samePackage =
+      existing && toIdString(raw.packageId ?? existing.packageId) === toIdString(existing.packageId)
+    return existing && samePackage ? null : toIdString(raw.packageId)
+  })
+
+  const wantedIds = [...new Set(needsCatalog.filter(Boolean))]
+  if (wantedIds.some((id) => !mongoose.isValidObjectId(id))) {
+    return { error: 'Gói dịch vụ không hợp lệ' }
+  }
+  const services =
+    wantedIds.length > 0
+      ? await ServiceModel.find({ 'packages._id': { $in: wantedIds } })
+          .select('packages')
+          .lean()
+      : []
+  const catalog = new Map()
+  for (const service of services) {
+    for (const pkg of service.packages || []) catalog.set(String(pkg._id), { service, pkg })
+  }
+
+  const items = []
+  for (let index = 0; index < rawItems.length; index += 1) {
+    const raw = rawItems[index]
+    const packageId = needsCatalog[index]
+    if (packageId === null) {
+      const existing = existingById.get(String(raw._id))
+      items.push({
+        ...raw,
+        serviceId: existing.serviceId,
+        vendorId: existing.vendorId,
+        packageId: existing.packageId,
+        durationUnit: existing.durationUnit,
+        costPrice: existing.costPrice,
+        sellingPrice: existing.sellingPrice,
+        vatRate: existing.vatRate,
+      })
+      continue
+    }
+
+    if (!packageId) return { error: 'Vui lòng chọn gói từ danh mục dịch vụ' }
+    const entry = catalog.get(packageId)
+    if (!entry) {
+      return { error: `Gói "${raw.packageName || packageId}" không còn trong danh mục dịch vụ` }
+    }
+    const { service, pkg } = entry
+    const packageName = typeof raw.packageName === 'string' ? raw.packageName.trim() : ''
+    items.push({
+      ...raw,
+      serviceId: service._id,
+      vendorId: pkg.vendorId,
+      packageId: pkg._id,
+      packageName: packageName || pkg.packageName,
+      durationUnit: pkg.unitPeriod,
+      costPrice: pkg.costPrice,
+      sellingPrice: pkg.sellingPrice,
+      vatRate: pkg.vatRate ?? 0,
+    })
+  }
+  return { items }
 }
 
 export const pick = (source, fields) =>
@@ -247,10 +329,18 @@ export const loadActiveLedgerByProject = async (projectIds = []) => {
   const byProject = new Map()
   if (projectIds.length === 0) return byProject
 
-  const filter = await getActiveEventsFilter({ projectId: { $in: projectIds } })
-  const events = await FinancialEvent.find(filter)
-    .select('projectId eventType isInitial serviceItemId lines')
-    .lean()
+  const events = await queryActiveEvents(
+    { projectId: { $in: projectIds } },
+    {
+      projection: {
+        projectId: 1,
+        eventType: 1,
+        isInitial: 1,
+        serviceItemId: 1,
+        lines: 1,
+      },
+    }
+  )
   for (const event of events) {
     const key = String(event.projectId)
     if (!byProject.has(key)) byProject.set(key, [])
@@ -300,19 +390,20 @@ export const getProjectMembersList = async (projectId, { includeEmail = true } =
 }
 
 // Trả về dự án đã populate; financials nằm trong data (và lặp ở ngoài để tương thích FE cũ)
-export const respondWithProject = async (res, projectId, status = StatusCodes.OK) => {
+export const respondWithProject = async (res, projectId, status = StatusCodes.OK, extra = {}) => {
   const fresh = await populateProject(Project.findById(projectId))
   const [members, workspace, activeEvents] = await Promise.all([
     getProjectMembersList(projectId),
     getLinkedWorkspace(projectId),
     getActiveProjectEvents(projectId),
   ])
+  const [withPricing] = await attachRenewalPricing([withFinancials(fresh, activeEvents)])
   const data = {
-    ...withFinancials(fresh, activeEvents),
+    ...withPricing,
     members,
     workspace: workspace ? { _id: workspace._id, name: workspace.name } : null,
   }
-  return res.status(status).json({ success: true, data, financials: data.financials })
+  return res.status(status).json({ success: true, data, financials: data.financials, ...extra })
 }
 
 // Lấy dự án + gói từ params, trả null nếu không có (đã gửi response lỗi)
@@ -330,20 +421,67 @@ export const loadProjectAndItem = async (req, res) => {
   return { project, item }
 }
 
-export const applyRenewal = (project, item, duration, now, reason, updatedBy) => {
+export { pickRenewalPricing }
+
+export const resolveRenewalPricing = async (item, { ServiceModel = Service } = {}) => {
+  const serviceId = toIdString(item.serviceId)
+  if (!mongoose.isValidObjectId(serviceId)) return pickRenewalPricing(item)
+  const service = await ServiceModel.findById(serviceId).select('packages').lean()
+  return pickRenewalPricing(item, service?.packages)
+}
+
+// Gắn `renewalPricing` (giá hiện hành của gói) vào từng gói của các dự án trả về client,
+// để danh sách gói đăng ký và modal gia hạn luôn hiển thị giá mới. `item.sellingPrice` giữ nguyên
+// giá lúc mua (dùng cho sổ cái và API cập nhật dự án). Chỉ cần một truy vấn cho cả danh sách dự án.
+export const attachRenewalPricing = async (projects, { ServiceModel = Service } = {}) => {
+  const items = projects.flatMap((project) => project.serviceItems || [])
+  const serviceIds = [
+    ...new Set(items.map((item) => toIdString(item.serviceId)).filter(mongoose.isValidObjectId)),
+  ]
+  const services =
+    serviceIds.length > 0
+      ? await ServiceModel.find({ _id: { $in: serviceIds } })
+          .select('packages')
+          .lean()
+      : []
+  const packagesByService = new Map(services.map((svc) => [String(svc._id), svc.packages || []]))
+
+  for (const project of projects) {
+    if (!Array.isArray(project.serviceItems)) continue
+    project.serviceItems = project.serviceItems.map((item) => ({
+      ...item,
+      renewalPricing: pickRenewalPricing(item, packagesByService.get(toIdString(item.serviceId))),
+    }))
+  }
+  return projects
+}
+
+// Bấm đúp / gửi lại yêu cầu: cùng gói, cùng thời lượng, vừa gia hạn cách đây vài giây
+const DUPLICATE_RENEWAL_WINDOW_MS = 10 * 1000
+
+export const isDuplicateRenewal = (item, duration, now = new Date()) => {
+  const last = item?.renewals?.[item.renewals.length - 1]
+  if (!last?.renewedAt || Number(last.duration) !== Number(duration)) return false
+  return now.getTime() - new Date(last.renewedAt).getTime() < DUPLICATE_RENEWAL_WINDOW_MS
+}
+
+export const applyRenewal = (project, item, duration, now, reason, updatedBy, pricing = item) => {
   const previousEnd = new Date(item.endDate)
   const base = previousEnd > now ? previousEnd : now
   const newEnd = calculateEndDate(base, duration, item.durationUnit)
 
   item.renewals.push({
+    ...(pricing.renewalId ? { _id: pricing.renewalId } : {}),
     duration,
     durationUnit: item.durationUnit,
-    costPrice: item.costPrice,
-    sellingPrice: item.sellingPrice,
-    vatRate: item.vatRate,
+    costPrice: pricing.costPrice,
+    sellingPrice: pricing.sellingPrice,
+    vatRate: pricing.vatRate,
     renewedAt: now,
     previousEndDate: previousEnd,
     newEndDate: newEnd,
+    previousCancelRequestedAt: item.cancelAtEnd ? (item.cancelRequestedAt ?? now) : null,
+    previousCancelReason: item.cancelAtEnd ? item.cancelReason : '',
   })
   const renewal = item.renewals[item.renewals.length - 1]
   // Sự kiện tài chính do người gọi ghi vào sổ cái (cùng transaction với việc lưu dự án và hóa đơn)
@@ -366,7 +504,7 @@ export const applyRenewal = (project, item, duration, now, reason, updatedBy) =>
         detail:
           `Gia hạn thêm ${duration} ${unitLabel(item.durationUnit)}: ` +
           `hết hạn ${formatDate(previousEnd)} → ${formatDate(newEnd)}, ` +
-          `cộng thêm ${formatVND(addedTotal)} (gồm VAT ${item.vatRate}%) vào tổng thu`,
+          `cộng thêm ${formatVND(addedTotal)} (gồm VAT ${renewal.vatRate}%) vào tổng thu`,
         reason,
       },
     ],
@@ -392,18 +530,57 @@ export const isServiceItemUnexpired = (item, now = new Date()) => {
   return !Number.isNaN(endMs) && endMs > now.getTime()
 }
 
-// Không cho phép xóa dự án nếu dự án đang ACTIVE hoặc còn ít nhất một gói chưa hết hạn
+// Gói còn hiệu lực chặn yêu cầu hủy dự án: chưa CANCELLED/EXPIRED và chưa qua endDate
+export const getBlockingItemsForProjectCancel = (project, now = new Date()) => {
+  const nowMs = now.getTime()
+  return (project?.serviceItems || []).filter((item) => {
+    const status = item?.status || 'ACTIVE'
+    if (status === 'CANCELLED' || status === 'EXPIRED') return false
+    if (!item?.endDate) return true
+    const endMs = new Date(item.endDate).getTime()
+    return Number.isNaN(endMs) || endMs > nowMs
+  })
+}
+
+export const getProjectCancelByTicketError = (project, now = new Date()) => {
+  if (!project) return { status: StatusCodes.NOT_FOUND, message: 'Không tìm thấy dự án.' }
+  if (project.status === 'CANCELLED') {
+    return { status: StatusCodes.CONFLICT, message: 'Dự án đã bị hủy trước đó.' }
+  }
+  if (project.status === 'COMPLETED') {
+    return {
+      status: StatusCodes.CONFLICT,
+      message: 'Dự án đã hoàn thành, không thể yêu cầu hủy.',
+    }
+  }
+  // Dự án chưa thanh toán (DRAFT) luôn được phép yêu cầu hủy, kể cả khi có gói chờ thanh toán
+  if (project.status === 'DRAFT') {
+    return null
+  }
+  const activeItems = getBlockingItemsForProjectCancel(project, now)
+  if (activeItems.length > 0) {
+    const names = activeItems
+      .slice(0, 5)
+      .map((item) => item.packageName)
+      .filter(Boolean)
+      .join(', ')
+    const suffix = activeItems.length > 5 ? ` và ${activeItems.length - 5} gói khác` : ''
+    return {
+      status: StatusCodes.CONFLICT,
+      message: `Chỉ có thể hủy dự án khi tất cả gói dịch vụ đã được hủy hoặc hết hạn. Hiện còn ${activeItems.length} gói chưa kết thúc${names ? `: ${names}${suffix}` : ''}.`,
+    }
+  }
+  return null
+}
+
+// Chỉ cho phép xóa dự án đã ở trạng thái Đã hủy và không còn gói nào chưa hết hạn
 export const getDeleteProjectBlockReason = (project, now = new Date()) => {
-  const isActive = project?.status === 'ACTIVE'
+  if (project?.status !== 'CANCELLED') {
+    return 'Chỉ có thể xóa dự án đã ở trạng thái Đã hủy'
+  }
   const hasUnexpiredItem = (project?.serviceItems || []).some((item) =>
     isServiceItemUnexpired(item, now)
   )
-  if (isActive && hasUnexpiredItem) {
-    return 'Không thể xóa dự án đang hoạt động và vẫn còn gói dịch vụ chưa hết hạn'
-  }
-  if (isActive) {
-    return 'Không thể xóa dự án đang ở trạng thái hoạt động'
-  }
   if (hasUnexpiredItem) {
     return 'Không thể xóa dự án khi vẫn còn gói dịch vụ chưa hết hạn'
   }

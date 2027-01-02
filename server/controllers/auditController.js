@@ -2,7 +2,7 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import AuditLog from '#models/AuditLog.js'
 import User from '#models/User.js'
-import { fail } from '#utils/response.js'
+import { fail, okPaged } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
   buildPaginationMeta,
@@ -13,7 +13,8 @@ import {
 } from '#utils/pagination.js'
 
 const getAuditLogs = asyncHandler(async (req, res) => {
-  const paging = parsePagination(req.query, { defaultPageSize: 25 })
+  // Không cho `all=true`: nhật ký tăng không giới hạn, tải hết một lần sẽ ngốn RAM. Luôn phân trang (tối đa 100 / trang).
+  const paging = parsePagination({ ...req.query, all: undefined }, { defaultPageSize: 25 })
   if (paging.error) return fail(res, StatusCodes.BAD_REQUEST, paging.error)
   const { page, pageSize, skip } = paging
 
@@ -97,10 +98,14 @@ const getAuditLogs = asyncHandler(async (req, res) => {
 
   const targetIds = logs.map((log) => log.targetId)
   if (logs.length > 0) {
-    await AuditLog.populate(logs, {
-      path: 'targetId',
-      select: 'displayName fullName name projectName',
-    })
+    const registeredModels = new Set(mongoose.modelNames())
+    const populatableLogs = logs.filter((log) => registeredModels.has(log.targetType))
+    if (populatableLogs.length > 0) {
+      await AuditLog.populate(populatableLogs, {
+        path: 'targetId',
+        select: 'displayName fullName name projectName',
+      })
+    }
   }
 
   const data = logs.map((log, index) => {
@@ -113,11 +118,7 @@ const getAuditLogs = asyncHandler(async (req, res) => {
     return log
   })
 
-  return res.status(StatusCodes.OK).json({
-    success: true,
-    data,
-    pagination: buildPaginationMeta(paging, total),
-  })
+  return okPaged(res, data, buildPaginationMeta(paging, total))
 })
 
 export { getAuditLogs }

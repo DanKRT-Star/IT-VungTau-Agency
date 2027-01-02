@@ -1,0 +1,187 @@
+import type { AuditLog, AuditLogPagination } from '../../types/auditLog'
+import { AUDIT_ACTION_LABELS, formatAuditTimestamp } from '../../utils/auditLog'
+import {
+  TARGET_LABELS,
+  formatAuditActor,
+  formatAuditTargetName,
+  getAuditActionTone,
+} from '../../utils/auditLogFormat'
+import { formatTimestamp } from '../../utils/format'
+
+import { Badge } from '../ui/Badge'
+import { PaginationBar } from '../ui/PaginationBar'
+import {
+  DataTable,
+  RowActions,
+  RowButton,
+  TableEmptyRow,
+  TableLoadingRow,
+  Td,
+  Tr,
+} from '../ui/DataTable'
+
+interface Props {
+  logs: AuditLog[]
+  pagination: AuditLogPagination
+  loading: boolean
+  onSelectLog: (log: AuditLog) => void
+  onPageChange: (page: number) => void
+}
+
+export function AuditLogTable({
+  logs,
+  pagination,
+  loading,
+  onSelectLog,
+  onPageChange,
+}: Props) {
+  return (
+    <div className="space-y-4">
+      {/* Mobile Activity Feed View */}
+      <div className="space-y-2.5 md:hidden">
+        {loading ? (
+          <div className="rounded-xl text-sm text-fg-muted">
+            Đang tải nhật ký...
+          </div>
+        ) : logs.length === 0 ? (
+          <div className="rounded-xl p-4 text-sm text-fg-muted">
+            Chưa có nhật ký phù hợp.
+          </div>
+        ) : (
+          logs.map((log) => {
+            const timestamp = formatTimestamp(log.occurredAt)
+            const targetLabel = formatAuditTargetName(log)
+            const targetType = TARGET_LABELS[log.targetType] || log.targetType
+
+            return (
+              <div
+                key={log._id}
+                onClick={() => onSelectLog(log)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onSelectLog(log)
+                  }
+                }}
+                className="space-y-2 rounded-xl surface p-3.5 text-left"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 shrink-0 rounded-full ${getAuditActionTone(log.action)}`}
+                    />
+                    <span className="truncate font-medium text-fg">
+                      {AUDIT_ACTION_LABELS[log.action] || log.action}
+                    </span>
+                  </div>
+                  <Badge tone={log.outcome === 'success' ? 'success' : 'danger'}>
+                    {log.outcome === 'success' ? 'Thành công' : 'Thất bại'}
+                  </Badge>
+                </div>
+
+                <p className="truncate pl-4 text-xs text-fg-soft">
+                  <span className="text-fg-muted">{targetType}: </span>
+                  {targetLabel}
+                </p>
+
+                <div className="flex items-center justify-between gap-2 border-t border-line pt-2 pl-4 text-xs text-fg-muted">
+                  <span className="truncate text-fg-soft">{formatAuditActor(log.actorId)}</span>
+                  <span className="shrink-0 tabular-nums">
+                    {timestamp.time} · {timestamp.date}
+                  </span>
+                </div>
+              </div>
+            )
+          })
+        )}
+      </div>
+
+      {/* Desktop Table View */}
+      <div className="hidden md:block">
+        <DataTable
+          minWidth="min-w-225"
+          columns={[
+            { label: 'Thời gian' },
+            { label: 'Người thực hiện' },
+            { label: 'Hành động' },
+            { label: 'Đối tượng' },
+            { label: 'Kết quả' },
+            { label: 'Thao tác', align: 'center' },
+          ]}
+        >
+          {loading ? (
+            <TableLoadingRow colSpan={6} rows={6} label="Đang tải nhật ký" />
+          ) : logs.length === 0 ? (
+            <TableEmptyRow colSpan={6}>Chưa có nhật ký phù hợp.</TableEmptyRow>
+          ) : (
+            logs.map((log, i) => {
+              const timestamp = formatAuditTimestamp(log.occurredAt)
+              const targetLabel = formatAuditTargetName(log)
+              return (
+                <Tr key={log._id} index={i} className="align-top">
+                  <Td className="whitespace-nowrap tabular-nums">
+                    <span className="block text-fg-soft">{timestamp.date}</span>
+                    <span className="mt-1 block text-xs text-fg-muted">{timestamp.time}</span>
+                  </Td>
+                  <Td>
+                    <div className="font-medium text-fg">{formatAuditActor(log.actorId)}</div>
+                    {typeof log.actorId === 'object' && log.actorId && (
+                      <div className="text-xs text-fg-muted">{log.actorId.role}</div>
+                    )}
+                  </Td>
+                  <Td>
+                    <div className="flex items-center gap-2 font-medium text-fg">
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 shrink-0 rounded-full ${getAuditActionTone(log.action)}`}
+                      />
+                      {AUDIT_ACTION_LABELS[log.action] || log.action}
+                    </div>
+                    {log.summary && (
+                      <div className="mt-1 pl-4 text-xs text-fg-muted">{log.summary}</div>
+                    )}
+                  </Td>
+                  <Td className="text-fg-soft">
+                    <div className="font-medium">
+                      {TARGET_LABELS[log.targetType] || log.targetType}
+                    </div>
+                    <div className="mt-1 text-fg">{targetLabel}</div>
+                    {log.targetId && (
+                      <div className="mt-1 font-mono text-xs text-fg-muted">ID: {log.targetId}</div>
+                    )}
+                  </Td>
+                  <Td>
+                    <Badge tone={log.outcome === 'success' ? 'success' : 'danger'}>
+                      {log.outcome === 'success' ? 'Thành công' : 'Thất bại'}
+                    </Badge>
+                  </Td>
+                  <Td>
+                    <RowActions>
+                      <RowButton
+                        kind="detail"
+                        onClick={() => onSelectLog(log)}
+                        aria-label={`Xem chi tiết nhật ký ${targetLabel}`}
+                      >
+                        Chi tiết
+                      </RowButton>
+                    </RowActions>
+                  </Td>
+                </Tr>
+              )
+            })
+          )}
+        </DataTable>
+      </div>
+
+      <PaginationBar
+        pagination={pagination}
+        loading={loading}
+        itemLabel="nhật ký"
+        onPageChange={onPageChange}
+      />
+    </div>
+  )
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addRecentPackageTransactions } from '../utils/packageStats.js'
+import { addRecentPackageTransactions } from '#domain/packageStats.js'
 
 const DAY = 24 * 60 * 60 * 1000
 

@@ -21,11 +21,30 @@ export const getMonthPeriodKey = (inputDate = new Date()) => {
   return `${y}-${m}`
 }
 
-const WEEK_KEY_PATTERN = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/
-const MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
+const WEEK_KEY_PATTERN = /^(\d{4})-W(0[1-9]|[1-4]\d|5[0-3])$/
+const MONTH_KEY_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/
 
-export const isValidPeriodKey = (frequency, periodKey) =>
-  (frequency === 'MONTHLY' ? MONTH_KEY_PATTERN : WEEK_KEY_PATTERN).test(periodKey)
+// Ngày 28/12 luôn thuộc tuần ISO cuối cùng của năm đó (52 hoặc 53)
+const getIsoWeeksInYear = (year) => {
+  const dec28 = new Date(Date.UTC(year, 11, 28))
+  const dayNum = dec28.getUTCDay() || 7
+  dec28.setUTCDate(dec28.getUTCDate() + 4 - dayNum)
+  const yearStart = new Date(Date.UTC(dec28.getUTCFullYear(), 0, 1))
+  return Math.ceil(((dec28 - yearStart) / DAY_MS + 1) / 7)
+}
+
+export const isValidPeriodKey = (frequency, periodKey) => {
+  if (typeof periodKey !== 'string') return false
+  if (frequency === 'MONTHLY') {
+    const match = MONTH_KEY_PATTERN.exec(periodKey)
+    return Boolean(match && Number(match[1]) >= 1000)
+  }
+  const match = WEEK_KEY_PATTERN.exec(periodKey)
+  if (!match) return false
+  const year = Number(match[1])
+  const week = Number(match[2])
+  return year >= 1000 && week <= getIsoWeeksInYear(year)
+}
 
 // periodKey do client gửi phải đúng định dạng; không gửi thì lấy kỳ hiện tại
 export const resolvePeriodKey = (frequency, periodKey) => {
