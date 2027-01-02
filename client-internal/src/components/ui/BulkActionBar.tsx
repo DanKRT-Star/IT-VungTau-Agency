@@ -22,7 +22,7 @@ export function SelectionCheckbox({
     <input
       ref={inputRef}
       type="checkbox"
-      className={`size-4 rounded border-line-strong accent-success cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
+      className={`size-4 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
       {...props}
     />
   )

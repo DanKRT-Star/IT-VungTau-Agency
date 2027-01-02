@@ -47,9 +47,67 @@ describe('KPI & Presence API', () => {
         expectStatus(await dev.get(`${URL}/users/${dev.user._id}/kpi?${range()}`), 403)
     })
 
-    it('should return 400 for a role without KPI', async () => {
+    it('should compute permission-based modular KPI for sales and distinguish invoice.view vs invoice.update_payment', async () => {
         const sales = await loginAs('sales')
-        expectStatus(await admin.get(`${URL}/users/${sales.user._id}/kpi?${range()}`), 400)
+        const salesKpi = expectStatus(await admin.get(`${URL}/users/${sales.user._id}/kpi?${range()}`), 200).data
+        assert.equal(salesKpi.schemaVersion, 2)
+        const salesKeys = salesKpi.sections.map((s) => s.key)
+        assert.equal(salesKeys.includes('attendance'), true)
+        assert.equal(salesKeys.includes('ticket'), true)
+        assert.equal(salesKeys.includes('customer'), true)
+        assert.equal(salesKeys.includes('invoice'), false)
+        assert.equal(salesKeys.includes('project'), false)
+
+        const viewer = await loginAs('sales', { permissions: ['kpi.view_own', 'invoice.view'] })
+        const viewerKpi = expectStatus(await admin.get(`${URL}/users/${viewer.user._id}/kpi?${range()}`), 200).data
+        const viewerInv = viewerKpi.sections.find((s) => s.key === 'invoice')
+        assert.ok(viewerInv)
+        assert.equal(viewerInv.mode, 'monitor')
+        assert.equal(viewerInv.components.some((c) => c.key === 'invoiceReconciliation'), false)
+
+        const approver = await loginAs('sales', { permissions: ['kpi.view_own', 'invoice.view', 'invoice.update_payment'] })
+        const approverKpi = expectStatus(await admin.get(`${URL}/users/${approver.user._id}/kpi?${range()}`), 200).data
+        const approverInv = approverKpi.sections.find((s) => s.key === 'invoice')
+        assert.ok(approverInv)
+        assert.equal(approverInv.mode, 'action')
+        assert.equal(approverInv.components.some((c) => c.key === 'invoiceReconciliation'), true)
+    })
+
+    it('should let admin read and update KPI weights and reject invalid or unauthorized updates', async () => {
+        const config = expectStatus(await admin.get(`${URL}/kpi-config`), 200).data
+        assert.equal(config.catalog.length, 8)
+
+        expectStatus(await dev.get(`${URL}/kpi-config`), 403)
+        expectStatus(await dev.put(`${URL}/kpi-config`, { weights: { executionDelivery: 50 } }), 403)
+
+        const pm = await loginAs('pm', { permissions: ['kpi.view_all', 'kpi.view_own'] })
+        expectStatus(await pm.get(`${URL}/kpi-config`), 200)
+        expectStatus(await pm.put(`${URL}/kpi-config`, { weights: { executionDelivery: 50 } }), 403)
+
+        expectStatus(await admin.put(`${URL}/kpi-config`, { weights: { unknownKey: 10 } }), 400)
+        expectStatus(await admin.put(`${URL}/kpi-config`, { weights: { executionDelivery: 150 } }), 400)
+        expectStatus(
+            await admin.put(`${URL}/kpi-config`, {
+                weights: { executionDelivery: 55 },
+                targets: { devHoursPerDay: 99 },
+            }),
+            400
+        )
+
+        const updated = expectStatus(
+            await admin.put(`${URL}/kpi-config`, {
+                weights: { ...config.weights, executionDelivery: 65, ticketResolution: 25 },
+                targets: { ...config.targets, staleTicketDays: 5 },
+            }),
+            200
+        ).data
+        assert.equal(updated.weights.executionDelivery, 65)
+        assert.equal(updated.weights.ticketResolution, 25)
+        assert.equal(updated.targets.staleTicketDays, 5)
+
+        const devKpi = expectStatus(await admin.get(`${URL}/users/${dev.user._id}/kpi?${range()}`), 200).data
+        const delivery = devKpi.components.find((c) => c.key === 'executionDelivery')
+        assert.equal(delivery.weight, 65)
     })
 
     it('should export KPI as xlsx', async () => {

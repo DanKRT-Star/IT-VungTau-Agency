@@ -80,7 +80,7 @@ export function ProjectMemberView({ project, onBack }: ProjectMemberViewProps) {
                 </thead>
                 <tbody className="text-fg">
                   {project.serviceItems.map((item, index) => (
-                    <tr key={item._id ?? index} className="border-t border-line/5">
+                    <tr key={item._id ?? index} className="border-t border-line">
                       <td className="py-2 pr-4 font-medium">{item.packageName}</td>
                       <td className="py-2 pr-4">{nameOf(item.serviceId)}</td>
                       <td className="py-2 pr-4">{nameOf(item.vendorId)}</td>

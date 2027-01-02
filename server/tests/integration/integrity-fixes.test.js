@@ -49,7 +49,9 @@ describe('Toàn vẹn KPI, gói dịch vụ, workspace và chỉ tiêu', () => {
         const from = new Date(Date.now() - 86_400_000).toISOString()
         const to = new Date(Date.now() + 86_400_000).toISOString()
         const res = await admin.get(`/api/v1/auth/users/${devA.user._id}/kpi?from=${from}&to=${to}`)
-        return expectStatus(res, 200).data.metrics.tasksDone
+        const body = expectStatus(res, 200).data
+        const execSection = body.sections?.find((s) => s.key === 'execution')
+        return execSection ? execSection.metrics.tasksDone : body.metrics?.tasksDone
     }
 
     it('2: người khác không bỏ tick được task đã xong', async () => {

@@ -27,6 +27,7 @@ import {
   findTicketStaffRecipients,
   notifyUsers,
 } from '#modules/notification/notificationService.js'
+import { loadReviewMapForCustomer } from '#modules/review/reviewService.js'
 
 const CUSTOMER_CREATABLE_TYPES = new Set([
   'PROFILE_CHANGE',
@@ -95,8 +96,14 @@ export const getPortalTicketById = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy ticket')
   }
 
-  const messages = await loadTicketMessagesForPortal(ticket._id)
-  return ok(res, toPortalTicketDto(ticket, messages))
+  const [messages, reviewMap] = await Promise.all([
+    loadTicketMessagesForPortal(ticket._id),
+    loadReviewMapForCustomer(req.customer._id, 'TICKET', [ticket._id]),
+  ])
+  return ok(res, {
+    ...toPortalTicketDto(ticket, messages),
+    review: reviewMap.get(String(ticket._id)) ?? null,
+  })
 })
 
 export const createPortalTicket = asyncHandler(async (req, res) => {
@@ -213,6 +220,17 @@ export const updatePortalTicket = asyncHandler(async (req, res) => {
       rawPayload: { ...payload, invoiceId: String(invoice._id) },
       excludeTicketId: ticket._id,
     })
+  } else if (
+    payload !== undefined &&
+    ['PROJECT_CREATE', 'PROJECT_CANCEL', 'SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(
+      ticket.type
+    )
+  ) {
+    return fail(
+      res,
+      StatusCodes.BAD_REQUEST,
+      'Không hỗ trợ sửa danh sách gói/cấu hình trực tiếp trên yêu cầu này. Vui lòng hủy yêu cầu và gửi yêu cầu mới (hoặc bổ sung ghi chú).'
+    )
   }
 
   const prevStatus = ticket.status
@@ -257,7 +275,13 @@ export const updatePortalTicket = asyncHandler(async (req, res) => {
   const populated = await populatePortalTicketQuery(Ticket.findById(ticket._id)).lean()
   const messages = await loadTicketMessagesForPortal(ticket._id)
 
-  const staffRecipients = await findTicketStaffRecipients({ ticket })
+  const staffRecipients = await findTicketStaffRecipients({
+    ticket,
+    includeProfileApprovers: ['PROFILE_CHANGE', 'PROJECT_CREATE', 'PROJECT_CANCEL'].includes(
+      ticket.type
+    ),
+    includeInvoiceApprovers: ticket.type === 'INVOICE_PAYMENT',
+  })
   await notifyUsers(staffRecipients, {
     type: 'TICKET_STATUS',
     title: `${req.customer.fullName} đã cập nhật ${ticket.ticketNumber}`,
@@ -319,7 +343,13 @@ export const addPortalTicketMessage = asyncHandler(async (req, res) => {
     .populate('authorCustomerId', 'fullName')
     .lean()
 
-  const staffRecipients = await findTicketStaffRecipients({ ticket })
+  const staffRecipients = await findTicketStaffRecipients({
+    ticket,
+    includeProfileApprovers: ['PROFILE_CHANGE', 'PROJECT_CREATE', 'PROJECT_CANCEL'].includes(
+      ticket.type
+    ),
+    includeInvoiceApprovers: ticket.type === 'INVOICE_PAYMENT',
+  })
   await notifyUsers(staffRecipients, {
     type: 'TICKET_MESSAGE',
     title: `${req.customer.fullName} phản hồi ${ticket.ticketNumber}`,
@@ -416,7 +446,13 @@ export const cancelPortalTicket = asyncHandler(async (req, res) => {
   const populated = await populatePortalTicketQuery(Ticket.findById(ticket._id)).lean()
   const messages = await loadTicketMessagesForPortal(ticket._id)
 
-  const staffRecipients = await findTicketStaffRecipients({ ticket })
+  const staffRecipients = await findTicketStaffRecipients({
+    ticket,
+    includeProfileApprovers: ['PROFILE_CHANGE', 'PROJECT_CREATE', 'PROJECT_CANCEL'].includes(
+      ticket.type
+    ),
+    includeInvoiceApprovers: ticket.type === 'INVOICE_PAYMENT',
+  })
   await notifyUsers(staffRecipients, {
     type: 'TICKET_STATUS',
     title: `${req.customer.fullName} đã rút ${ticket.ticketNumber}`,

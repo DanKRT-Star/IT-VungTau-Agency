@@ -20,6 +20,7 @@ import chatRoutes from '#modules/chat/chatRoutes.js'
 import notificationRoutes from '#modules/notification/notificationRoutes.js'
 import searchRoutes from '#modules/search/searchRoutes.js'
 import paymentRoutes from '#modules/payment/paymentRoutes.js'
+import reviewRoutes from '#modules/review/reviewRoutes.js'
 import { sepayWebhook } from '#modules/payment/paymentController.js'
 import { protectedCustomerRoute, protectedRoute } from '#middlewares/authMiddleware.js'
 import { errorHandler } from '#middlewares/errorHandler.js'
@@ -97,6 +98,7 @@ app.use('/api/v1/chat', protectedRoute, apiLimiter, chatRoutes)
 app.use('/api/v1/notifications', protectedRoute, apiLimiter, notificationRoutes)
 app.use('/api/v1/search', protectedRoute, apiLimiter, searchRoutes)
 app.use('/api/v1/payments', protectedRoute, apiLimiter, paymentRoutes)
+app.use('/api/v1/reviews', protectedRoute, apiLimiter, reviewRoutes)
 
 app.use('/api', (req, res) => fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy đường dẫn'))
 app.use(errorHandler)

@@ -26,6 +26,7 @@ export function ChatPage() {
 
   const chatPane = (
     <section
+      data-chat-mobile-pane={isOpen ? 'open' : 'closed'}
       className={`min-h-0 flex-col bg-surface md:static md:z-auto md:flex md:h-auto ${
         isOpen ? 'fixed inset-x-0 top-14 bottom-0 z-30 flex' : 'hidden'
       }`}
@@ -72,6 +73,7 @@ export function ChatPage() {
         selectedCustomerId={customerId}
         onSearch={list.setSearch}
         onSelect={select}
+        className={isOpen ? 'max-md:hidden' : ''}
       />
 
       {chatPane}

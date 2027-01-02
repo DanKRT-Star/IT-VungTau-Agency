@@ -231,6 +231,7 @@ function Sidebar({
           <div
             data-sidebar="sidebar"
             data-slot="sidebar-inner"
+            data-bare={bareWhenCollapsed && state === "collapsed" ? "true" : undefined}
             className={cn(
               "flex size-full min-h-0 flex-col",
               bareWhenCollapsed && state === "collapsed"

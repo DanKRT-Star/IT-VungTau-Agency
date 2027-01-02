@@ -201,11 +201,15 @@ export const getTickets = asyncHandler(async (req, res) => {
   if (action === 'CANCEL' || action === 'UNDO_CANCEL') {
     conditions.push({
       type: 'SERVICE_CANCEL',
-      $or: [
-        { 'payload.action': action },
-        { 'payload.action': { $exists: false } },
-        { 'payload.action': null },
-      ],
+      ...(action === 'CANCEL'
+        ? {
+            $or: [
+              { 'payload.action': 'CANCEL' },
+              { 'payload.action': { $exists: false } },
+              { 'payload.action': null },
+            ],
+          }
+        : { 'payload.action': 'UNDO_CANCEL' }),
     })
   }
 

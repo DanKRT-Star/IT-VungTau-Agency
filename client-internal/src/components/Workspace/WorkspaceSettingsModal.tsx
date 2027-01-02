@@ -21,6 +21,7 @@ export function WorkspaceSettingsModal({
 }: WorkspaceSettingsModalProps) {
   const user = useAuthStore((s) => s.user)
   const userId = user?._id
+  const canViewProjects = hasPermission(user, PERM.projectView)
   const canViewAllProjects = hasPermission(user, PERM.projectViewAll)
 
   const {
@@ -41,8 +42,8 @@ export function WorkspaceSettingsModal({
 
   useEffect(() => {
     void fetchWorkspace()
-    void fetchProjects()
-  }, [fetchWorkspace, fetchProjects])
+    if (canViewProjects) void fetchProjects()
+  }, [canViewProjects, fetchWorkspace, fetchProjects])
 
   const takenByOther = useMemo(() => {
     const ids = new Set<string>()
@@ -95,7 +96,10 @@ export function WorkspaceSettingsModal({
         name: cleanName,
         description: description.trim(),
       })
-      if (!updated) return
+      if (!updated) {
+        setFormError(useWorkspaceStore.getState().error || 'Không cập nhật được workspace.')
+        return
+      }
     }
 
     const currentProjectId = workspace.project?._id || ''
@@ -103,7 +107,12 @@ export function WorkspaceSettingsModal({
       const linked = selectedProjectId
         ? await linkProject(workspace._id, selectedProjectId)
         : await unlinkProject(workspace._id)
-      if (!linked) return
+      if (!linked) {
+        setFormError(
+          useWorkspaceStore.getState().error || 'Không cập nhật được liên kết dự án.'
+        )
+        return
+      }
     }
 
     onClose()
@@ -118,6 +127,8 @@ export function WorkspaceSettingsModal({
     if (ok) {
       onArchived?.()
       onClose()
+    } else {
+      setFormError(useWorkspaceStore.getState().error || 'Không lưu trữ được workspace.')
     }
   }
 

@@ -1,13 +1,20 @@
+import { getSupportStaffSlot } from '#domain/supportStaff.js'
+
 const PORTAL_STAFF_ROLES = new Set(['pm', 'sales'])
 
 const formatSupportStaff = (staffList = [], { includeContact = false, portal = false } = {}) =>
   staffList
     .filter((user) => user && typeof user === 'object' && 'displayName' in user)
-    .filter((user) => !portal || PORTAL_STAFF_ROLES.has(user.role))
     .map((user) => ({
+      user,
+      supportRole: getSupportStaffSlot(user),
+    }))
+    .filter(({ supportRole }) => !portal || supportRole !== null)
+    .map(({ user, supportRole }) => ({
       _id: user._id,
       displayName: user.displayName || user.username || 'Nhân viên hỗ trợ',
-      role: user.role,
+      role: portal ? supportRole : user.role,
+      ...(supportRole ? { supportRole } : {}),
       ...(includeContact
         ? {
             phone: user.phone || '',
@@ -56,24 +63,26 @@ export const toPortalChatMessageDto = (message) => ({
 })
 
 // DTO cho khách hàng: tuyệt đối không trả username nhân viên, mật khẩu băm, ghi chú nội bộ hay dữ liệu nhạy cảm
-export const toPortalConversationDto = (conversation, customer, unreadCount = 0) => ({
-  _id: conversation._id,
-  lastMessageText: conversation.lastMessageText || '',
-  lastMessageAt: conversation.lastMessageAt ?? null,
-  lastMessageSenderName: conversation.lastMessageSenderName || '',
-  lastMessageSenderType: conversation.lastMessageSenderType ?? null,
-  unreadCount,
-  participants: [
-    {
-      _id: customer._id,
-      displayName: customer.fullName,
-      role: 'customer',
-    },
-    ...formatSupportStaff(customer.supportStaffIds || [], { portal: true }),
-  ],
-  hasAssignedSupport:
-    Array.isArray(customer.supportStaffIds) && customer.supportStaffIds.length > 0,
-})
+export const toPortalConversationDto = (conversation, customer, unreadCount = 0) => {
+  const supportParticipants = formatSupportStaff(customer.supportStaffIds || [], { portal: true })
+  return {
+    _id: conversation._id,
+    lastMessageText: conversation.lastMessageText || '',
+    lastMessageAt: conversation.lastMessageAt ?? null,
+    lastMessageSenderName: conversation.lastMessageSenderName || '',
+    lastMessageSenderType: conversation.lastMessageSenderType ?? null,
+    unreadCount,
+    participants: [
+      {
+        _id: customer._id,
+        displayName: customer.fullName,
+        role: 'customer',
+      },
+      ...supportParticipants,
+    ],
+    hasAssignedSupport: supportParticipants.length > 0,
+  }
+}
 
 // DTO cho nhân viên nội bộ
 export const toStaffConversationDto = (conversation, customer, unreadCount = 0) => ({

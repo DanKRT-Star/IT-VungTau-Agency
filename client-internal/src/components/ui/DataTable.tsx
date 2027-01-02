@@ -1,7 +1,9 @@
-import { Eye, Pencil, Trash2, LockOpen, Lock, KeyRound, Inbox } from 'lucide-react'
+import { Eye, Pencil, Trash2, LockOpen, Lock, KeyRound, Inbox, Save, RefreshCw, RotateCcw } from 'lucide-react'
 import {
   createContext,
   useContext,
+  useEffect,
+  useRef,
   type ButtonHTMLAttributes,
   type CSSProperties,
   type MouseEventHandler,
@@ -59,10 +61,38 @@ export function DataTable({
   /** Tiêu đề cột STT */
   indexLabel?: ReactNode
 }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const tableRef = useRef<HTMLTableElement>(null)
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+
+    const syncOverflow = () => {
+      const hasRightOverflow = el.scrollWidth - el.clientWidth - el.scrollLeft > 1
+      if (hasRightOverflow) {
+        el.dataset.overflowRight = 'true'
+      } else {
+        delete el.dataset.overflowRight
+      }
+    }
+
+    syncOverflow()
+    el.addEventListener('scroll', syncOverflow, { passive: true })
+    const ro = new ResizeObserver(syncOverflow)
+    ro.observe(el)
+    if (tableRef.current) ro.observe(tableRef.current)
+
+    return () => {
+      el.removeEventListener('scroll', syncOverflow)
+      ro.disconnect()
+    }
+  }, [])
+
   return (
     <DataTableContext.Provider value={{ showIndex, startIndex }}>
-      <div className="surface table-container overflow-x-auto">
-        <table className={`w-full text-left text-sm ${minWidth ?? ''}`}>
+      <div ref={scrollRef} className="surface table-container overflow-x-auto">
+        <table ref={tableRef} className={`w-full text-left text-sm ${minWidth ?? ''}`}>
           <thead className="table-head">
             <tr>
               {showIndex && (
@@ -256,7 +286,17 @@ const ROW_ICON = { detail: Eye, edit: Pencil, danger: Trash2, success: LockOpen 
 
 function rowContent(kind: RowButtonKind, children: ReactNode) {
   const text = typeof children === 'string' ? children.toLowerCase() : ''
-  const Icon = text.includes('mật khẩu') ? KeyRound : kind === 'danger' && /kh[óo]a|khoá/.test(text) ? Lock : ROW_ICON[kind]
+  const Icon = text.includes('mật khẩu')
+    ? KeyRound
+    : text.includes('bỏ hủy') || text.includes('bỏ huỷ')
+      ? RotateCcw
+      : text.includes('gia hạn')
+        ? RefreshCw
+        : text.includes('lưu')
+          ? Save
+          : kind === 'danger' && /kh[óo]a|khoá/.test(text)
+            ? Lock
+            : ROW_ICON[kind]
   return (
     <>
       <Icon className="size-3.5 shrink-0" aria-hidden />

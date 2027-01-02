@@ -27,7 +27,14 @@ export function ProjectsPage() {
     fetchProjectsPage,
     runExpirationReminders,
   } = useProjectStore()
-  const { canCreateProject: canCreate, canRunReminders } = usePermissions()
+  const {
+    canCreateProject: canCreate,
+    canRunReminders,
+    canViewCustomers,
+    canViewServices,
+    canViewVendors,
+    canViewSupporters,
+  } = usePermissions()
   const { fetchCustomers } = useCustomerStore()
   const { fetchServices } = useServiceStore()
   const { fetchVendorsAndSupporters } = useVendorStore()
@@ -55,16 +62,29 @@ export function ProjectsPage() {
   }, [page, debouncedQuery, statusFilter, fetchProjectsPage])
 
   useEffect(() => {
-    // Dữ liệu phục vụ form tạo dự án; thành viên (dev) không cần và có thể không có quyền
+    // Dữ liệu phục vụ form tạo dự án; chỉ tải nhóm mà người dùng có quyền xem để tránh lỗi 403 nền
     if (!canCreate) return
     let active = true
-    Promise.all([fetchCustomers(), fetchServices(), fetchVendorsAndSupporters()]).finally(() => {
+    const tasks: Promise<void>[] = []
+    if (canViewCustomers) tasks.push(fetchCustomers())
+    if (canViewServices) tasks.push(fetchServices())
+    if (canViewVendors && canViewSupporters) tasks.push(fetchVendorsAndSupporters())
+    Promise.all(tasks).finally(() => {
       if (active) setCatalogReady(true)
     })
     return () => {
       active = false
     }
-  }, [canCreate, fetchCustomers, fetchServices, fetchVendorsAndSupporters])
+  }, [
+    canCreate,
+    canViewCustomers,
+    canViewServices,
+    canViewVendors,
+    canViewSupporters,
+    fetchCustomers,
+    fetchServices,
+    fetchVendorsAndSupporters,
+  ])
 
   const autoOpenFromUrl = Boolean(
     canCreate && catalogReady && urlTicketId && dismissedUrlTicketId !== urlTicketId

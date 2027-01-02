@@ -11,6 +11,7 @@ type Props = {
   selectedCustomerId: string | null
   onSearch: (value: string) => void
   onSelect: (item: StaffConversationItem) => void
+  className?: string
 }
 
 export function ConversationSidebar({
@@ -21,11 +22,12 @@ export function ConversationSidebar({
   selectedCustomerId,
   onSearch,
   onSelect,
+  className = '',
 }: Props) {
   const [input, setInput] = useState('')
 
   return (
-    <aside className="flex min-h-0 flex-col border-line md:border-r">
+    <aside className={`flex min-h-0 flex-col border-line md:border-r ${className}`}>
       <div className="space-y-2.5 border-b border-line p-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -72,7 +74,17 @@ export function ConversationSidebar({
       <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain max-md:pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {error && <p className="p-3 text-xs text-danger">{error}</p>}
         {loading ? (
-          <p className="p-4 text-center text-xs text-fg-muted">Đang tải danh sách...</p>
+          <div className="space-y-2 p-3" role="status" aria-label="Đang tải danh sách">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-2.5">
+                <div className="shimmer size-9 shrink-0 rounded-full" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="shimmer h-3.5 w-28 rounded" />
+                  <div className="shimmer h-3 w-40 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : conversations.length === 0 ? (
           <p className="p-4 text-center text-xs text-fg-muted">
             Không có khách hàng nào trong phạm vi phụ trách.

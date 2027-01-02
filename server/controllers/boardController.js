@@ -8,6 +8,7 @@ import { recordAuditLog } from '#utils/auditLogger.js'
 import { MAX_COLUMNS, ORDER_STEP, ensureBoard, serializeBoard } from '#domain/board.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { loadWorkspaceMeta } from '#services/workspaceService.js'
+import { isAdminUser } from '#domain/financeRules.js'
 import { findLockedKpiDate } from '#services/kpiLockService.js'
 import { emitWorkspaceEvent } from '#modules/realtime/socketHub.js'
 
@@ -226,7 +227,7 @@ const updateColumn = handle(async (req, res) => {
         errorMessage = 'Bảng phải có ít nhất một cột hoàn thành'
         return
       }
-      if (req.workspaceAccess.role !== 'ADMIN') {
+      if (!isAdminUser(req.user)) {
         const cardsInCol = await Card.find({ boardId: freshBoard._id, columnId: column._id })
           .setOptions({ withArchived: true })
           .select('completedAt previousCompletion.completedAt')

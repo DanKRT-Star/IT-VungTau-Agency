@@ -16,7 +16,7 @@ import { handleSePayWebhook, verifySePayApiKey } from './paymentService.js'
 
 const canManageAllPayments = (user) =>
   isAdminUser(user) ||
-  (hasPermission(user, 'invoice.update_payment') && hasPermission(user, 'project.view_all'))
+  (hasPermission(user, 'invoice.update_payment') && hasPermission(user, 'finance.view_all'))
 
 export const sepayWebhook = asyncHandler(async (req, res) => {
   if (!verifySePayApiKey(req)) {

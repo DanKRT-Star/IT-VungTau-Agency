@@ -137,7 +137,7 @@ export function ServiceItemsTable({
                           onToggleItem?.(item._id!)
                         }}
                         aria-label={`Chọn gói ${item.packageName}`}
-                        className="size-4 cursor-pointer accent-success"
+                        className="size-4 cursor-pointer"
                       />
                     )}
                   />

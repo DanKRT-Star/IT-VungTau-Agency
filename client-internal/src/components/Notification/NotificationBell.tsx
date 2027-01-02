@@ -261,7 +261,7 @@ export function NotificationBell() {
       >
         <Bell className="size-4" aria-hidden />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex min-w-4.5 items-center justify-center rounded-full bg-danger px-1 text-[10px] leading-4 font-semibold text-on-solid tabular-nums">
+          <span className="absolute -top-1 -right-1 flex min-w-4.5 items-center justify-center rounded-full bg-danger px-1 text-[10px] leading-4 font-semibold text-destructive-foreground tabular-nums">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -272,6 +272,7 @@ export function NotificationBell() {
           <div
             ref={panelRef}
             role="dialog"
+            data-glass-popover
             aria-label="Danh sách thông báo"
             style={{ top: panelPos.top, right: panelPos.right }}
             className="fixed z-50 flex max-h-[min(32rem,calc(100dvh-5.5rem))] w-[min(23rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-line-strong bg-surface shadow-xl shadow-overlay/25"

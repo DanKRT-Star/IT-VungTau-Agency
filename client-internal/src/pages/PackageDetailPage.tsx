@@ -84,11 +84,22 @@ export function PackageDetailPage() {
   }, [rows, filter])
 
   if (!service || !pkg) {
+    if (serviceLoading) {
+      return (
+        <div className="space-y-4" role="status" aria-label="Đang tải thông tin gói">
+          <div className="shimmer h-28 rounded-2xl" />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="shimmer h-24 rounded-xl" />
+            <div className="shimmer h-24 rounded-xl" />
+            <div className="shimmer h-24 rounded-xl" />
+          </div>
+          <div className="shimmer h-56 rounded-2xl" />
+        </div>
+      )
+    }
     return (
       <div className="rounded-2xl border border-line bg-surface/80 p-6 text-center">
-        <p className="text-sm text-fg-muted">
-          {serviceLoading ? 'Đang tải thông tin gói...' : 'Không tìm thấy gói dịch vụ.'}
-        </p>
+        <p className="text-sm text-fg-muted">Không tìm thấy gói dịch vụ.</p>
         <button
           type="button"
           onClick={() => navigate('/services')}

@@ -3,6 +3,9 @@
 import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
 import PaymentIntent from '#modules/payment/PaymentIntent.js'
+import Ticket from '#modules/ticket/Ticket.js'
+import TicketMessage from '#modules/ticket/TicketMessage.js'
+import { closePendingPaymentTickets } from '#modules/ticket/ticketPaymentClosure.js'
 import { lockInvoice } from '#domain/invoiceLock.js'
 import { getActiveProjectEvents, recordLedgerEvents } from '#domain/ledger.js'
 
@@ -82,7 +85,12 @@ export const voidUncollectedInvoices = async ({ project, customerName, now, sess
       error.status = StatusCodes.CONFLICT
       throw error
     }
-    invoice.statusBeforeVoid = invoice.paymentStatus
+    if (isDeferredPending) {
+      invoice.statusBeforeVoid = null
+      invoice.voidedPermanently = true
+    } else {
+      invoice.statusBeforeVoid = invoice.paymentStatus
+    }
     invoice.paymentStatus = 'VOID'
     invoice.voidedAt = now
     await invoice.save({ session })
@@ -91,6 +99,37 @@ export const voidUncollectedInvoices = async ({ project, customerName, now, sess
       { $set: { status: 'SUPERSEDED' } },
       { session }
     )
+    await closePendingPaymentTickets({
+      invoiceId: invoice._id,
+      reasonText: `Hóa đơn ${invoice.invoiceNumber} đã được hủy do dự án "${project.projectName}" bị hủy.`,
+      now,
+      session,
+    })
+    if (isDeferredPending && invoice.sourceTicketId) {
+      const sourceTicket = await Ticket.findOne({
+        _id: invoice.sourceTicketId,
+        usedAt: null,
+        status: { $in: ['OPEN', 'IN_REVIEW', 'NEEDS_INFO', 'APPROVED'] },
+      }).session(session)
+      if (sourceTicket) {
+        sourceTicket.status = 'CANCELLED'
+        sourceTicket.closedReason = `Dự án "${project.projectName}" đã bị hủy nên hóa đơn ${invoice.invoiceNumber} đã bị hủy.`
+        sourceTicket.lastActivityAt = now
+        await sourceTicket.save({ session })
+        await TicketMessage.create(
+          [
+            {
+              ticketId: sourceTicket._id,
+              authorType: 'system',
+              authorName: 'Hệ thống',
+              body: `Yêu cầu và hóa đơn ${invoice.invoiceNumber} đã được hủy tự động do dự án "${project.projectName}" bị hủy.`,
+              isInternalNote: false,
+            },
+          ],
+          { session }
+        )
+      }
+    }
     await record(buildReversalEvents(sales, { invoiceId: _id, occurredAt: now }), project, customerName, session)
     numbers.push(invoice.invoiceNumber)
   }

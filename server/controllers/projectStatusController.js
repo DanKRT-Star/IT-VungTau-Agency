@@ -11,6 +11,8 @@ import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, SYSTEM_ACTOR_NAME } from '#uti
 import { formatVnDateKey, parseDeadline } from '#utils/time.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { hasPermission } from '#domain/permissions.js'
+import { normalizeHandoverUrl } from '#modules/review/reviewConstants.js'
+import { notifyProjectHandover } from '#modules/review/reviewService.js'
 
 const STATUS_TRANSITIONS = {
   DRAFT: ['ACTIVE', 'CANCELLED'],
@@ -353,4 +355,93 @@ const updateProjectDeadline = asyncHandler(async (req, res) => {
   return ok(res, { projectId: String(current._id), deadline: nextDeadline })
 })
 
-export { updateProjectStatus, updateProjectDeadline }
+const updateProjectHandover = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+  }
+  const project = await Project.findOne({ _id: req.params.id, archivedAt: null })
+  if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+
+  const liveUrlRes = normalizeHandoverUrl(req.body?.liveUrl, 'Link website chính thức')
+  if (liveUrlRes.error) return fail(res, StatusCodes.BAD_REQUEST, liveUrlRes.error)
+  const previewUrlRes = normalizeHandoverUrl(req.body?.previewUrl, 'Link xem trước')
+  if (previewUrlRes.error) return fail(res, StatusCodes.BAD_REQUEST, previewUrlRes.error)
+  const docsUrlRes = normalizeHandoverUrl(req.body?.docsUrl, 'Link tài liệu hướng dẫn')
+  if (docsUrlRes.error) return fail(res, StatusCodes.BAD_REQUEST, docsUrlRes.error)
+
+  const summary =
+    typeof req.body?.summary === 'string'
+      ? req.body.summary.trim().slice(0, 2000)
+      : project.handover?.summary || ''
+  const publicProgressEnabled =
+    typeof req.body?.publicProgressEnabled === 'boolean'
+      ? req.body.publicProgressEnabled
+      : project.handover?.publicProgressEnabled !== false
+  const readyForAcceptance = Boolean(req.body?.readyForAcceptance)
+
+  if (readyForAcceptance && project.status === 'DRAFT') {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      'Dự án chưa thanh toán hóa đơn ban đầu, chưa thể gửi bàn giao nghiệm thu.'
+    )
+  }
+
+  const now = new Date()
+  const deliveredByName = req.user?.displayName || req.user?.username || SYSTEM_ACTOR_NAME
+  const setFields = {
+    'handover.summary': summary,
+    'handover.liveUrl': liveUrlRes.value,
+    'handover.previewUrl': previewUrlRes.value,
+    'handover.docsUrl': docsUrlRes.value,
+    'handover.publicProgressEnabled': publicProgressEnabled,
+  }
+  if (readyForAcceptance) {
+    setFields['handover.deliveredAt'] = now
+    setFields['handover.deliveredBy'] = req.user._id
+    setFields['handover.deliveredByName'] = deliveredByName
+    setFields['handover.acceptanceStatus'] = 'AWAITING_ACCEPTANCE'
+  }
+
+  const updated = await Project.findOneAndUpdate(
+    { _id: project._id },
+    {
+      $set: setFields,
+      $push: {
+        history: {
+          updatedBy: deliveredByName,
+          summary: readyForAcceptance ? 'Gửi bàn giao nghiệm thu cho khách hàng' : 'Cập nhật thông tin bàn giao',
+          changes: [{ detail: summary || 'Đã cập nhật link/thông tin bàn giao' }],
+        },
+      },
+      $inc: { __v: 1 },
+    },
+    { returnDocument: 'after' }
+  ).lean()
+
+  await recordAuditLog({
+    req,
+    action: 'PROJECT_HANDOVER_UPDATE',
+    targetType: 'Project',
+    targetId: updated._id,
+    targetName: updated.projectName,
+    summary: readyForAcceptance
+      ? `Gửi bàn giao nghiệm thu dự án "${updated.projectName}"`
+      : `Cập nhật thông tin bàn giao dự án "${updated.projectName}"`,
+    details: {
+      liveUrl: liveUrlRes.value,
+      previewUrl: previewUrlRes.value,
+      docsUrl: docsUrlRes.value,
+      publicProgressEnabled,
+      readyForAcceptance,
+    },
+  })
+
+  if (readyForAcceptance) {
+    await notifyProjectHandover(updated, deliveredByName)
+  }
+
+  return ok(res, { projectId: String(updated._id), handover: updated.handover })
+})
+
+export { updateProjectStatus, updateProjectDeadline, updateProjectHandover }

@@ -229,8 +229,53 @@
   font-weight: 600;
 }
 
-:is(:root[data-theme='dark'], .dark) .liquid-sidebar__popover-link.is-active {
+:is(:root[data-theme='dark'], :root[data-theme='glass'], .dark) .liquid-sidebar__popover-link.is-active {
   color: color-mix(in srgb, var(--t-warning-hover) 72%, var(--background));
+}
+
+:root[data-theme='glass'] .liquid-sidebar-logo {
+  background: var(--glass-fill);
+  border-color: var(--t-line);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+
+:root[data-theme='glass'] .liquid-sidebar__svg {
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.34));
+}
+
+:root[data-theme='glass'] .liquid-sidebar__popover {
+  background: rgba(12, 16, 18, 0.94);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+
+:root[data-theme='glass'] .liquid-sidebar__popover-arrow {
+  background: rgba(12, 16, 18, 0.94);
+}
+
+:root[data-theme='glass'] .liquid-sidebar__popover-title {
+  color: rgba(203, 213, 225, 0.72);
+}
+
+:root[data-theme='glass'] .liquid-sidebar__popover-link {
+  color: rgba(241, 245, 249, 0.88);
+}
+
+:root[data-theme='glass'] .liquid-sidebar__popover-link:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+:root[data-theme='glass'] .liquid-sidebar__popover-link.is-active {
+  color: color-mix(in srgb, var(--t-warning-hover) 72%, #f8fafc);
+}
+
+:root[data-theme='glass'] .liquid-sidebar__popover-empty {
+  color: rgba(203, 213, 225, 0.72);
 }
 
 .liquid-sidebar__popover-link:focus-visible {

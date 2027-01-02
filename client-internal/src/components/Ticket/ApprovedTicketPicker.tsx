@@ -57,6 +57,11 @@ export function ApprovedTicketPicker({
       ? allowWithoutCustomer || Boolean(customerId)
       : Boolean(projectId)
 
+  const valueRef = useRef(value)
+  useEffect(() => {
+    valueRef.current = value
+  }, [value])
+
   useEffect(() => {
     let active = true
     if (!ready) {
@@ -90,7 +95,7 @@ export function ApprovedTicketPicker({
           }
         }
 
-        if (value && !list.some((t) => t._id === value)) {
+        if (valueRef.current && !list.some((t) => t._id === valueRef.current)) {
           onChangeRef.current('')
           onSelectRef.current?.(null)
         }
@@ -106,7 +111,7 @@ export function ApprovedTicketPicker({
     return () => {
       active = false
     }
-  }, [type, customerId, projectId, action, ready, allowWithoutCustomer, initialTicketId, value])
+  }, [type, customerId, projectId, action, ready, allowWithoutCustomer, initialTicketId])
 
   const visibleTickets = ready ? tickets : []
   const resolvedLabel = label || `Ticket ${TICKET_TYPE_LABELS[type]} đã duyệt`

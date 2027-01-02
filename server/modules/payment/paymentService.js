@@ -13,6 +13,8 @@ import {
 import { emitToRoom, principalRoom } from '#modules/realtime/socketHub.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
 import { activateDraftProject, applyPendingTicketAction } from '#services/invoicePaymentService.js'
+import { reconcileLedgerOnSettlement } from '#services/settlementLedgerService.js'
+import { resolveSafeEffectiveDate } from '#domain/paymentDate.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { lockInvoice } from '#domain/invoiceLock.js'
 import logger from '#utils/logger.js'
@@ -26,27 +28,8 @@ import {
 } from './paymentConfig.js'
 import { buildVietQrPayload } from './vietqr.js'
 
-const PAYMENT_CODE_REGEX = /ITVT[\s-]?([A-Z0-9]{8,14})/i
+const PAYMENT_CODE_REGEX = /ITVT[\s-]?([A-Z0-9]{8,14})/gi
 const SYSTEM_ACTOR = { _id: null, displayName: 'Hệ thống SePay' }
-const DAY_MS = 24 * 60 * 60 * 1000
-const MAX_SEPAY_BACKDATE_MS = 90 * DAY_MS
-
-const resolveSafeEffectiveDate = ({ txDate, invoice, now }) => {
-  if (!(txDate instanceof Date) || Number.isNaN(txDate.getTime())) {
-    return { effectiveAt: now, paidAt: now, clamped: true }
-  }
-  const nowMs = now.getTime()
-  const paidAt = txDate.getTime() <= nowMs ? txDate : now
-  const issuedMs = invoice?.issuedAt ? new Date(invoice.issuedAt).getTime() : NaN
-  const minAllowedMs = Math.max(
-    nowMs - MAX_SEPAY_BACKDATE_MS,
-    Number.isNaN(issuedMs) ? 0 : issuedMs - DAY_MS
-  )
-  if (txDate.getTime() < minAllowedMs || txDate.getTime() > nowMs) {
-    return { effectiveAt: now, paidAt, clamped: true }
-  }
-  return { effectiveAt: txDate, paidAt, clamped: false }
-}
 
 const httpError = (statusCode, message) => {
   const err = new Error(message)
@@ -70,17 +53,33 @@ export const verifySePayApiKey = (req) => {
   return crypto.timingSafeEqual(a, b)
 }
 
-export const extractPaymentCode = (payload = {}) => {
+export const extractPaymentCodes = (payload = {}) => {
+  const seen = new Set()
+  const codes = []
   const candidates = [payload.code, payload.content, payload.description]
   for (const raw of candidates) {
     if (typeof raw !== 'string' || !raw.trim()) continue
-    const match = PAYMENT_CODE_REGEX.exec(raw)
-    if (match) {
-      return `ITVT${match[1].toUpperCase()}`
+    PAYMENT_CODE_REGEX.lastIndex = 0
+    let match
+    while ((match = PAYMENT_CODE_REGEX.exec(raw)) !== null) {
+      const normalized = `ITVT${match[1].toUpperCase()}`
+      if (!seen.has(normalized)) {
+        seen.add(normalized)
+        codes.push(normalized)
+      }
+      if (normalized.length > 14 && /^ITVT[A-F0-9]{10}/.test(normalized)) {
+        const prefix = normalized.slice(0, 14)
+        if (!seen.has(prefix)) {
+          seen.add(prefix)
+          codes.push(prefix)
+        }
+      }
     }
   }
-  return ''
+  return codes
 }
+
+export const extractPaymentCode = (payload = {}) => extractPaymentCodes(payload)[0] || ''
 
 // Chuỗi ngày giờ SePay thường có dạng 'YYYY-MM-DD HH:mm:ss' theo giờ Việt Nam (không có offset)
 const parseSePayDate = (value) => {
@@ -103,7 +102,7 @@ const findFinanceAlertRecipients = async (invoiceLeadId = null) => {
     isActive: true,
     $or: [
       { role: 'admin' },
-      { permissions: { $all: ['invoice.update_payment', 'project.view_all'] } },
+      { permissions: { $all: ['invoice.update_payment', 'finance.view_all'] } },
     ],
   })
     .select('_id')
@@ -122,66 +121,76 @@ export const createOrReusePaymentIntent = async ({ customerId, invoice }) => {
     )
   }
 
-  if (invoice.paymentStatus === 'VOID') {
-    throw httpError(StatusCodes.CONFLICT, 'Hóa đơn đã bị hủy, không thể thanh toán.')
-  }
-
   let paymentKind = 'INVOICE'
-  let expectedAmount = Math.round(Number(invoice.total ?? 0))
+  let expectedAmount = 0
+  let intent = null
 
-  if (invoice.paymentStatus === 'PAID') {
-    const balance = (await loadInvoiceBalances([invoice])).get(String(invoice._id)) ?? 0
-    if (balance <= 0) {
-      throw httpError(StatusCodes.CONFLICT, 'Hóa đơn này đã được thanh toán đầy đủ.')
-    }
-    paymentKind = 'BALANCE'
-    expectedAmount = Math.round(balance)
-  }
-
-  if (expectedAmount <= 0) {
-    throw httpError(StatusCodes.BAD_REQUEST, 'Số tiền hóa đơn không hợp lệ để tạo mã QR.')
-  }
-
-  let intent = await PaymentIntent.findOne({
-    invoiceId: invoice._id,
-    customerId,
-    paymentKind,
-    expectedAmount,
-    status: 'PENDING',
-  }).sort({ createdAt: -1 })
-
-  if (!intent) {
-    await PaymentIntent.updateMany(
-      { invoiceId: invoice._id, customerId, status: 'PENDING' },
-      { $set: { status: 'SUPERSEDED' } }
-    )
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        intent = await PaymentIntent.create({
-          invoiceId: invoice._id,
-          customerId,
-          paymentCode: generatePaymentCode(),
-          paymentKind,
-          expectedAmount,
-          status: 'PENDING',
-        })
-        break
-      } catch (error) {
-        if (error?.code !== 11000) throw error
-        const existingPending = await PaymentIntent.findOne({
-          invoiceId: invoice._id,
-          customerId,
-          paymentKind,
-          expectedAmount,
-          status: 'PENDING',
-        }).sort({ createdAt: -1 })
-        if (existingPending) {
-          intent = existingPending
-          break
-        }
-        if (attempt === 2) throw error
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      const lockedInvoice = await lockInvoice(invoice._id, session)
+      if (!lockedInvoice) {
+        throw httpError(StatusCodes.NOT_FOUND, 'Không tìm thấy hóa đơn.')
       }
+      if (lockedInvoice.paymentStatus === 'VOID') {
+        throw httpError(StatusCodes.CONFLICT, 'Hóa đơn đã bị hủy, không thể thanh toán.')
+      }
+
+      paymentKind = 'INVOICE'
+      expectedAmount = Math.round(Number(lockedInvoice.total ?? 0))
+
+      if (lockedInvoice.paymentStatus === 'PAID') {
+        const balance = (await loadInvoiceBalances([lockedInvoice], session)).get(String(lockedInvoice._id)) ?? 0
+        if (balance <= 0) {
+          throw httpError(StatusCodes.CONFLICT, 'Hóa đơn này đã được thanh toán đầy đủ.')
+        }
+        paymentKind = 'BALANCE'
+        expectedAmount = Math.round(balance)
+      }
+
+      if (expectedAmount <= 0) {
+        throw httpError(StatusCodes.BAD_REQUEST, 'Số tiền hóa đơn không hợp lệ để tạo mã QR.')
+      }
+
+      intent = await PaymentIntent.findOne({
+        invoiceId: lockedInvoice._id,
+        customerId,
+        paymentKind,
+        expectedAmount,
+        status: 'PENDING',
+      })
+        .sort({ createdAt: -1 })
+        .session(session)
+
+      if (!intent) {
+        await PaymentIntent.updateMany(
+          { invoiceId: lockedInvoice._id, customerId, status: 'PENDING' },
+          { $set: { status: 'SUPERSEDED' } },
+          { session }
+        )
+        const [created] = await PaymentIntent.create(
+          [
+            {
+              invoiceId: lockedInvoice._id,
+              customerId,
+              paymentCode: generatePaymentCode(),
+              paymentKind,
+              expectedAmount,
+              status: 'PENDING',
+            },
+          ],
+          { session }
+        )
+        intent = created
+      }
+    })
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw httpError(
+        StatusCodes.CONFLICT,
+        'Yêu cầu thanh toán vừa thay đổi, vui lòng thử tạo lại mã QR.'
+      )
     }
+    throw error
   }
 
   const { bankName, bankBin, accountNo, accountName } = availability.dynamicBank
@@ -272,11 +281,11 @@ export const handleSePayWebhook = async (payload = {}) => {
     if (!savedTx) return { status: 'DUPLICATE', duplicate: true }
     notifyInfo = { kind: 'ADMIN_REVIEW', status: 'UNMATCHED', tx: savedTx }
   } else {
-    let intent = await PaymentIntent.findOne({ paymentCode: extractedCode }).lean()
-    // Một số ngân hàng nối liền ký tự sau nội dung CK -> thử cắt đúng định dạng chuẩn ITVT + 10 ký tự hex
-    if (!intent && extractedCode.length > 14 && /^ITVT[A-F0-9]{10}/.test(extractedCode)) {
-      intent = await PaymentIntent.findOne({ paymentCode: extractedCode.slice(0, 14) }).lean()
-    }
+    const candidateCodes = extractPaymentCodes(payload)
+    let intent =
+      candidateCodes.length > 0
+        ? await PaymentIntent.findOne({ paymentCode: { $in: candidateCodes } }).lean()
+        : null
     if (!intent) {
       savedTx = await insertFallbackTx(
         'UNMATCHED',
@@ -391,12 +400,16 @@ export const handleSePayWebhook = async (payload = {}) => {
 
           if (freshIntent.paymentKind === 'BALANCE') {
             if (freshIntent.status !== 'PENDING') {
+              const txStatus = freshIntent.status === 'PAID' ? 'ALREADY_PAID' : 'MISMATCH'
               const [created] = await PaymentTransaction.create(
                 [
                   {
                     ...baseTx,
-                    status: 'MISMATCH',
-                    note: `Mã thanh toán chênh lệch ${freshIntent.paymentCode} không còn hiệu lực (${freshIntent.status}).`,
+                    status: txStatus,
+                    note:
+                      txStatus === 'ALREADY_PAID'
+                        ? `Mã thanh toán chênh lệch ${freshIntent.paymentCode} đã được thanh toán trước đó.`
+                        : `Mã thanh toán chênh lệch ${freshIntent.paymentCode} không còn hiệu lực (${freshIntent.status}).`,
                     intentId: freshIntent._id,
                     invoiceId: invoice._id,
                     invoiceNumber: invoice.invoiceNumber,
@@ -406,7 +419,7 @@ export const handleSePayWebhook = async (payload = {}) => {
                 { session, ordered: true }
               )
               savedTx = created
-              notifyInfo = { kind: 'ADMIN_REVIEW', status: 'MISMATCH', tx: created, invoiceLeadId: invoice.leadId }
+              notifyInfo = { kind: 'ADMIN_REVIEW', status: txStatus, tx: created, invoiceLeadId: invoice.leadId }
               return
             }
             if (invoice.paymentStatus !== 'PAID') {
@@ -450,7 +463,15 @@ export const handleSePayWebhook = async (payload = {}) => {
               return
             }
 
-            await InvoiceSettlement.create(
+            const { effectiveAt, clamped } = resolveSafeEffectiveDate({
+              txDate,
+              invoice,
+              now,
+            })
+            const balanceNote = clamped
+              ? `${autoNote} (Ngày giao dịch lệch ngưỡng, đã ghi nhận theo thời điểm nhận webhook.)`
+              : autoNote
+            const [settlement] = await InvoiceSettlement.create(
               [
                 {
                   invoiceId: invoice._id,
@@ -458,11 +479,18 @@ export const handleSePayWebhook = async (payload = {}) => {
                   customerId: invoice.customerId,
                   createdBy: null,
                   amount: balance,
-                  note: autoNote,
+                  note: balanceNote,
+                  occurredAt: effectiveAt,
                 },
               ],
               { session, ordered: true }
             )
+            await reconcileLedgerOnSettlement({
+              invoice,
+              settlement,
+              effectiveAt,
+              session,
+            })
             await recordAuditLog({
               actorId: null,
               session,

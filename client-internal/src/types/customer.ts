@@ -7,7 +7,9 @@ export interface SupportStaff {
   _id: string
   displayName: string
   username?: string
-  role: SupportStaffRole
+  role: string
+  /** Nhóm phụ trách tính theo quyền thực tế ('pm' = project.lead, 'sales' = customer.view) */
+  supportRole?: SupportStaffRole | null
   phone?: string
   email?: string
 }

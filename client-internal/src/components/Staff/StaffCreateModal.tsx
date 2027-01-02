@@ -127,6 +127,9 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
             placeholder="VD: Nguyễn Văn A"
             className="field"
           />
+          {errors.displayName && (
+            <p className="mt-1 text-xs text-danger">{errors.displayName.message}</p>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -168,6 +171,9 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
             placeholder="nva@company.local"
             className="field"
           />
+          {errors.email && (
+            <p className="mt-1 text-xs text-danger">{errors.email.message}</p>
+          )}
         </div>
 
         <div>
@@ -178,6 +184,9 @@ export function StaffCreateModal({ onCreated, onClose }: Props) {
             placeholder="Không bắt buộc"
             className="field"
           />
+          {errors.phone && (
+            <p className="mt-1 text-xs text-danger">{errors.phone.message}</p>
+          )}
         </div>
 
         <div>

@@ -30,6 +30,12 @@ export const buildStaffTicketScopeFilter = async (user) => {
       'payload.invoiceId': { $in: invoices.map((inv) => String(inv._id)) },
     })
   }
+  if (hasPermission(user, 'finance.view_all') && hasPermission(user, 'invoice.view')) {
+    or.push({ type: 'INVOICE_PAYMENT' })
+  }
+  if (hasPermission(user, 'ticket.approve_profile')) {
+    or.push({ type: { $in: ['PROFILE_CHANGE', 'PROJECT_CREATE', 'PROJECT_CANCEL'] } })
+  }
 
   return or.length > 0 ? { $or: or } : { _id: { $in: [] } }
 }
@@ -52,9 +58,18 @@ export const isTicketInStaffScope = async (user, ticket) => {
             .lean()
     if (project?.leadId && String(project.leadId) === userId) return true
   }
-  if (ticket.type === 'INVOICE_PAYMENT' && mongoose.isValidObjectId(ticket.payload?.invoiceId)) {
-    const invoice = await Invoice.findById(ticket.payload.invoiceId).select('leadId').lean()
-    if (invoice?.leadId && String(invoice.leadId) === userId) return true
+  if (ticket.type === 'INVOICE_PAYMENT') {
+    if (hasPermission(user, 'finance.view_all') && hasPermission(user, 'invoice.view')) return true
+    if (mongoose.isValidObjectId(ticket.payload?.invoiceId)) {
+      const invoice = await Invoice.findById(ticket.payload.invoiceId).select('leadId').lean()
+      if (invoice?.leadId && String(invoice.leadId) === userId) return true
+    }
+  }
+  if (
+    ['PROFILE_CHANGE', 'PROJECT_CREATE', 'PROJECT_CANCEL'].includes(ticket.type) &&
+    hasPermission(user, 'ticket.approve_profile')
+  ) {
+    return true
   }
   return false
 }
@@ -91,7 +106,7 @@ export const canApproveOrRejectTicket = async (user, ticket) => {
         message: 'Bạn không có quyền xác nhận thanh toán hóa đơn.',
       }
     }
-    if (hasPermission(user, 'project.view_all')) return { ok: true }
+    if (hasPermission(user, 'finance.view_all')) return { ok: true }
     const invoiceId = safeTrimmedString(ticket.payload?.invoiceId)
     const invoice = mongoose.isValidObjectId(invoiceId)
       ? await Invoice.findById(invoiceId).select('leadId').lean()
@@ -100,7 +115,7 @@ export const canApproveOrRejectTicket = async (user, ticket) => {
       return {
         ok: false,
         status: StatusCodes.FORBIDDEN,
-        message: 'Chỉ Kĩ thuật phụ trách hóa đơn hoặc quản trị viên mới được duyệt yêu cầu thanh toán này.',
+        message: 'Chỉ người phụ trách hóa đơn, bộ phận tài chính toàn hệ thống hoặc quản trị viên mới được duyệt yêu cầu thanh toán này.',
       }
     }
     return { ok: true }
@@ -154,6 +169,7 @@ export const populatePortalTicketQuery = (query) =>
     .populate('createdByUserId', 'displayName')
     .populate('createdByCustomerId', 'fullName')
     .populate('reviewedBy', 'displayName')
+    .populate('completedBy', 'displayName')
 
 export const loadTicketMessagesForStaff = (ticketId) =>
   TicketMessage.find({ ticketId })

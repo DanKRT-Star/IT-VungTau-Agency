@@ -20,6 +20,10 @@ const getFocusableElements = (container: HTMLElement): HTMLElement[] =>
 // Đếm số modal đang mở để khóa/mở scroll body đúng khi chồng modal
 let openModalCount = 0
 let savedBodyOverflow = ''
+const dialogStack: Array<RefObject<HTMLElement | null>> = []
+
+export const isTopDialog = (containerRef: RefObject<HTMLElement | null>): boolean =>
+  dialogStack.length === 0 || dialogStack[dialogStack.length - 1] === containerRef
 
 export function useDialogFocus(
   containerRef: RefObject<HTMLElement | null>,
@@ -32,6 +36,7 @@ export function useDialogFocus(
     if (!active) return
     const previousFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
+    dialogStack.push(containerRef)
 
     if (lockScroll) {
       if (openModalCount === 0) {
@@ -52,6 +57,7 @@ export function useDialogFocus(
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return
+      if (!isTopDialog(containerRef)) return
       const container = containerRef.current
       if (!container) return
       const focusable = getFocusableElements(container)
@@ -78,6 +84,8 @@ export function useDialogFocus(
     return () => {
       cancelAnimationFrame(rafId)
       document.removeEventListener('keydown', onKeyDown)
+      const stackIdx = dialogStack.lastIndexOf(containerRef)
+      if (stackIdx !== -1) dialogStack.splice(stackIdx, 1)
       if (lockScroll) {
         openModalCount = Math.max(0, openModalCount - 1)
         if (openModalCount === 0) {

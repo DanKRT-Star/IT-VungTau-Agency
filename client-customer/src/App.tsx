@@ -1,5 +1,5 @@
 import { Layers, MessageCircle, Moon, ReceiptText, Search, Sun, TicketCheck, User } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import Logo from './assets/Logo.png'
 import { LiquidSidebar, type LiquidNavItem } from './components/LiquidNav/LiquidSidebar'
@@ -11,7 +11,7 @@ import { connectPortalSocket, disconnectPortalSocket } from './services/socketCl
 import { useMobileComposerStore } from './stores/useMobileComposerStore'
 import { useMobileSearchStore } from './stores/useMobileSearchStore'
 import { usePortalAuthStore } from './stores/usePortalAuthStore'
-import { applyTheme, getSavedTheme, type Theme } from './utils/theme'
+import { useTheme } from './hooks/useTheme'
 
 const CUSTOMER_NAV = [
   { to: '/services', label: 'Dịch vụ của tôi', icon: Layers },
@@ -32,7 +32,7 @@ export function App() {
   const mobileSearchOpen = useMobileSearchStore((s) => s.open)
   const openMobileSearch = useMobileSearchStore((s) => s.openSearch)
   const closeMobileSearch = useMobileSearchStore((s) => s.closeSearch)
-  const [theme, setTheme] = useState<Theme>(() => getSavedTheme())
+  const { theme, toggleTheme } = useTheme()
 
   useEffect(() => {
     if (socketEnabled && customerId) {
@@ -44,12 +44,6 @@ export function App() {
       disconnectPortalSocket()
     }
   }, [socketEnabled, customerId])
-
-  const toggleTheme = () => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark'
-    applyTheme(next)
-    setTheme(next)
-  }
 
   const showNav = !customer?.mustChangePassword
   const navItems: LiquidNavItem[] = CUSTOMER_NAV.map((item) => ({
@@ -104,9 +98,10 @@ export function App() {
               type="button"
               onClick={toggleTheme}
               className="btn btn-ghost px-2.5 py-1.5"
-              aria-label={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+              aria-label={theme === 'light' ? 'Chuyển sang giao diện tối' : 'Chuyển sang giao diện sáng'}
+              title={theme === 'light' ? 'Chuyển sang giao diện tối' : 'Chuyển sang giao diện sáng'}
             >
-              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+              {theme === 'light' ? <Moon className="size-4" /> : <Sun className="size-4" />}
             </button>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import { X as IconX } from 'lucide-react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useDialogFocus } from '../../hooks/useDialogFocus'
+import { isTopDialog, useDialogFocus } from '../../hooks/useDialogFocus'
 
 interface Props {
   title: string
@@ -31,11 +31,14 @@ export function FormModal({
 }: Props) {
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
-  useDialogFocus(dialogRef, true)
+  useDialogFocus(dialogRef, true, { lockScroll: true })
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose()
+      if (e.key === 'Escape' && !busy && !e.defaultPrevented && isTopDialog(dialogRef)) {
+        e.preventDefault()
+        onClose()
+      }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
@@ -43,7 +46,7 @@ export function FormModal({
 
 return createPortal(
     <div
-      className="modal-backdrop modal-backdrop-animate fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-canvas/70 p-4 backdrop-blur-sm"
+      className="modal-backdrop modal-backdrop-animate fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-overlay/65 p-4 backdrop-blur-sm"
       onMouseDown={(e) => {
         if (closeOnBackdrop && !busy && e.target === e.currentTarget) onClose()
       }}
@@ -54,7 +57,7 @@ return createPortal(
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`modal-panel modal-panel-animate flex max-h-[90dvh] w-full ${maxWidth} flex-col rounded-2xl border border-line bg-surface p-6 shadow-2xl shadow-overlay/40`}
+        className={`modal-panel modal-panel-animate flex max-h-[90dvh] w-full ${maxWidth} flex-col overflow-hidden rounded-2xl border border-line bg-surface p-6 shadow-2xl shadow-overlay/40`}
       >
         <div className="mb-4 flex shrink-0 items-start justify-between gap-4 border-b border-line pb-3">
           <div className="min-w-0">
@@ -77,7 +80,7 @@ return createPortal(
             </button>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto scroll-dark">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-dark">
           {children}
         </div>
       </div>

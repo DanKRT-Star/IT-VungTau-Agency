@@ -715,20 +715,34 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
       400
     )
 
-    // Ticket CANCEL không dùng được cho undo-cancel
-    const wrongActionTicket = expectStatus(
+    // Không cho tạo trùng ticket CANCEL khi gói đã lên lịch hủy cuối kỳ
+    expectStatus(
       await portalA.post('/api/v1/portal/tickets', {
         type: 'SERVICE_CANCEL',
         projectId: String(project._id),
         title: 'Hủy nhầm',
         payload: { action: 'CANCEL', items: [{ itemId: String(item._id) }] },
       }),
-      201
+      409
     )
-    await approveTicket(pm, wrongActionTicket.data._id)
+
+    // Ticket CANCEL không dùng được cho undo-cancel
+    const wrongActionTicket = await Ticket.create({
+      ticketNumber: `TK-WRONG-${Date.now()}`,
+      type: 'SERVICE_CANCEL',
+      customerId: project.customerId?._id ?? project.customerId,
+      projectId: project._id,
+      title: 'Hủy nhầm',
+      payload: { action: 'CANCEL', items: [{ itemId: String(item._id) }] },
+      createdByType: 'customer',
+      createdByCustomerId: project.customerId?._id ?? project.customerId,
+      status: 'APPROVED',
+      reviewedBy: pm.user._id,
+      reviewedAt: new Date(),
+    })
     expectStatus(
       await pm.post(`/api/v1/projects/${project._id}/items/${item._id}/undo-cancel`, {
-        ticketId: wrongActionTicket.data._id,
+        ticketId: String(wrongActionTicket._id),
       }),
       400
     )
@@ -1802,7 +1816,8 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
       ).data
       const approvedSecond = await approveTicket(pm, secondRenew._id)
 
-      // Hủy dự án rồi mở lại -> hóa đơn của secondRenew khôi phục UNPAID, hóa đơn của firstRenew vẫn VOID vĩnh viễn
+      // Hủy dự án rồi mở lại -> CẢ hóa đơn đã hủy ticket (firstRenew) lẫn hóa đơn deferred chờ thanh toán (secondRenew)
+      // đều VOID vĩnh viễn và ticket liên kết bị CANCELLED để không khôi phục nhầm hóa đơn cũ
       expectStatus(
         await admin.patch(`/api/v1/projects/${project._id}/status`, {
           status: 'CANCELLED',
@@ -1818,10 +1833,21 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
         200
       )
       assert.equal((await Invoice.findById(approvedFirst.payload.invoiceId).lean()).paymentStatus, 'VOID')
-      assert.equal((await Invoice.findById(approvedSecond.payload.invoiceId).lean()).paymentStatus, 'UNPAID')
+      assert.equal((await Invoice.findById(approvedSecond.payload.invoiceId).lean()).paymentStatus, 'VOID')
+      assert.equal((await Ticket.findById(secondRenew._id).lean()).status, 'CANCELLED')
 
-      // 3. SePay webhook khi gói đích bị CANCELLED sau lúc xuất hóa đơn (chưa VOID) -> lưu MISMATCH, không PAID, không rollback mất dấu
-      const secondInv = await Invoice.findById(approvedSecond.payload.invoiceId).lean()
+      // 3. SePay webhook khi gói đích bị CANCELLED sau lúc xuất hóa đơn mới (chưa VOID) -> lưu MISMATCH, không PAID, không rollback mất dấu
+      const thirdRenew = expectStatus(
+        await portalA.post('/api/v1/portal/tickets', {
+          type: 'SERVICE_RENEW',
+          projectId: String(project._id),
+          title: 'Gia hạn lần 3',
+          payload: { items: [{ itemId: String(item._id), duration: 2 }] },
+        }),
+        201
+      ).data
+      const approvedThird = await approveTicket(pm, thirdRenew._id)
+      const secondInv = await Invoice.findById(approvedThird.payload.invoiceId).lean()
       const intentRes = expectStatus(
         await portalA.post(`/api/v1/portal/invoices/${secondInv._id}/payment-intent`),
         200
@@ -1954,5 +1980,84 @@ describe('Phase 4 — Service & Project Ticket Enforcement', () => {
       (await PaymentIntent.findOne({ paymentCode: 'ITVTH10TEST' }).lean()).status,
       'SUPERSEDED'
     )
+  })
+
+  it('renews BOTH package A and package B together when customer selects both in a single SERVICE_RENEW ticket', async () => {
+    const vendor2 = await createVendor()
+    const serviceB = await createService({
+      name: 'Email Doanh Nghiệp',
+      code: 'EMAIL',
+      packages: [
+        {
+          vendorId: vendor2._id,
+          packageName: 'Business 5',
+          costPrice: 100000,
+          sellingPrice: 200000,
+          vatRate: 10,
+          unitPeriod: 'MONTH',
+        },
+      ],
+    })
+    const { project } = await createApprovedProject([
+      serviceItemOf(service, 1),
+      serviceItemOf(serviceB, 1),
+    ])
+    const [itemA, itemB] = project.serviceItems
+    const endABefore = new Date(itemA.endDate).getTime()
+    const endBBefore = new Date(itemB.endDate).getTime()
+
+    const renewTk = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'SERVICE_RENEW',
+        projectId: String(project._id),
+        title: 'Gia hạn cả gói A và B',
+        payload: {
+          items: [
+            { itemId: String(itemA._id), duration: 1 },
+            { itemId: String(itemB._id), duration: 2 },
+          ],
+        },
+      }),
+      201
+    ).data
+    assert.equal(renewTk.payload.items.length, 2)
+
+    const approved = await approveTicket(pm, renewTk._id)
+    const inv = await Invoice.findById(approved.payload.invoiceId).lean()
+    assert.equal(inv.items.length, 2)
+    assert.equal(inv.pendingAction.items.length, 2)
+
+    const payTicket = expectStatus(
+      await portalA.post('/api/v1/portal/tickets', {
+        type: 'INVOICE_PAYMENT',
+        title: `Thanh toán ${inv.invoiceNumber}`,
+        payload: {
+          invoiceId: String(inv._id),
+          paymentMethod: 'BANK_TRANSFER',
+          amount: inv.total,
+          transactionRef: 'FT-MULTI-RENEW-AB',
+        },
+      }),
+      201
+    ).data
+    expectStatus(
+      await admin.patch(`/api/v1/tickets/${payTicket._id}/status`, {
+        status: 'APPROVED',
+        reviewNote: 'Đã nhận đủ tiền cho cả 2 gói',
+      }),
+      200
+    )
+
+    const freshProject = await Project.findById(project._id).lean()
+    const freshA = freshProject.serviceItems.find((i) => String(i._id) === String(itemA._id))
+    const freshB = freshProject.serviceItems.find((i) => String(i._id) === String(itemB._id))
+    assert.equal(freshA.renewals.length, 1)
+    assert.equal(freshB.renewals.length, 1)
+    assert.equal(freshA.renewals[0].duration, 1)
+    assert.equal(freshB.renewals[0].duration, 2)
+    assert.ok(new Date(freshA.endDate).getTime() > endABefore)
+    assert.ok(new Date(freshB.endDate).getTime() > endBBefore)
+    assert.equal(await FinancialEvent.countDocuments({ invoiceId: inv._id }), 2)
+    assert.equal((await Ticket.findById(renewTk._id).lean()).status, 'DONE')
   })
 })

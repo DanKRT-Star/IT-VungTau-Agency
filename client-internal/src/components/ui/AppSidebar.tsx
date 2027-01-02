@@ -1,25 +1,21 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Menu, Plus, Search } from 'lucide-react'
+import { Menu, Plus, Search } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
-  SidebarSeparator,
   useSidebar,
 } from './sidebar'
-import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip'
 import LiquidSidebar, { type LiquidSidebarItem } from '../LiquidSidebar/LiquidSidebar'
 import LiquidBottomBar, { type LiquidBottomBarItem } from '../LiquidSidebar/LiquidBottomBar'
-import logoImg from '../../assets/Logo.png'
 import { NAV_ITEMS } from '../../configs/nav'
 import { useServiceStore } from '../../stores/useServiceStore'
 import { useAuthStore } from '../../stores/useAuthStore'
@@ -76,12 +72,17 @@ export function AppSidebar() {
   const dashboardItem = visibleItems.find((item) => item.to === '/dashboard')
   const chatItem = visibleItems.find((item) => item.to === '/chat')
   const ticketItem = visibleItems.find((item) => item.to === '/tickets')
+  const projectsItem = !dashboardItem
+    ? visibleItems.find((item) => item.to === '/projects')
+    : undefined
 
   const isDashboardActive = !openMobile && pathname.startsWith('/dashboard')
   const isChatActive = !openMobile && pathname.startsWith('/chat')
   const isTicketsActive = !openMobile && pathname.startsWith('/tickets')
+  const isProjectsActive = !openMobile && pathname.startsWith('/projects')
   const promotedPaths = new Set([
-    '/dashboard',
+    ...(dashboardItem ? ['/dashboard'] : []),
+    ...(projectsItem ? ['/projects'] : []),
     ...(chatItem ? ['/chat'] : []),
     ...(ticketItem ? ['/tickets'] : []),
   ])
@@ -90,13 +91,27 @@ export function AppSidebar() {
   )
 
   const bottomItems: LiquidBottomBarItem[] = [
-    {
-      id: '/dashboard',
-      label: dashboardItem?.label ?? 'Tổng quan',
-      to: '/dashboard',
-      icon: dashboardItem?.icon ?? LayoutDashboard,
-      isActive: isDashboardActive,
-    },
+    ...(dashboardItem
+      ? [
+          {
+            id: '/dashboard',
+            label: dashboardItem.label,
+            to: dashboardItem.to,
+            icon: dashboardItem.icon,
+            isActive: isDashboardActive,
+          },
+        ]
+      : projectsItem
+        ? [
+            {
+              id: '/projects',
+              label: projectsItem.label,
+              to: projectsItem.to,
+              icon: projectsItem.icon,
+              isActive: isProjectsActive,
+            },
+          ]
+        : []),
     ...(chatItem
       ? [
           {
@@ -197,57 +212,9 @@ export function AppSidebar() {
         className="sticky top-20 h-[calc(100svh-6rem)] max-h-[calc(100svh-6rem)] min-h-0 self-start"
       >
         {isLiquidRail ? (
-          <LiquidSidebar
-            items={liquidItems}
-            header={
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Link
-                      to="/dashboard"
-                      className="liquid-sidebar-logo"
-                      aria-label="IT VŨNG TÀU AGENCY"
-                    />
-                  }
-                >
-                  <img
-                    src={logoImg}
-                    alt="IT Vũng Tàu Agency"
-                    className="size-9 shrink-0 rounded-full object-cover"
-                  />
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={12}>
-                  IT VŨNG TÀU AGENCY
-                </TooltipContent>
-              </Tooltip>
-            }
-          />
+          <LiquidSidebar items={liquidItems} />
         ) : (
-          <>
-            <SidebarHeader>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    size="lg"
-                    tooltip="IT VŨNG TÀU AGENCY"
-                    render={<Link to="/dashboard" onClick={closeMobile} />}
-                    className="gap-2.5 rounded-lg hover:bg-sidebar-accent/70 group-data-[collapsible=icon]:justify-center"
-                  >
-                    <img
-                      src={logoImg}
-                      alt="IT Vũng Tàu Agency"
-                      className="size-8 shrink-0 rounded-full object-cover"
-                    />
-                    <span className="truncate text-xs font-bold tracking-wide text-fg group-data-[collapsible=icon]:hidden">
-                      IT VŨNG TÀU AGENCY
-                    </span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarHeader>
-
-            <SidebarSeparator />
-            <SidebarContent className="flex-1 overflow-y-auto">
+          <SidebarContent className="flex-1 overflow-y-auto">
               <SidebarGroup>
                 <SidebarGroupContent>
                   <SidebarMenu>
@@ -336,7 +303,6 @@ export function AppSidebar() {
                 </SidebarGroupContent>
               </SidebarGroup>
             </SidebarContent>
-          </>
         )}
       </Sidebar>
 

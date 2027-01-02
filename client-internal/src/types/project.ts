@@ -105,6 +105,27 @@ export interface ProjectHistoryEntry {
 // khách hàng (fullName) và thông tin kỹ thuật của gói. Các trường giá, tài chính, lịch sử
 // KHÔNG có trong dữ liệu. Giao diện phải kiểm tra quyền (utils/projectPermissions.ts)
 // trước khi hiển thị các phần đó.
+export type ProjectAcceptanceStatus =
+  | 'NONE'
+  | 'AWAITING_ACCEPTANCE'
+  | 'ACCEPTED'
+  | 'REVISION_REQUESTED'
+
+export interface ProjectHandover {
+  summary?: string
+  liveUrl?: string
+  previewUrl?: string
+  docsUrl?: string
+  publicProgressEnabled?: boolean
+  deliveredAt?: string | null
+  deliveredByName?: string
+  acceptanceStatus?: ProjectAcceptanceStatus
+  acceptedAt?: string | null
+  revisionNote?: string
+  revisionRequestedAt?: string | null
+  revisionTicketId?: string | null
+}
+
 export interface Project {
   _id: string
   customerId: Customer | string
@@ -126,6 +147,7 @@ export interface Project {
   statusHistory?: ProjectStatusChange[]
   // Dự án đang tạm dừng do hệ thống (có gói hết hạn); tự bật lại khi hết gói hết hạn
   autoPaused?: boolean
+  handover?: ProjectHandover
   serviceItems: ProjectServiceItem[]
   financials?: ProjectFinancials
   history?: ProjectHistoryEntry[]

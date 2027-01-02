@@ -4,6 +4,7 @@ export type NotificationType =
   | 'TICKET_STATUS'
   | 'TICKET_MESSAGE'
   | 'INVOICE_PAID'
+  | 'PROJECT_HANDOVER'
 
 export interface NotificationItem {
   _id: string

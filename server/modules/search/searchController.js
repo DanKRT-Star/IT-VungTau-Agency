@@ -84,7 +84,7 @@ export const globalSearch = asyncHandler(async (req, res) => {
   }
 
   if (hasPermission(user, 'invoice.view')) {
-    const scope = hasPermission(user, 'project.view_all') ? {} : { leadId: user._id }
+    const scope = hasPermission(user, 'finance.view_all') ? {} : { leadId: user._id }
     tasks.invoices = Invoice.find(
       mergeScope(scope, {
         $or: [{ invoiceNumber: regex }, { customerName: regex }, { projectName: regex }],

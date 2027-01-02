@@ -44,7 +44,12 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
     (permissions.length !== initialPermissions.length ||
       permissions.some((key) => !initialPermissions.includes(key)))
 
-  const { register, handleSubmit, getValues } = useForm<StaffEditValues>({
+  const {
+    register,
+    handleSubmit,
+    getValues,
+    formState: { errors },
+  } = useForm<StaffEditValues>({
     resolver: zodResolver(staffEditSchema),
     defaultValues: {
       displayName: user.displayName,
@@ -80,6 +85,9 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
         <div>
           <label className="label">Tên hiển thị</label>
           <input required {...register('displayName')} className="field" />
+          {errors.displayName && (
+            <p className="mt-1 text-xs text-danger">{errors.displayName.message}</p>
+          )}
         </div>
 
         <div>
@@ -95,6 +103,9 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
           ) : (
             <>
               <input required type="email" {...register('email')} className="field" />
+              {errors.email && (
+                <p className="mt-1 text-xs text-danger">{errors.email.message}</p>
+              )}
               <p className="mt-1 text-xs text-fg-muted">
                 Đổi email sẽ thu hồi phiên đăng nhập và mã OTP đang chờ của nhân sự này.
               </p>
@@ -106,6 +117,9 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
           <div>
             <label className="label">Số điện thoại</label>
             <input type="tel" {...register('phone')} className="field" />
+            {errors.phone && (
+              <p className="mt-1 text-xs text-danger">{errors.phone.message}</p>
+            )}
           </div>
           <div>
             <label className="label">Vai trò</label>
@@ -131,14 +145,14 @@ export function StaffEditModal({ user, loading, error, onClose, onSave }: Props)
         </div>
 
         <label className="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
-          <input type="checkbox" {...register('isActive')} className="size-4 accent-success" />
+          <input type="checkbox" {...register('isActive')} className="size-4" />
           Tài khoản đang hoạt động
         </label>
 
         <section className="space-y-2 pt-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <label className="label !mb-0">Quyền của tài khoản</label>
+              <label className="label mb-0!">Quyền của tài khoản</label>
               <p className="text-xs text-fg-muted">
                 {isSelf
                   ? 'Bạn không thể tự đổi vai trò hoặc quyền của chính mình.'

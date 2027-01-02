@@ -1,5 +1,5 @@
 import api from './axios'
-import type { KpiReportScope, StaffKpi } from '../types/kpi'
+import type { KpiConfigResponse, KpiReportScope, KpiTargets, StaffKpi } from '../types/kpi'
 
 const reportPath = (scope: KpiReportScope) => {
   if (scope.type === 'all') return '/auth/users/kpi/export'
@@ -26,18 +26,25 @@ export const staffKpiService = {
     return res.data.data
   },
 
-  // KPI của chính người đang đăng nhập (PM / dev)
   async getMine(from: string, to: string) {
     const res = await api.get<{ data: StaffKpi }>('/auth/me/kpi', { params: { from, to } })
     return res.data.data
   },
 
-  // Chốt (hoặc tính lại) KPI một tháng cho toàn bộ nhân sự; month dạng YYYY-MM
+  async getConfig() {
+    const res = await api.get<{ data: KpiConfigResponse }>('/auth/kpi-config')
+    return res.data.data
+  },
+
+  async updateConfig(payload: { weights: Record<string, number>; targets: KpiTargets }) {
+    const res = await api.put<{ data: KpiConfigResponse }>('/auth/kpi-config', payload)
+    return res.data.data
+  },
+
   async closeMonth(month: string, reason?: string) {
     await api.post('/auth/users/kpi/close', { month, reason })
   },
 
-  // Tải báo cáo .xlsx về máy
   async downloadReport(scope: KpiReportScope, from: string, to: string, filename: string) {
     const res = await api.get<Blob>(reportPath(scope), {
       params: { from, to },

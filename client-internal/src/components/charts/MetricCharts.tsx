@@ -8,6 +8,12 @@ const LazyMetricBarChart = lazy(() =>
 const LazyMetricDonutChart = lazy(() =>
   import('./MetricChartsImpl').then((module) => ({ default: module.MetricDonutChart }))
 )
+const LazyMetricSparkline = lazy(() =>
+  import('./MetricChartsImpl').then((module) => ({ default: module.MetricSparkline }))
+)
+const LazyMrrServiceMiniChart = lazy(() =>
+  import('./MetricChartsImpl').then((module) => ({ default: module.MrrServiceMiniChart }))
+)
 const LazyRevenueSparkline = lazy(() =>
   import('./MetricChartsImpl').then((module) => ({ default: module.RevenueSparkline }))
 )
@@ -37,6 +43,26 @@ export function MetricDonutChart(props: ComponentProps<typeof LazyMetricDonutCha
     <Suspense fallback={<ChartLoading />}>
       <LazyMetricDonutChart {...props} />
     </Suspense>
+  )
+}
+
+export function MetricSparkline(props: ComponentProps<typeof LazyMetricSparkline>) {
+  return (
+    <InView minHeight={128}>
+      <Suspense fallback={<div className="shimmer h-32 rounded-lg" />}>
+        <LazyMetricSparkline {...props} />
+      </Suspense>
+    </InView>
+  )
+}
+
+export function MrrServiceMiniChart(props: ComponentProps<typeof LazyMrrServiceMiniChart>) {
+  return (
+    <InView minHeight={128}>
+      <Suspense fallback={<div className="shimmer h-32 rounded-lg" />}>
+        <LazyMrrServiceMiniChart {...props} />
+      </Suspense>
+    </InView>
   )
 }
 

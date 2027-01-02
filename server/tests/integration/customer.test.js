@@ -82,10 +82,69 @@ describe('Customer API', () => {
         expectStatus(await admin.get(`${URL}?customerType=abc`), 400)
     })
 
-    it('should return support staff options grouped by role', async () => {
+    it('should return support staff options grouped by permissions without leaking permissions', async () => {
+        const customLead = await createUser('dev', { permissions: ['project.lead'] })
+        const customSupport = await createUser('dev', { permissions: ['customer.view'] })
+        const plainDev = await createUser('dev')
+
         const body = expectStatus(await pm.get(`${URL}/support-staff`), 200)
-        assert.equal(body.data.pm.length, 1)
-        assert.equal(body.data.sales.length, 1)
+        const pmIds = body.data.pm.map((u) => String(u._id))
+        const salesIds = body.data.sales.map((u) => String(u._id))
+
+        assert.ok(pmIds.includes(String(pm.user._id)))
+        assert.ok(pmIds.includes(String(customLead._id)))
+        assert.ok(salesIds.includes(String(sales._id)))
+        assert.ok(salesIds.includes(String(customSupport._id)))
+        assert.ok(!pmIds.includes(String(plainDev._id)))
+        assert.ok(!salesIds.includes(String(plainDev._id)))
+        assert.ok(body.data.pm.every((u) => u.permissions === undefined && u.supportRole === 'pm'))
+        assert.ok(body.data.sales.every((u) => u.permissions === undefined && u.supportRole === 'sales'))
+
+        // Tạo khách hàng bằng 2 tài khoản role dev nhưng đủ quyền (project.lead + customer.view)
+        const created = expectStatus(
+            await admin.post(URL, {
+                customerType: 'individual',
+                fullName: 'Khách Phân Quyền',
+                phone: '0909999888',
+                email: 'perm@example.com',
+                cccd: '012345678902',
+                supportStaffIds: [String(customLead._id), String(customSupport._id)],
+            }),
+            201
+        ).data
+        assert.ok(created.supportStaffIds.every((u) => u.permissions === undefined))
+        assert.equal(
+            created.supportStaffIds.find((u) => String(u._id) === String(customLead._id)).supportRole,
+            'pm'
+        )
+        assert.equal(
+            created.supportStaffIds.find((u) => String(u._id) === String(customSupport._id)).supportRole,
+            'sales'
+        )
+
+        // Từ chối khi thiếu quyền hoặc trùng nhóm
+        expectStatus(
+            await admin.post(URL, {
+                customerType: 'individual',
+                fullName: 'Khách Lỗi',
+                phone: '0909999887',
+                email: 'bad@example.com',
+                cccd: '012345678903',
+                supportStaffIds: [String(customLead._id), String(plainDev._id)],
+            }),
+            400
+        )
+        expectStatus(
+            await admin.post(URL, {
+                customerType: 'individual',
+                fullName: 'Khách Trùng Nhóm',
+                phone: '0909999886',
+                email: 'dup@example.com',
+                cccd: '012345678904',
+                supportStaffIds: [String(pm.user._id), String(customLead._id)],
+            }),
+            400
+        )
     })
 
     it('should return 404 for a customer outside the user scope', async () => {

@@ -1,8 +1,10 @@
-import { AlertTriangle, ArrowRight, ExternalLink, Pencil, Send, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ExternalLink, Pencil, Send, Star, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { InvoicePaymentTicketModal } from '../components/Invoice/InvoicePaymentTicketModal'
+import { Reveal } from '../components/Reveal'
+import { ReviewModal } from '../components/ReviewModal'
 import { ProfileChangeModal } from '../components/Ticket/ProfileChangeModal'
 import { TicketStatusBadge, TicketTypeBadge } from '../components/Ticket/TicketStatusBadge'
 import {
@@ -42,6 +44,7 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
   const [submitting, setSubmitting] = useState(false)
   const [showEditProfile, setShowEditProfile] = useState(false)
   const [showEditPayment, setShowEditPayment] = useState(false)
+  const [showReview, setShowReview] = useState(false)
 
   const loadTicket = useCallback(async () => {
     if (!ticketId) return
@@ -118,7 +121,29 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
   }
 
   if (loading && !ticket) {
-    return <div className="surface p-8 text-center text-sm text-fg-muted">Đang tải...</div>
+    return (
+      <div className="space-y-4" role="status" aria-label="Đang tải chi tiết yêu cầu">
+        <div className="shimmer h-4 w-40 rounded" />
+        <div className="surface space-y-4 p-6">
+          <div className="flex flex-wrap justify-between gap-3 border-b border-line pb-4">
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                <div className="shimmer h-4 w-24 rounded" />
+                <div className="shimmer h-4 w-20 rounded-full" />
+              </div>
+              <div className="shimmer h-6 w-64 rounded" />
+            </div>
+            <div className="shimmer h-12 w-40 rounded-lg" />
+          </div>
+          <div className="shimmer h-20 rounded-xl" />
+        </div>
+        <div className="surface space-y-3 p-6">
+          <div className="shimmer h-5 w-28 rounded" />
+          <div className="shimmer h-16 rounded-xl" />
+          <div className="shimmer h-16 rounded-xl" />
+        </div>
+      </div>
+    )
   }
 
   if (!ticket) {
@@ -225,8 +250,9 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
         </div>
       )}
 
-      <div className="surface space-y-4 p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+      <Reveal>
+        <div className="surface space-y-4 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs text-fg-muted">{ticket.ticketNumber}</span>
@@ -261,7 +287,41 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
             {ticket.closedReason}
           </div>
         )}
-      </div>
+
+        {ticket.status === 'DONE' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-subtle/50 px-4 py-3">
+            {ticket.review ? (
+              <div className="space-y-0.5 text-xs">
+                <p className="inline-flex items-center gap-1.5 font-semibold text-warning">
+                  <Star className="size-3.5 fill-warning" aria-hidden />
+                  Bạn đã đánh giá {ticket.review.resultRating}/5 sao
+                  {ticket.review.staffRating !== null &&
+                    ticket.review.primaryStaffName &&
+                    ` · ${ticket.review.primaryStaffName}: ${ticket.review.staffRating}/5`}
+                </p>
+                {ticket.review.comment && (
+                  <p className="text-fg-soft">{ticket.review.comment}</p>
+                )}
+              </div>
+            ) : (
+              <>
+                <p className="text-xs text-fg-soft">
+                  Yêu cầu đã hoàn tất! Hãy chia sẻ đánh giá để giúp đội ngũ phục vụ bạn tốt hơn.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowReview(true)}
+                  className="btn btn-primary py-1.5 text-xs"
+                >
+                  <Star className="size-3.5 shrink-0" aria-hidden />
+                  <span>Đánh giá yêu cầu</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        </div>
+      </Reveal>
 
       {isServicePayloadType &&
         (ticket.type === 'SERVICE_RENEW' || ticket.type === 'SERVICE_ADD') &&
@@ -286,7 +346,9 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
                   ? `Đã thanh toán & tự động ${ticket.type === 'SERVICE_RENEW' ? 'gia hạn' : 'thêm gói dịch vụ'}`
                   : ticket.status === 'APPROVED'
                     ? `Đã xuất hóa đơn ${servicePayload.invoiceNumber} — chờ thanh toán`
-                    : `Hóa đơn ${servicePayload.invoiceNumber} đã bị hủy`}
+                    : ticket.status === 'CANCELLED'
+                      ? `Hóa đơn ${servicePayload.invoiceNumber} đã bị hủy`
+                      : `Yêu cầu liên quan hóa đơn ${servicePayload.invoiceNumber} đã bị từ chối`}
               </p>
               <p className="text-fg-soft">
                 {ticket.status === 'DONE'
@@ -295,7 +357,9 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
                     ? `Sau khi thanh toán (QR động tự động hoặc QR tĩnh chờ duyệt), hệ thống sẽ tự động ${
                         ticket.type === 'SERVICE_RENEW' ? 'gia hạn gói' : 'thêm gói vào dự án'
                       }.`
-                    : 'Yêu cầu đã bị hủy/từ chối nên hóa đơn liên kết không còn hiệu lực thanh toán.'}
+                    : ticket.status === 'CANCELLED'
+                      ? 'Yêu cầu đã bị hủy nên hóa đơn liên kết không còn hiệu lực thanh toán.'
+                      : 'Yêu cầu đã bị từ chối.'}
               </p>
             </div>
             {(ticket.status === 'APPROVED' || ticket.status === 'DONE') && (
@@ -311,8 +375,9 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
         )}
 
       {isServicePayloadType && servicePayload && (
-        <div className="surface space-y-4 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <Reveal delay={60}>
+          <div className="surface space-y-4 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-fg">
               Chi tiết yêu cầu dịch vụ / dự án
             </h2>
@@ -441,12 +506,14 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
           {servicePayload.priceDisclaimer && (
             <p className="text-xs text-fg-muted">{servicePayload.priceDisclaimer}</p>
           )}
-        </div>
+          </div>
+        </Reveal>
       )}
 
       {ticket.type === 'INVOICE_PAYMENT' && paymentPayload && (
-        <div className="surface space-y-4 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <Reveal delay={60}>
+          <div className="surface space-y-4 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-fg">Thông tin thanh toán hóa đơn</h2>
             <span className="rounded-md border border-primary/25 bg-primary/8 px-2.5 py-0.5 font-mono text-xs font-semibold text-primary">
               {paymentPayload.invoiceNumber}
@@ -523,11 +590,13 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
               </div>
             )}
           </dl>
-        </div>
+          </div>
+        </Reveal>
       )}
 
       {ticket.type === 'PROFILE_CHANGE' && changedEntries.length > 0 && (
-        <div className="surface space-y-3 p-6">
+        <Reveal delay={60}>
+          <div className="surface space-y-3 p-6">
           <h2 className="text-base font-semibold text-fg">Thông tin đề xuất thay đổi</h2>
           <div className="overflow-x-auto">
             <table className="w-full min-w-120 text-left text-sm">
@@ -555,11 +624,13 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
               </tbody>
             </table>
           </div>
-        </div>
+          </div>
+        </Reveal>
       )}
 
-      <div className="surface space-y-4 p-6">
-        <h2 className="text-base font-semibold text-fg">Trao đổi</h2>
+      <Reveal delay={100}>
+        <div className="surface space-y-4 p-6">
+          <h2 className="text-base font-semibold text-fg">Trao đổi</h2>
 
         {messages.length === 0 ? (
           <p className="text-sm text-fg-muted">Chưa có tin nhắn nào.</p>
@@ -614,7 +685,8 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
             </div>
           </form>
         )}
-      </div>
+        </div>
+      </Reveal>
 
       {showEditProfile && customer && (
         <ProfileChangeModal
@@ -636,6 +708,19 @@ function TicketDetailContent({ ticketId }: { ticketId: string | undefined }) {
           onSaved={(updated) => {
             setShowEditPayment(false)
             setTicket(updated)
+          }}
+        />
+      )}
+      {showReview && (
+        <ReviewModal
+          targetType="TICKET"
+          targetId={ticket._id}
+          targetName={`${ticket.ticketNumber} - ${ticket.title}`}
+          primaryStaffName={ticket.completedBy?.displayName || ticket.reviewedBy?.displayName}
+          onClose={() => setShowReview(false)}
+          onSubmitted={(review) => {
+            setShowReview(false)
+            setTicket((prev) => (prev ? { ...prev, review } : prev))
           }}
         />
       )}

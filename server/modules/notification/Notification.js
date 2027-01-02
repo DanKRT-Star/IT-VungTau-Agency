@@ -10,6 +10,11 @@ export const NOTIFICATION_TYPES = [
   'INVOICE_PAID',
   'PAYMENT_REVIEW',
   'PAYMENT_LIMIT',
+  'PROJECT_HANDOVER',
+  'PROJECT_ACCEPTED',
+  'PROJECT_REVISION_REQUESTED',
+  'REVIEW_RECEIVED',
+  'REVIEW_LOW_RATING',
 ]
 
 const notificationSchema = new mongoose.Schema(

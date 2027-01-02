@@ -2,7 +2,10 @@ import mongoose from 'mongoose'
 import { StatusCodes } from 'http-status-codes'
 import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
+import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
+import PaymentIntent from '#modules/payment/PaymentIntent.js'
+import { isAdminUser } from '#domain/financeRules.js'
 import OtpChallenge from '#models/OtpChallenge.js'
 import Project from '#models/Project.js'
 import {
@@ -11,6 +14,8 @@ import {
 } from '#services/customerProfileService.js'
 import { loadInvoiceBalances } from '#services/invoiceBalanceService.js'
 import { activateDraftProject, applyPendingTicketAction } from '#services/invoicePaymentService.js'
+import { reconcileLedgerOnSettlement } from '#services/settlementLedgerService.js'
+import { resolveSafeEffectiveDate } from '#domain/paymentDate.js'
 import { voidUncollectedInvoices } from '#services/invoiceVoidService.js'
 import {
   getProjectCancelByTicketError,
@@ -120,6 +125,12 @@ export const approveDeferredServiceTicket = async ({
             `Gói "${entry.packageName || entry.itemId}" không còn tồn tại trong dự án.`
           )
         }
+        if (item.status === 'PENDING_PAYMENT') {
+          throw httpError(
+            StatusCodes.CONFLICT,
+            `Gói "${item.packageName}" đang chờ thanh toán ban đầu, chưa thể duyệt gia hạn.`
+          )
+        }
         if (item.status === 'CANCELLED') {
           throw httpError(
             StatusCodes.CONFLICT,
@@ -160,7 +171,6 @@ export const approveDeferredServiceTicket = async ({
 
       invoice = new Invoice(buildBatchRenewalInvoiceData(project, customer, renewalPairs, now))
       invoice.invoiceNumber = makeInvoiceNumber(invoice._id, now)
-      if (project.status === 'DRAFT') invoice.paymentStatus = 'DRAFT'
       invoice.sourceTicketId = freshTicket._id
       invoice.pendingAction = {
         type: 'SERVICE_RENEW',
@@ -204,7 +214,6 @@ export const approveDeferredServiceTicket = async ({
 
       invoice = new Invoice(buildAddedItemsInvoiceData(project, customer, projectedItems, now))
       invoice.invoiceNumber = makeInvoiceNumber(invoice._id, now)
-      if (project.status === 'DRAFT') invoice.paymentStatus = 'DRAFT'
       invoice.sourceTicketId = freshTicket._id
       invoice.pendingAction = {
         type: 'SERVICE_ADD',
@@ -352,7 +361,31 @@ export const approveInvoicePaymentTicket = async ({
           'Số dư hóa đơn đã thay đổi, vui lòng đối chiếu lại trước khi duyệt.'
         )
       }
-      await InvoiceSettlement.create(
+      const claimedAmount = Number(freshTicket.payload?.amount)
+      if (
+        Number.isFinite(claimedAmount) &&
+        Math.round(claimedAmount) !== balance &&
+        !trimmedNote &&
+        !effectiveReason
+      ) {
+        throw httpError(
+          StatusCodes.CONFLICT,
+          'Số tiền khách khai báo khác số dư cần thu. Vui lòng nhập ghi chú xác nhận khi duyệt.'
+        )
+      }
+      const latestAdj = await InvoiceAdjustment.findOne({ invoiceId: invoice._id })
+        .sort({ issuedAt: -1, _id: -1 })
+        .select('issuedAt')
+        .session(session)
+        .lean()
+      const { effectiveAt } = resolveSafeEffectiveDate({
+        txDate: freshTicket.payload?.paidAt,
+        invoice,
+        minDate: latestAdj?.issuedAt ?? invoice.issuedAt,
+        allowPastMonth: isAdminUser(req.user),
+        now,
+      })
+      const [settlement] = await InvoiceSettlement.create(
         [
           {
             invoiceId: invoice._id,
@@ -361,8 +394,20 @@ export const approveInvoicePaymentTicket = async ({
             createdBy: req.user._id,
             amount: balance,
             note: trimmedNote || `Thu chênh lệch qua ticket ${freshTicket.ticketNumber}`,
+            occurredAt: effectiveAt,
           },
         ],
+        { session }
+      )
+      await reconcileLedgerOnSettlement({
+        invoice,
+        settlement,
+        effectiveAt,
+        session,
+      })
+      await PaymentIntent.updateMany(
+        { invoiceId: invoice._id, paymentKind: 'BALANCE', status: 'PENDING' },
+        { $set: { status: 'SUPERSEDED' } },
         { session }
       )
       await recordAuditLog({
@@ -404,19 +449,31 @@ export const approveInvoicePaymentTicket = async ({
           'Số tiền khách khai báo khác tổng hóa đơn. Vui lòng nhập ghi chú xác nhận khi duyệt.'
         )
       }
+      const { effectiveAt, paidAt } = resolveSafeEffectiveDate({
+        txDate: freshTicket.payload?.paidAt,
+        invoice,
+        allowPastMonth: isAdminUser(req.user),
+        now,
+      })
       invoice.paymentStatus = 'PAID'
-      invoice.paidAt = now
+      invoice.paidAt = paidAt
       await invoice.save({ session })
+      await PaymentIntent.updateMany(
+        { invoiceId: invoice._id, status: 'PENDING' },
+        { $set: { status: 'SUPERSEDED' } },
+        { session }
+      )
       pendingResult = await applyPendingTicketAction({
         invoice,
         actor: req.user,
         req,
         session,
         now,
+        effectiveAt,
         sourceLabel: `được xác nhận thanh toán qua ticket ${freshTicket.ticketNumber}`,
       })
       if (invoice.sourceType === 'SALE') {
-        await activateDraftProject(invoice, req.user, session)
+        await activateDraftProject(invoice, req.user, session, effectiveAt)
       }
       await recordAuditLog({
         req,

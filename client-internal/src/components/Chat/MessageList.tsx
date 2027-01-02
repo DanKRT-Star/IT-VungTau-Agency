@@ -43,7 +43,11 @@ export function MessageList({
       )}
 
       {loading ? (
-        <p className="py-8 text-center text-sm text-fg-muted">Đang tải tin nhắn...</p>
+        <div className="space-y-3 py-4" role="status" aria-label="Đang tải tin nhắn">
+          <div className="shimmer h-12 w-3/5 rounded-2xl" />
+          <div className="shimmer ml-auto h-10 w-2/5 rounded-2xl" />
+          <div className="shimmer h-14 w-1/2 rounded-2xl" />
+        </div>
       ) : messages.length === 0 ? (
         <p className="py-12 text-center text-sm text-fg-muted">
           Chưa có tin nhắn nào trong nhóm này.

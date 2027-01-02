@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Menu } from '@base-ui/react/menu'
-import { LogOut, Moon, Sun, User } from 'lucide-react'
+import { LogOut, Moon, Sparkles, Sun, User } from 'lucide-react'
 import { SidebarTrigger } from './sidebar'
 import { Separator } from './separator'
 import { NAV_ITEMS } from '../../configs/nav'
@@ -41,10 +41,16 @@ export function AppNavbar() {
           type="button"
           onClick={toggleTheme}
           className="theme-toggle btn btn-ghost size-9 px-0 py-0"
-          aria-label={`Chuyển sang giao diện ${theme === 'dark' ? 'sáng' : 'tối'}`}
-          title={`Chuyển sang giao diện ${theme === 'dark' ? 'sáng' : 'tối'}`}
+          aria-label={`Chuyển sang giao diện ${theme === 'light' ? 'tối' : theme === 'dark' ? 'kính mờ' : 'sáng'}`}
+          title={`Chuyển sang giao diện ${theme === 'light' ? 'tối' : theme === 'dark' ? 'kính mờ' : 'sáng'}`}
         >
-          {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          {theme === 'light' ? (
+            <Moon className="size-4" />
+          ) : theme === 'dark' ? (
+            <Sparkles className="size-4" />
+          ) : (
+            <Sun className="size-4" />
+          )}
         </button>
 
         <Menu.Root>

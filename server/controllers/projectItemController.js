@@ -5,7 +5,9 @@ import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
+import PaymentIntent from '#modules/payment/PaymentIntent.js'
 import TicketMessage from '#modules/ticket/TicketMessage.js'
+import { closePendingPaymentTickets } from '#modules/ticket/ticketPaymentClosure.js'
 import { isAdminUser, isPastMonth } from '#domain/financeRules.js'
 import { runExpirationReminders } from '#jobs/expirationReminderJob.js'
 import { fail } from '#utils/response.js'
@@ -599,6 +601,17 @@ const removeRenewalFromInvoice = async ({
     invoice.voidedAt = now
     invoice.$locals.allowProjectCorrection = true
     await invoice.save({ session })
+    await PaymentIntent.updateMany(
+      { invoiceId: invoice._id, status: 'PENDING' },
+      { $set: { status: 'SUPERSEDED' } },
+      { session }
+    )
+    await closePendingPaymentTickets({
+      invoiceId: invoice._id,
+      reasonText: `Hóa đơn gia hạn ${invoice.invoiceNumber} đã bị hủy do xóa lần gia hạn.`,
+      now,
+      session,
+    })
     return { invoiceNumber: invoice.invoiceNumber, voided: true }
   }
 
@@ -606,6 +619,11 @@ const removeRenewalFromInvoice = async ({
   Object.assign(invoice, sumInvoiceLines(remaining))
   invoice.$locals.allowProjectCorrection = true
   await invoice.save({ session })
+  await PaymentIntent.updateMany(
+    { invoiceId: invoice._id, status: 'PENDING' },
+    { $set: { status: 'SUPERSEDED' } },
+    { session }
+  )
   return { invoiceNumber: invoice.invoiceNumber }
 }
 
@@ -977,27 +995,13 @@ const cancelServiceItem = asyncHandler(async (req, res) => {
   const transition = applyAutoStatus(project)
   try {
     await mongoose.connection.transaction(async (session) => {
-      if (isExpired) {
-        const pendingRenewInvoices = await Invoice.find({
-          projectId: project._id,
-          paymentStatus: { $in: ['DRAFT', 'UNPAID'] },
-          appliedAt: null,
-          'pendingAction.type': 'SERVICE_RENEW',
-        })
-          .select('invoiceNumber pendingAction.items')
-          .session(session)
-          .lean()
-        const blocking = pendingRenewInvoices.find((inv) =>
-          (inv.pendingAction?.items || []).some(
-            (entry) => String(entry?.itemId || '') === String(item._id)
-          )
-        )
-        if (blocking) {
-          throw makeHttpError(
-            StatusCodes.CONFLICT,
-            `Gói "${item.packageName}" đang có hóa đơn gia hạn ${blocking.invoiceNumber} chờ thanh toán. Vui lòng hủy ticket/hóa đơn gia hạn đó trước khi xác nhận hủy gói.`
-          )
-        }
+      const renewConflict = await findPendingRenewalConflict({
+        project,
+        itemIds: [item._id],
+        session,
+      })
+      if (renewConflict) {
+        throw makeHttpError(StatusCodes.CONFLICT, renewConflict)
       }
       await project.save({ session })
     let voidedInvoices = []

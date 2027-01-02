@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import './index.css'
 import App from './App'
-import { ProtectedRoute } from './components/ProtectedRoute'
+import { HomeRedirect, ProtectedRoute } from './components/ProtectedRoute'
 import { RouteError } from './components/RouteError'
+import { LoadingState } from './components/ui/LoadingState'
 import { LoginPage } from './pages/LoginPage'
-import { getSavedTheme } from './utils/theme'
+import { initTheme } from './utils/theme'
 import { PERM } from './utils/permissions'
 import { purgeLegacyStorage } from './stores/resetAllStores'
 import { Toaster } from 'sonner'
@@ -16,7 +17,7 @@ const lazyPage = <K extends string>(load: () => Promise<Record<K, ComponentType>
   lazy: async () => ({ Component: (await load())[name] }),
 })
 
-document.documentElement.dataset.theme = getSavedTheme()
+initTheme()
 purgeLegacyStorage()
 
 const router = createBrowserRouter([
@@ -24,17 +25,13 @@ const router = createBrowserRouter([
   {
     element: <ProtectedRoute />,
     errorElement: <RouteError />,
-    hydrateFallbackElement: (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-fg-muted">
-        Đang tải...
-      </div>
-    ),
+    hydrateFallbackElement: <LoadingState variant="screen" label="Đang tải..." />,
     children: [
       {
         path: '/',
         element: <App />,
         children: [
-          { index: true, element: <Navigate to="/dashboard" replace /> },
+          { index: true, element: <HomeRedirect /> },
           { path: 'dashboard', ...lazyPage(() => import('./pages/DashboardPage'), 'DashboardPage') },
           // Mỗi nhóm trang cần đúng quyền xem tương ứng (backend vẫn kiểm tra lại ở từng API)
           {
@@ -57,6 +54,16 @@ const router = createBrowserRouter([
             children: [
               { path: 'tickets', ...lazyPage(() => import('./pages/TicketsPage'), 'TicketsPage') },
               { path: 'tickets/:id', ...lazyPage(() => import('./pages/TicketDetailPage'), 'TicketDetailPage') },
+            ],
+          },
+          {
+            element: (
+              <ProtectedRoute
+                anyPermission={[PERM.statsView, PERM.ticketView, PERM.projectView]}
+              />
+            ),
+            children: [
+              { path: 'reviews', ...lazyPage(() => import('./pages/ReviewsPage'), 'ReviewsPage') },
             ],
           },
           {
@@ -89,18 +96,28 @@ const router = createBrowserRouter([
           },
           {
             path: 'staff',
-            element: <ProtectedRoute anyPermission={[PERM.staffManage]} />,
+            element: (
+              <ProtectedRoute
+                anyPermission={[
+                  PERM.staffView,
+                  PERM.staffManage,
+                  PERM.kpiViewAll,
+                  PERM.presenceViewAll,
+                  PERM.staffResetPassword,
+                ]}
+              />
+            ),
             children: [
               { index: true, ...lazyPage(() => import('./pages/StaffPage'), 'StaffPage') },
               { path: ':id', ...lazyPage(() => import('./pages/StaffDetailsPage'), 'StaffDetailsPage') },
             ],
           },
-          { path: '*', element: <Navigate to="/dashboard" replace /> },
+          { path: '*', element: <HomeRedirect /> },
         ],
       },
     ],
   },
-  { path: '*', element: <Navigate to="/dashboard" replace /> },
+  { path: '*', element: <Navigate to="/" replace /> },
 ])
 
 createRoot(document.getElementById('root')!).render(

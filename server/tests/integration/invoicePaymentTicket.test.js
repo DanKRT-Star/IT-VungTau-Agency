@@ -709,11 +709,11 @@ describe('Portal Invoices & INVOICE_PAYMENT Ticket API', () => {
       403
     )
 
-    // LOW ticketRoutes: user chỉ có ticket.view + ticket.view_all + invoice.update_payment + project.view_all vẫn duyệt được INVOICE_PAYMENT
+    // LOW ticketRoutes: user chỉ có ticket.view + ticket.view_all + invoice.update_payment + finance.view_all vẫn duyệt được INVOICE_PAYMENT
     const approver = await loginAs('dev')
     await User.updateOne(
       { _id: approver.user._id },
-      { $set: { permissions: ['ticket.view', 'ticket.view_all', 'invoice.update_payment', 'project.view_all'] } }
+      { $set: { permissions: ['ticket.view', 'ticket.view_all', 'invoice.update_payment', 'finance.view_all'] } }
     )
     const { invoice: routeInv } = await createProjectAndInvoice({
       customer: customerA,

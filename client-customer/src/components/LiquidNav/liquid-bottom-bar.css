@@ -21,7 +21,7 @@
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: color-mix(in srgb, var(--t-canvas) 35%, transparent);
+  background: color-mix(in srgb, var(--t-overlay) 45%, transparent);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   opacity: 0;
@@ -66,8 +66,8 @@
   height: min(74dvh, 520px);
 }
 
-:is(:root[data-theme='dark'], .dark) .liquid-bottom-bar {
-  /* Dark mode: kính sáng nhẹ kiểu frosted glass để nổi khỏi nền tối */
+:is(:root[data-theme='dark'], :root[data-theme='glass'], .dark) .liquid-bottom-bar {
+  /* Dark / Glass mode: kính sáng nhẹ kiểu frosted glass để nổi khỏi nền tối */
   --glass-bg-top: color-mix(in srgb, var(--t-fg) 18%, transparent);
   --glass-bg-bottom: color-mix(in srgb, var(--t-fg) 10%, transparent);
   --glass-rim-top: rgba(255, 255, 255, 0.42);
@@ -78,7 +78,7 @@
   --composer-field-border: color-mix(in srgb, var(--t-line-strong) 80%, transparent);
 }
 
-:is(:root[data-theme='dark'], .dark) .liquid-bottom-bar__search-surface {
+:is(:root[data-theme='dark'], :root[data-theme='glass'], .dark) .liquid-bottom-bar__search-surface {
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--t-surface) 92%, transparent) 0%,

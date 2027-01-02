@@ -1,6 +1,7 @@
 import { Eye, Layers, MessageSquarePlus, Search, UserCog } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Reveal } from '../components/Reveal'
 import { ProfileChangeModal } from '../components/Ticket/ProfileChangeModal'
 import { ServiceTicketRequestModal } from '../components/Ticket/ServiceTicketRequestModal'
 import { SupportTicketModal } from '../components/Ticket/SupportTicketModal'
@@ -71,7 +72,8 @@ export function TicketsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="surface flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
+      <Reveal>
+        <div className="surface flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold text-fg">Yêu cầu &amp; Ticket hỗ trợ</h1>
           <p className="mt-1 text-sm text-fg-muted">
@@ -107,9 +109,11 @@ export function TicketsPage() {
             <span>Gửi yêu cầu mới</span>
           </button>
         </div>
-      </div>
+        </div>
+      </Reveal>
 
-      <div className="surface p-4">
+      <Reveal delay={60}>
+        <div className="surface p-4">
         <form onSubmit={handleSearch} className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search
@@ -165,7 +169,8 @@ export function TicketsPage() {
             Tìm kiếm
           </button>
         </form>
-      </div>
+        </div>
+      </Reveal>
 
       {error && (
         <div role="alert" className="alert-error">
@@ -174,17 +179,37 @@ export function TicketsPage() {
       )}
 
       {loading ? (
-        <div className="surface p-8 text-center text-sm text-fg-muted">Đang tải dữ liệu...</div>
+        <div className="space-y-3" role="status" aria-label="Đang tải danh sách yêu cầu">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="surface flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+            >
+              <div className="flex-1 space-y-2">
+                <div className="flex gap-2">
+                  <div className="shimmer h-4 w-24 rounded" />
+                  <div className="shimmer h-4 w-20 rounded-full" />
+                  <div className="shimmer h-4 w-20 rounded-full" />
+                </div>
+                <div className="shimmer h-5 w-60 rounded" />
+                <div className="shimmer h-3.5 w-48 rounded" />
+              </div>
+              <div className="shimmer h-8 w-28 shrink-0 rounded-lg" />
+            </div>
+          ))}
+        </div>
       ) : tickets.length === 0 ? (
         <div className="surface p-10 text-center">
           <p className="text-sm text-fg-muted">Bạn chưa có yêu cầu nào.</p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {tickets.map((ticket) => (
+        <Reveal delay={100}>
+          <div className="space-y-3">
+          {tickets.map((ticket, idx) => (
             <div
               key={ticket._id}
-              className="surface flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+              style={{ '--i': Math.min(idx, 10) } as CSSProperties}
+              className="surface row-in flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
             >
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -234,7 +259,8 @@ export function TicketsPage() {
               </button>
             </div>
           )}
-        </div>
+          </div>
+        </Reveal>
       )}
 
       {showProfileModal && customer && (

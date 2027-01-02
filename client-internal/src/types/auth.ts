@@ -11,6 +11,10 @@ export interface PermissionDef {
   description?: string
   /** Quyền "đặc tính" (người này LÀ ai): admin không tự có */
   trait?: boolean
+  /** Quyền nền tảng sẽ tự được tick kèm (và bỏ kèm khi bỏ quyền nền tảng) */
+  requires?: PermissionKey[]
+  /** Quyền gợi ý nên tick thêm để dùng đầy đủ 100% tính năng */
+  recommends?: PermissionKey[]
 }
 
 export interface PermissionGroup {

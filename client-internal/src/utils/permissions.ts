@@ -39,6 +39,7 @@ export const PERM = {
   invoiceView: 'invoice.view',
   invoiceUpdatePayment: 'invoice.update_payment',
   statsView: 'stats.view',
+  financeViewAll: 'finance.view_all',
   ticketView: 'ticket.view',
   ticketCreate: 'ticket.create',
   ticketManage: 'ticket.manage',

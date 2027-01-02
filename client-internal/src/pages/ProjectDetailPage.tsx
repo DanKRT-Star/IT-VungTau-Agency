@@ -5,6 +5,7 @@ import { Reveal } from '../components/Animation/Reveal'
 import { AddServiceItemsModal } from '../components/Project/AddServiceItemsModal'
 import { CancelSelectedItemsModal } from '../components/Project/CancelSelectedItemsModal'
 import { ProjectEditModal } from '../components/Project/ProjectEditModal'
+import { ProjectHandoverCard } from '../components/Project/ProjectHandoverCard'
 import { ProjectHistorySection } from '../components/Project/ProjectHistorySection'
 import { ProjectMemberView } from '../components/Project/ProjectMemberView'
 import { ProjectOverviewCard } from '../components/Project/ProjectOverviewCard'
@@ -251,6 +252,15 @@ export function ProjectDetailPage() {
 
       <Reveal>
         <ProjectOverviewCard project={project} />
+      </Reveal>
+
+      <Reveal>
+        <ProjectHandoverCard
+          key={`${project._id}-${project.handover?.acceptanceStatus || 'NONE'}-${project.handover?.deliveredAt || ''}`}
+          project={project}
+          canEdit={canEdit}
+          onUpdated={() => void fetchProjectById(project._id)}
+        />
       </Reveal>
 
       <Reveal>

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Reveal } from '../components/Animation/Reveal'
+import { ThemeSettingsCard } from '../components/Settings/ThemeSettingsCard'
 import { StaffKpiSection } from '../components/Staff/StaffKpiSection'
 import { Badge } from '../components/ui/Badge'
 import { InfoCard } from '../components/ui/InfoCard'
@@ -123,9 +124,18 @@ export function PersonalPage() {
     <div className="min-w-0 space-y-5">
       <Reveal>
         {!user ? (
-          <div className="surface p-5">
-            <h1 className="text-lg font-semibold tracking-tight text-fg">Thông tin cá nhân</h1>
-            <p className="mt-4 text-sm text-fg-muted">Đang tải...</p>
+          <div className="surface space-y-4 p-5" role="status" aria-label="Đang tải thông tin cá nhân">
+            <div className="flex items-center gap-3">
+              <div className="shimmer size-12 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <div className="shimmer h-4 w-40 rounded" />
+                <div className="shimmer h-3 w-24 rounded" />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="shimmer h-10 rounded-lg" />
+              <div className="shimmer h-10 rounded-lg" />
+            </div>
           </div>
         ) : (
           <InfoCard
@@ -183,6 +193,10 @@ export function PersonalPage() {
           />
         </Reveal>
       )}
+
+      <Reveal delay={60}>
+        <ThemeSettingsCard />
+      </Reveal>
 
       <Reveal delay={80}>
         <section className="surface space-y-4 p-5">

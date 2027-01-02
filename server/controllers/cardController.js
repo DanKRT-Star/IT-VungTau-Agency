@@ -13,6 +13,7 @@ import { serializeCard, serializeComment } from '#domain/card.js'
 import { sanitizeDescription } from '#utils/richText.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { isManagerRole } from '#domain/workspaceAccess.js'
+import { isAdminUser } from '#domain/financeRules.js'
 import { isDateInLockedKpiMonth } from '#services/kpiLockService.js'
 import { sameId } from '#utils/ids.js'
 import { emitWorkspaceEvent } from '#modules/realtime/socketHub.js'
@@ -339,7 +340,7 @@ const updateCard = handle(async (req, res) => {
   // Thẻ đã hoàn thành (hoặc bị tạm gỡ khỏi cột done nhưng còn previousCompletion): đổi ước lượng / deadline sẽ làm đổi KPI quá khứ
   const locked =
     Boolean(card.completedAt || card.previousCompletion?.completedAt) &&
-    req.workspaceAccess.role !== 'ADMIN'
+    !isAdminUser(req.user)
   const lockedMessage = 'Thẻ đã hoàn thành, chỉ quản trị viên được đổi deadline và ước lượng'
 
   if (Object.hasOwn(body, 'title')) {
@@ -473,7 +474,7 @@ const moveCard = handle(async (req, res) => {
   const workspaceId = req.workspaceAccess.workspaceId
   const board = await ensureBoard(workspaceId, req.user?._id)
   const isManager = isManagerRole(req.workspaceAccess.role)
-  const isAdmin = req.workspaceAccess.role === 'ADMIN'
+  const isAdmin = isAdminUser(req.user)
   const moveReason =
     typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
   const now = new Date()
@@ -822,7 +823,7 @@ const updateCardTask = handle(async (req, res) => {
     if (
       task.isDone &&
       !body.isDone &&
-      req.workspaceAccess.role !== 'ADMIN' &&
+      !isAdminUser(req.user) &&
       (await isDateInLockedKpiMonth(task.completedAt))
     ) {
       return fail(

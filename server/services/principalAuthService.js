@@ -106,7 +106,7 @@ const readOtp = (value) => String(value ?? '').trim()
 const loadAccountByUsername = (Model, username, principalType) => {
   const query = Model.findOne({ username }).select('+hashedPassword')
   if (principalType === 'customer') {
-    return query.populate('supportStaffIds', 'displayName role phone email')
+    return query.populate('supportStaffIds', 'displayName role phone email permissions isActive')
   }
   return query
 }
@@ -114,7 +114,7 @@ const loadAccountByUsername = (Model, username, principalType) => {
 const loadAccountById = (Model, id, principalType, { withPassword = false } = {}) => {
   const query = Model.findById(id).select(withPassword ? '+hashedPassword' : '-hashedPassword')
   if (principalType === 'customer') {
-    query.populate('supportStaffIds', 'displayName role phone email')
+    query.populate('supportStaffIds', 'displayName role phone email permissions isActive')
   }
   return query
 }

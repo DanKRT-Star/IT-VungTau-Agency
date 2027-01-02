@@ -1,0 +1,128 @@
+/* ============================================================
+   SHIMMER SKELETON & LOADING
+   ============================================================ */
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--t-subtle) 0%,
+    var(--t-hover) 50%,
+    var(--t-subtle) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.45s ease-in-out infinite;
+}
+
+:root[data-theme='glass'] .shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  background-size: 200% 100%;
+}
+
+/* ============================================================
+   ANIMATION REVEAL & MOTION (đồng bộ với client-internal)
+   Biến: --d (delay của Reveal), --i (thứ tự phần tử)
+   ============================================================ */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms),
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms);
+}
+.reveal[data-seen='true'] {
+  opacity: 1;
+  transform: none;
+}
+
+.row-in {
+  animation: row-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--d, 0ms) + 90ms + var(--i, 0) * 55ms);
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.grow-x {
+  transform-origin: left center;
+  animation: grow-x 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--d, 0ms) + 220ms + var(--i, 0) * 60ms);
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Trong khối .reveal chưa cuộn tới: giữ trạng thái chờ */
+.reveal:not([data-seen='true']) :is(.row-in, .grow-x) {
+  animation: none;
+  opacity: 0;
+}
+.reveal:not([data-seen='true']) .grow-x {
+  transform: scaleX(0);
+}
+
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-backdrop-animate {
+  animation: modalBackdropIn 180ms ease-out both;
+}
+
+.modal-panel-animate {
+  animation: modalPanelIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal,
+  .row-in,
+  .grow-x {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  .modal-backdrop-animate,
+  .modal-panel-animate,
+  .shimmer,
+  .animate-spin,
+  .animate-ping {
+    animation: none !important;
+  }
+}

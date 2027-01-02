@@ -127,6 +127,29 @@ const statusChangeSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const handoverSchema = new mongoose.Schema(
+  {
+    summary: { type: String, default: '', trim: true, maxlength: 2000 },
+    liveUrl: { type: String, default: '', trim: true, maxlength: 500 },
+    previewUrl: { type: String, default: '', trim: true, maxlength: 500 },
+    docsUrl: { type: String, default: '', trim: true, maxlength: 500 },
+    publicProgressEnabled: { type: Boolean, default: true },
+    deliveredAt: { type: Date, default: null },
+    deliveredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    deliveredByName: { type: String, default: '', trim: true, maxlength: 150 },
+    acceptanceStatus: {
+      type: String,
+      enum: ['NONE', 'AWAITING_ACCEPTANCE', 'ACCEPTED', 'REVISION_REQUESTED'],
+      default: 'NONE',
+    },
+    acceptedAt: { type: Date, default: null },
+    revisionNote: { type: String, default: '', trim: true, maxlength: 1000 },
+    revisionRequestedAt: { type: Date, default: null },
+    revisionTicketId: { type: mongoose.Schema.Types.ObjectId, ref: 'Ticket', default: null },
+  },
+  { _id: false }
+)
+
 const projectSchema = new mongoose.Schema(
   {
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
@@ -151,6 +174,7 @@ const projectSchema = new mongoose.Schema(
     statusHistory: { type: [statusChangeSchema], default: [] },
     // Dự án đang PAUSED do hệ thống (gói hết hạn), để biết có được tự bật lại không
     autoPaused: { type: Boolean, default: false },
+    handover: { type: handoverSchema, default: () => ({}) },
     serviceItems: [projectServiceItemSchema],
     financialEvents: { type: [financialEventSchema], default: [] },
     archivedAt: { type: Date, default: null },

@@ -6,28 +6,30 @@ import './index.css'
 import App from './App'
 import { ProtectedCustomerRoute } from './components/ProtectedCustomerRoute'
 import { RouteError } from './components/RouteError'
-import { getSavedTheme, type Theme } from './utils/theme'
+import { LoadingState } from './components/LoadingState'
+import { getSavedTheme, initTheme } from './utils/theme'
 
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const ServicesPage = lazy(() => import('./pages/ServicesPage'))
+const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage'))
 const InvoicesPage = lazy(() => import('./pages/InvoicesPage'))
 const TicketsPage = lazy(() => import('./pages/TicketsPage'))
 const TicketDetailPage = lazy(() => import('./pages/TicketDetailPage'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'))
 
-document.documentElement.dataset.theme = getSavedTheme()
+initTheme()
 
-const PageFallback = () => (
-  <div className="p-6 text-center text-sm text-fg-muted">Đang tải trang...</div>
-)
+const PageFallback = () => <LoadingState variant="screen" label="Đang tải trang..." />
 
 const withSuspense = (node: React.ReactNode) => (
   <Suspense fallback={<PageFallback />}>{node}</Suspense>
 )
 
 export function ThemedToaster() {
-  const [theme, setTheme] = useState<Theme>(() => getSavedTheme())
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    getSavedTheme() === 'light' ? 'light' : 'dark'
+  )
   useEffect(() => {
     const observer = new MutationObserver(() => {
       const current = document.documentElement.dataset.theme
@@ -54,6 +56,7 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/services" replace /> },
           { path: 'services', element: withSuspense(<ServicesPage />) },
+          { path: 'services/:id', element: withSuspense(<ProjectDetailPage />) },
           { path: 'invoices', element: withSuspense(<InvoicesPage />) },
           { path: 'tickets', element: withSuspense(<TicketsPage />) },
           { path: 'tickets/:id', element: withSuspense(<TicketDetailPage />) },

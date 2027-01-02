@@ -2,9 +2,10 @@ import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
 import User from '../../models/User.js'
+import Customer from '../../models/Customer.js'
 import Session from '../../models/Session.js'
 import {
-    useTestDB, api, loginAs, createUser, signIn, expectStatus, PASSWORD,
+    useTestDB, api, loginAs, createUser, createCustomer, signIn, expectStatus, PASSWORD,
 } from '../setup/apiHelpers.js'
 
 const URL = '/api/v1/auth'
@@ -105,5 +106,31 @@ describe('Staff account & profile API', () => {
         expectStatus(await api().post(`${URL}/signin`).send({
             username: user.username, password: PASSWORD,
         }), 401)
+    })
+
+    it('guards permission changes instead of role title for assigned customer support staff', async () => {
+        const lead = await createUser('pm')
+        const support = await createUser('sales')
+        await createCustomer({ supportStaffIds: [lead._id, support._id] })
+
+        // Đổi chức danh role nhưng giữ nguyên quyền -> được phép
+        expectStatus(await admin.patch(`${URL}/users/${lead._id}`, { role: 'dev' }), 200)
+        // Gỡ project.lead (từ pm -> null hoặc sales) khi đang phụ trách khách hàng -> 409
+        expectStatus(
+            await admin.patch(`${URL}/users/${lead._id}`, { permissions: ['customer.view'] }),
+            409
+        )
+        // Gỡ customer.view của nhân viên hỗ trợ đang phụ trách khách hàng -> 409
+        expectStatus(
+            await admin.patch(`${URL}/users/${support._id}`, { permissions: ['ticket.view'] }),
+            409
+        )
+        // Thêm project.lead cho nhân viên hỗ trợ đang phụ trách khách hàng (đổi nhóm sales -> pm) -> 409
+        expectStatus(
+            await admin.patch(`${URL}/users/${support._id}`, {
+                permissions: [...support.permissions, 'project.lead'],
+            }),
+            409
+        )
     })
 })

@@ -1,5 +1,6 @@
 import { Info, Plus as IconPlus, Trash2, X as IconX } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { usePermissions } from '../../hooks/usePermissions'
 import { ticketService } from '../../services/ticketService'
 import { useCustomerStore } from '../../stores/useCustomerStore'
 import { useProjectStore } from '../../stores/useProjectStore'
@@ -80,6 +81,13 @@ const fromCustomer = (customer: Customer): ProfileFormState => ({
 })
 
 export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }: Props) {
+  const {
+    canViewCustomers,
+    canViewProjects,
+    canViewServices,
+    canViewVendors,
+    canViewSupporters,
+  } = usePermissions()
   const { customers, fetchCustomers } = useCustomerStore()
   const { projects, fetchProjects } = useProjectStore()
   const { services, fetchServices } = useServiceStore()
@@ -175,11 +183,28 @@ export function TicketCreateModal({ onClose, onCreated, defaultCustomerId = '' }
 
   useEffect(() => {
     clearError()
-    if (customers.length === 0) void fetchCustomers()
-    if (projects.length === 0) void fetchProjects()
-    if (services.length === 0) void fetchServices()
-    if (vendors.length === 0) void fetchVendorsAndSupporters()
-  }, [clearError, customers.length, fetchCustomers, projects.length, fetchProjects, services.length, fetchServices, vendors.length, fetchVendorsAndSupporters])
+    if (canViewCustomers && customers.length === 0) void fetchCustomers()
+    if (canViewProjects && projects.length === 0) void fetchProjects()
+    if (canViewServices && services.length === 0) void fetchServices()
+    if (canViewVendors && canViewSupporters && vendors.length === 0) {
+      void fetchVendorsAndSupporters()
+    }
+  }, [
+    clearError,
+    canViewCustomers,
+    canViewProjects,
+    canViewServices,
+    canViewVendors,
+    canViewSupporters,
+    customers.length,
+    fetchCustomers,
+    projects.length,
+    fetchProjects,
+    services.length,
+    fetchServices,
+    vendors.length,
+    fetchVendorsAndSupporters,
+  ])
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c._id === customerId) ?? null,

@@ -1,6 +1,8 @@
 import { AlertTriangle, KeyRound, LogOut, ShieldCheck, ShieldOff, UserCog } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Reveal } from '../components/Reveal'
+import { ThemeSettingsCard } from '../components/ThemeSettingsCard'
 import { ProfileChangeModal } from '../components/Ticket/ProfileChangeModal'
 import { disconnectPortalSocket } from '../services/socketClient'
 import { usePortalAuthStore } from '../stores/usePortalAuthStore'
@@ -69,12 +71,15 @@ export function ChangePasswordPage() {
       return
     }
 
+    const wasMustChange = Boolean(customer?.mustChangePassword)
     const ok = await changePassword({ currentPassword, newPassword })
     if (ok) {
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
-      navigate('/services', { replace: true })
+      if (wasMustChange) {
+        navigate('/services', { replace: true })
+      }
     }
   }
 
@@ -141,7 +146,8 @@ export function ChangePasswordPage() {
         </div>
       )}
 
-      <div className="surface p-5">
+      <Reveal>
+        <div className="surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-lg font-semibold text-fg">Thông tin tài khoản khách hàng</h1>
           {customer && !customer.mustChangePassword && (
@@ -173,12 +179,25 @@ export function ChangePasswordPage() {
             )}
           </dl>
         ) : (
-          <p className="mt-3 text-sm text-fg-muted">Đang tải...</p>
+          <dl
+            className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            role="status"
+            aria-label="Đang tải thông tin tài khoản"
+          >
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="space-y-1.5">
+                <div className="shimmer h-3 w-20 rounded" />
+                <div className="shimmer h-4 w-36 rounded" />
+              </div>
+            ))}
+          </dl>
         )}
-      </div>
+        </div>
+      </Reveal>
 
       {customer && !customer.mustChangePassword && (
-        <section className="surface space-y-4 p-5">
+        <Reveal delay={50}>
+          <section className="surface space-y-4 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -275,7 +294,7 @@ export function ChangePasswordPage() {
                 <button
                   type="submit"
                   disabled={twoFactorSubmitting}
-                  className="btn bg-danger text-on-solid hover:bg-danger/90"
+                  className="btn bg-danger text-destructive-foreground hover:bg-danger/90"
                 >
                   {twoFactorSubmitting ? 'Đang xác nhận...' : 'Xác nhận tắt'}
                 </button>
@@ -294,10 +313,16 @@ export function ChangePasswordPage() {
               </div>
             </form>
           )}
-        </section>
+          </section>
+        </Reveal>
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="surface space-y-4 p-5">
+      <Reveal delay={90}>
+        <ThemeSettingsCard />
+      </Reveal>
+
+      <Reveal delay={130}>
+        <form onSubmit={(e) => void handleSubmit(e)} className="surface space-y-4 p-5">
         <div>
           <h2 className="text-base font-semibold text-fg">Đổi mật khẩu</h2>
           <p className="mt-1 text-sm text-fg-muted">
@@ -362,9 +387,11 @@ export function ChangePasswordPage() {
             <span>{loading ? 'Đang đổi...' : 'Đổi mật khẩu'}</span>
           </button>
         </div>
-      </form>
+        </form>
+      </Reveal>
 
-      <div className="surface flex flex-wrap items-center justify-between gap-3 p-5">
+      <Reveal delay={170}>
+        <div className="surface flex flex-wrap items-center justify-between gap-3 p-5">
         <div>
           <h2 className="text-base font-semibold text-fg">Đăng xuất</h2>
           <p className="mt-1 text-sm text-fg-muted">
@@ -380,7 +407,8 @@ export function ChangePasswordPage() {
           <LogOut className="size-4 shrink-0" aria-hidden />
           <span>{signingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}</span>
         </button>
-      </div>
+        </div>
+      </Reveal>
 
       {showProfileChange && customer && (
         <ProfileChangeModal

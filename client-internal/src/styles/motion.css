@@ -1,4 +1,33 @@
 /* ============================================================
+   SHIMMER SKELETON
+   ============================================================ */
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--t-subtle) 0%,
+    var(--t-hover) 50%,
+    var(--t-subtle) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.45s ease-in-out infinite;
+}
+
+:root[data-theme='glass'] .shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  background-size: 200% 100%;
+}
+
+/* ============================================================
    3. ANIMATION DASHBOARD
    Biến: --d (delay của Reveal), --i (thứ tự hàng, từ idx())
    ============================================================ */
@@ -110,7 +139,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop-animate,
-  .modal-panel-animate {
+  .modal-panel-animate,
+  .shimmer {
     animation: none;
   }
 }

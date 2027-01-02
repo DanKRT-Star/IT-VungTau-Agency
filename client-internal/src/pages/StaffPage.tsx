@@ -1,8 +1,9 @@
-import { Download as IconDownload } from 'lucide-react'
+import { Download as IconDownload, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { StaffTable } from '../components/Staff/StaffTable'
 import { StaffCreateModal } from '../components/Staff/StaffCreateModal'
 import { StaffEditModal } from '../components/Staff/StaffEditModal'
+import { KpiConfigModal } from '../components/Staff/KpiConfigModal'
 import { KpiExportModal } from '../components/Staff/KpiExportModal'
 import { StaffResetPasswordModal } from '../components/Staff/StaffResetPasswordModal'
 import { Reveal } from '../components/Animation/Reveal'
@@ -23,7 +24,7 @@ type RoleFilter = string // 'all' hoặc khóa role của một mẫu quyền
 export function StaffPage() {
   const token = useAuthStore((state) => state.accessToken)
   const currentUser = useAuthStore((state) => state.user)
-  const { canViewAllKpi, canManageStaff } = usePermissions()
+  const { canViewStaff, canViewAllKpi, canManageStaff } = usePermissions()
   const { presets } = useRolePresets()
   const {
     paginatedStaffAccounts: staff,
@@ -52,24 +53,31 @@ export function StaffPage() {
       : null
   )
   const [showExport, setShowExport] = useState(false)
+  const [showKpiConfig, setShowKpiConfig] = useState(false)
   const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all')
 
   useEffect(() => {
+    if (!canViewStaff) return
     void fetchStaffAccountsPage({
       page,
       pageSize: DEFAULT_PAGE_SIZE,
       ...(debouncedQuery ? { q: debouncedQuery } : {}),
       ...(roleFilter !== 'all' ? { role: roleFilter } : {}),
     })
-  }, [page, debouncedQuery, roleFilter, fetchStaffAccountsPage])
+  }, [canViewStaff, page, debouncedQuery, roleFilter, fetchStaffAccountsPage])
 
   // Đặt lại mật khẩu cần quyền riêng, không đụng tới chính mình và không vượt quyền của mình (backend kiểm tra lại)
   const canResetPassword = (user: StaffAccount) =>
     hasPermission(currentUser, PERM.staffResetPassword) && canManageStaffAccount(currentUser, user)
 
   const pageError =
-    error ?? (!token ? 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.' : null)
+    error ??
+    (!token
+      ? 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.'
+      : !canViewStaff
+        ? 'Tài khoản của bạn thiếu quyền "Xem danh sách nhân sự" nên chưa tải được danh sách.'
+        : null)
 
   const deactivateStaff = (user: StaffAccount) => {
     const confirmed = window.confirm(
@@ -127,13 +135,24 @@ export function StaffPage() {
           </div>
           <div className="flex shrink-0 gap-2">
             {canViewAllKpi && (
-              <button
-                type="button"
-                onClick={() => setShowExport(true)}
-                className="gap-1.5 btn btn-ghost h-10 px-4 py-2 text-sm" title={'Xuất báo cáo KPI'}>
-                <IconDownload className="size-4 shrink-0" aria-hidden />
-                <span className="max-sm:sr-only">Xuất báo cáo KPI</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowKpiConfig(true)}
+                  className="gap-1.5 btn btn-ghost h-10 px-4 py-2 text-sm"
+                  title="Trọng số KPI"
+                >
+                  <SlidersHorizontal className="size-4 shrink-0" aria-hidden />
+                  <span className="max-sm:sr-only">Trọng số KPI</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowExport(true)}
+                  className="gap-1.5 btn btn-ghost h-10 px-4 py-2 text-sm" title={'Xuất báo cáo KPI'}>
+                  <IconDownload className="size-4 shrink-0" aria-hidden />
+                  <span className="max-sm:sr-only">Xuất báo cáo KPI</span>
+                </button>
+              </>
             )}
             {canManageStaff && (
               <button
@@ -165,7 +184,7 @@ export function StaffPage() {
             }}
             onDeactivate={deactivateStaff}
             onActivate={activateStaff}
-            canManage={(user) => canManageStaffAccount(currentUser, user)}
+            canManage={(user) => canManageStaff && canManageStaffAccount(currentUser, user)}
             canResetPassword={canResetPassword}
             onResetPassword={(user) => {
               clearError()
@@ -189,6 +208,8 @@ export function StaffPage() {
       )}
 
       {showExport && <KpiExportModal onClose={() => setShowExport(false)} />}
+
+      {showKpiConfig && <KpiConfigModal onClose={() => setShowKpiConfig(false)} />}
 
       {editingUser && (
         <StaffEditModal

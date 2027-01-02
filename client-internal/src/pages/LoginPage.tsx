@@ -4,6 +4,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Reveal } from '../components/Animation/Reveal'
+import { getDefaultRouteForUser } from '../configs/nav'
 import { useAuthStore } from '../stores/useAuthStore'
 import { loginSchema } from '../schemas/forms'
 import Logo from '../assets/Logo.png'
@@ -45,7 +46,7 @@ function OtpStep() {
     e.preventDefault()
     if (code.length !== OTP_LENGTH || expired) return
     const ok = await verifyOtp(code)
-    if (ok) navigate('/dashboard', { replace: true })
+    if (ok) navigate(getDefaultRouteForUser(useAuthStore.getState().user), { replace: true })
     else setCode('')
   }
 
@@ -134,16 +135,18 @@ export function LoginPage() {
     clearError()
   }, [clearError])
 
-  if (user && accessToken) return <Navigate to="/dashboard" replace />
+  if (user && accessToken) return <Navigate to={getDefaultRouteForUser(user)} replace />
 
   const submitLogin = async ({ username, password }: LoginFormValues) => {
     const result = await signIn(username, password)
-    if (result === 'done') navigate('/dashboard', { replace: true })
+    if (result === 'done') {
+      navigate(getDefaultRouteForUser(useAuthStore.getState().user), { replace: true })
+    }
     // result === 'otp': store đã có pendingOtp, giao diện tự chuyển sang bước nhập OTP
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-success p-4">
+    <div className="login-screen relative flex min-h-screen items-center justify-center bg-success p-4">
       <Reveal className="relative z-10 w-full max-w-sm">
         <div className="surface space-y-5 p-7 shadow-2xl shadow-overlay/30 backdrop-blur-md">
           <div className="space-y-1.5 text-center">

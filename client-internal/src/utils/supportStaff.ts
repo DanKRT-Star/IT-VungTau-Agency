@@ -12,8 +12,8 @@ export const getCustomerSupportStaff = (customer: Customer) => {
     (item): item is SupportStaff => typeof item === 'object' && item !== null
   )
   return {
-    pm: list.find((s) => s.role === 'pm') ?? null,
-    sales: list.find((s) => s.role === 'sales') ?? null,
+    pm: list.find((s) => (s.supportRole ?? s.role) === 'pm') ?? null,
+    sales: list.find((s) => (s.supportRole ?? s.role) === 'sales') ?? null,
   }
 }
 

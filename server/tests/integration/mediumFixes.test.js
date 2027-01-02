@@ -288,12 +288,13 @@ describe('Medium audit fixes regression suite (Groups A, B, C)', () => {
   })
 
   it('Group C: enforces KPI_ROLES on /me/kpi, clears VIEWER assignments, redacts/handles circular audit details, validates schemas, and strips all=true on portal tickets', async () => {
-    // 1. User sales có quyền kpi.view_own gọi /me/kpi -> 400
+    // 1. User sales có quyền kpi.view_own gọi /me/kpi -> KPI theo nhóm quyền (schemaVersion 2)
     const salesKpi = await loginAs('sales', { permissions: ['kpi.view_own'] })
-    expectStatus(
+    const salesKpiBody = expectStatus(
       await salesKpi.get('/api/v1/auth/me/kpi?from=2026-01-01T00:00:00.000Z&to=2026-01-31T23:59:59.999Z'),
-      400
-    )
+      200
+    ).data
+    assert.equal(salesKpiBody.schemaVersion, 2)
 
     // 2. Hạ vai trò MEMBER -> VIEWER tự gỡ khỏi assignees & open tasks
     const ws = expectStatus(await pm.post('/api/v1/workspace', { name: 'WS Viewer' }), 201).data

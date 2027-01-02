@@ -17,7 +17,7 @@ import ChatMessage from './ChatMessage.js'
 import { toChatMessageDto, toPortalChatMessageDto } from './chatDto.js'
 
 export const MAX_CHAT_MESSAGE_LENGTH = 2000
-export const SUPPORT_POPULATE = 'displayName username role phone email'
+export const SUPPORT_POPULATE = 'displayName username role phone email permissions isActive'
 
 const httpError = (statusCode, message) => {
   const err = new Error(message)
@@ -236,27 +236,34 @@ export const sendChatMessage = async ({ conversationId, principal, rawBody }) =>
     senderId: principal.type === 'customer' ? String(principal.id) : null,
   }
   emitToRoom(principalRoom('customer', customer._id), 'chat:updated', updatePayload)
+  const activeSupportStaff = (customer.supportStaffIds || []).filter((staff) =>
+    staff && typeof staff === 'object' && 'isActive' in staff
+      ? staff.isActive !== false && hasPermission(staff, 'customer.view')
+      : true
+  )
   const staffUpdatePayload = { ...updatePayload, senderId: String(principal.id) }
-  for (const staff of customer.supportStaffIds || []) {
+  for (const staff of activeSupportStaff) {
     emitToRoom(principalRoom('user', staff._id ?? staff), 'chat:updated', staffUpdatePayload)
   }
 
   if (principal.type === 'customer') {
-    await notifyUsers(customer.supportStaffIds || [], {
+    await notifyUsers(activeSupportStaff, {
       type: 'CHAT_MESSAGE',
       title: `Tin nhắn mới từ ${customer.fullName}`,
       body: sanitized.value,
       link: `/chat?customerId=${customer._id}`,
     })
   } else {
-    await notifyCustomer(customer._id, {
-      type: 'CHAT_MESSAGE',
-      title: `${principal.displayName} đã nhắn tin`,
-      body: sanitized.value,
-      link: '/chat',
-    })
+    if (customer.portalEnabled !== false) {
+      await notifyCustomer(customer._id, {
+        type: 'CHAT_MESSAGE',
+        title: `${principal.displayName} đã nhắn tin`,
+        body: sanitized.value,
+        link: '/chat',
+      })
+    }
     await notifyUsers(
-      customer.supportStaffIds || [],
+      activeSupportStaff,
       {
         type: 'CHAT_MESSAGE',
         title: `${principal.displayName} nhắn trong nhóm ${customer.fullName}`,

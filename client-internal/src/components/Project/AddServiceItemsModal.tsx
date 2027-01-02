@@ -1,6 +1,7 @@
 import { X as IconX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useDraftItems } from '../../hooks/useDraftItems'
+import { usePermissions } from '../../hooks/usePermissions'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import { useServiceStore } from '../../stores/useServiceStore'
@@ -24,14 +25,25 @@ interface Props {
 
 export function AddServiceItemsModal({ project, initialTicketId, onClose }: Props) {
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  const { canViewServices, canViewVendors, canViewSupporters } = usePermissions()
   const { services, fetchServices } = useServiceStore()
   const { vendors, fetchVendorsAndSupporters } = useVendorStore()
   const { addServiceItems, loading } = useProjectStore()
 
   useEffect(() => {
-    if (services.length === 0) void fetchServices()
-    if (vendors.length === 0) void fetchVendorsAndSupporters()
-  }, [services.length, vendors.length, fetchServices, fetchVendorsAndSupporters])
+    if (canViewServices && services.length === 0) void fetchServices()
+    if (canViewVendors && canViewSupporters && vendors.length === 0) {
+      void fetchVendorsAndSupporters()
+    }
+  }, [
+    canViewServices,
+    canViewVendors,
+    canViewSupporters,
+    services.length,
+    vendors.length,
+    fetchServices,
+    fetchVendorsAndSupporters,
+  ])
 
   const { items, setItems, vendorOf, isAdded, addPackage, updateItem, removeItem } = useDraftItems()
   const [reason, setReason] = useState('')

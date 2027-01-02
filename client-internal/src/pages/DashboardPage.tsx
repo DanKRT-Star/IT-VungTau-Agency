@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useState } from 'react'
 import { usePermissions } from '../hooks/usePermissions'
+import { useAuthStore } from '../stores/useAuthStore'
 import { getRangeKey, useStatsStore } from '../stores/useStatsStore'
 import type { StatsGroupBy, StatsQuery } from '../types/stats'
+import { hasPermission, PERM } from '../utils/permissions'
 import {
+  DashboardBreakdowns,
   DashboardSkeleton,
   DateRangePicker,
   Empty,
+  GreetingCard,
   KpiGrid,
+  MyKpiPanel,
   PackagesCard,
+  PersonalOverview,
   ServicesCard,
   TimelineChart,
   TopCustomersCard,
   UpcomingRenewalsCard,
   VendorsCard,
+  CustomerReviewsCard,
   describeRange,
   groupByFits,
   resolveRange,
@@ -24,7 +31,17 @@ import {
 } from '../components/Dashboard'
 
 export function DashboardPage() {
-  const { canViewStats: allowed } = usePermissions()
+  const {
+    canViewStats,
+    canViewInvoices,
+    canViewServices,
+    canViewCustomers,
+    canViewVendors,
+    canViewProjects,
+  } = usePermissions()
+  const allowed = canViewStats && canViewInvoices
+  const user = useAuthStore((s) => s.user)
+  const canViewOwnKpi = hasPermission(user, PERM.kpiViewOwn)
 
   const [preset, setPreset] = useState<RangePreset>('12m')
   const [custom, setCustom] = useState<CustomRange>({ from: '', to: '' })
@@ -80,36 +97,37 @@ export function DashboardPage() {
   }
 
   if (!allowed) {
-    return (
-      <div className="rounded-2xl border border-line bg-surface/80 p-8 text-center text-sm text-fg-soft">
-        Trang thống kê chỉ dành cho Admin và Kĩ thuật phụ trách.
-      </div>
-    )
+    return <PersonalOverview />
   }
 
   return (
     <div className="min-w-0 space-y-5 sm:space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-            Thống kê kinh doanh
-          </h1>
-          <p className="mt-1 max-w-xl text-sm">
-            Doanh thu thuần chưa VAT; giảm giá được phân bổ theo tỷ trọng hóa đơn.
-          </p>
-          {resolved && (
-            <p className="mt-1 text-xs">
-              Số liệu trong kỳ: {describeRange(resolved)}
-            </p>
-          )}
-        </div>
-        <DateRangePicker
-          preset={preset}
-          custom={custom}
-          onPresetChange={handlePresetChange}
-          onCustomChange={setCustom}
-        />
-      </div>
+      <GreetingCard
+        footer={
+          <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold tracking-tight text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.35)] sm:text-xl">
+                Thống kê kinh doanh
+              </h1>
+              <p className="mt-1 max-w-xl text-xs text-white/80 sm:text-sm">
+                Doanh thu thuần chưa VAT; giảm giá được phân bổ theo tỷ trọng hóa đơn.
+              </p>
+              {resolved && (
+                <p className="mt-1 text-xs text-white/90">
+                  Số liệu trong kỳ: {describeRange(resolved)}
+                </p>
+              )}
+            </div>
+            <DateRangePicker
+              tone="hero"
+              preset={preset}
+              custom={custom}
+              onPresetChange={handlePresetChange}
+              onCustomChange={setCustom}
+            />
+          </div>
+        }
+      />
 
       {!resolved && (
         <div className="surface">
@@ -141,17 +159,35 @@ export function DashboardPage() {
             onGroupByChange={setGroupByChoice}
           />
 
-          <div className="grid gap-5 lg:grid-cols-2">
-            <PackagesCard data={data} />
-            <TopCustomersCard data={data} />
-          </div>
+          <DashboardBreakdowns data={data} />
 
-          <ServicesCard data={data} />
+          {(canViewServices || canViewCustomers) && (
+            <div
+              className={`grid gap-5 ${
+                canViewServices && canViewCustomers ? 'lg:grid-cols-2' : ''
+              }`}
+            >
+              {canViewServices && <PackagesCard data={data} />}
+              {canViewCustomers && <TopCustomersCard data={data} />}
+            </div>
+          )}
 
-          <div className="grid gap-5 lg:grid-cols-2">
-            <VendorsCard data={data} />
-            <UpcomingRenewalsCard data={data} />
-          </div>
+          {canViewServices && <ServicesCard data={data} />}
+
+          {(canViewVendors || canViewProjects) && (
+            <div
+              className={`grid gap-5 ${
+                canViewVendors && canViewProjects ? 'lg:grid-cols-2' : ''
+              }`}
+            >
+              {canViewVendors && <VendorsCard data={data} />}
+              {canViewProjects && <UpcomingRenewalsCard data={data} />}
+            </div>
+          )}
+
+          <CustomerReviewsCard reviews={data.reviews} />
+
+          {canViewOwnKpi && <MyKpiPanel title="KPI cá nhân của tôi" />}
         </div>
       )}
     </div>

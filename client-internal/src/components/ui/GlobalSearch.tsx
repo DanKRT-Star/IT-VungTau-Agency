@@ -151,9 +151,9 @@ export function GlobalSearchPanel({ onClose, liquid = false }: GlobalSearchPanel
     items.push({
       id: 'action:toggle-theme',
       group: 'Thao tác nhanh',
-      label: theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối',
+      label: theme === 'light' ? 'Chuyển sang giao diện tối' : 'Chuyển sang giao diện sáng',
       subtitle: 'Đổi màu nền toàn hệ thống',
-      icon: theme === 'dark' ? Sun : Moon,
+      icon: theme === 'light' ? Moon : Sun,
       onSelect: () => {
         toggleTheme()
         onClose()
@@ -501,7 +501,7 @@ export function GlobalSearch() {
             role="dialog"
             aria-modal="true"
             aria-label="Tìm kiếm nhanh"
-            className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/75 px-4 pt-16 pb-6 backdrop-blur-sm sm:pt-24"
+            className="fixed inset-0 z-50 flex items-start justify-center bg-overlay/65 px-4 pt-16 pb-6 backdrop-blur-sm sm:pt-24"
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) closePalette()
             }}
@@ -509,7 +509,7 @@ export function GlobalSearch() {
             <div
               ref={dialogRef}
               tabIndex={-1}
-              className="surface flex max-h-[min(75dvh,560px)] w-full max-w-xl flex-col overflow-hidden border-line-strong shadow-2xl"
+              className="modal-panel surface flex max-h-[min(75dvh,560px)] w-full max-w-xl flex-col overflow-hidden border-line-strong shadow-2xl"
             >
               <GlobalSearchPanel onClose={closePalette} />
             </div>

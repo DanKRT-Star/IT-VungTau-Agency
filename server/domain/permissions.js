@@ -10,7 +10,13 @@
 //
 // File này không import gì khác để model và middleware dùng chung mà không bị import vòng.
 
-const action = (key, label, description) => ({ key, label, description })
+const action = (key, label, description, meta = {}) => ({
+  key,
+  label,
+  description,
+  ...(meta.requires?.length ? { requires: meta.requires } : {}),
+  ...(meta.recommends?.length ? { recommends: meta.recommends } : {}),
+})
 const trait = (key, label, description) => ({ key, label, description, trait: true })
 
 export const PERMISSION_GROUPS = [
@@ -22,15 +28,19 @@ export const PERMISSION_GROUPS = [
       action(
         'staff.manage',
         'Tạo / sửa / vô hiệu hóa tài khoản',
-        'Chỉ cấp được những quyền mà chính mình đang có và không sửa được tài khoản có quyền cao hơn mình.'
+        'Chỉ cấp được những quyền mà chính mình đang có và không sửa được tài khoản có quyền cao hơn mình.',
+        { requires: ['staff.view'] }
       ),
       action(
         'staff.reset_password',
         'Đặt lại mật khẩu nhân sự',
-        'Đặt mật khẩu mới cho nhân sự (không cần mật khẩu cũ) và đăng xuất mọi thiết bị của họ. Không áp dụng cho tài khoản có quyền cao hơn mình.'
+        'Đặt mật khẩu mới cho nhân sự (không cần mật khẩu cũ) và đăng xuất mọi thiết bị của họ. Không áp dụng cho tài khoản có quyền cao hơn mình.',
+        { requires: ['staff.view'] }
       ),
-      action('kpi.view_all', 'Xem & xuất KPI của mọi nhân sự'),
-      action('presence.view_all', 'Xem lịch sử hiện diện của nhân sự'),
+      action('kpi.view_all', 'Xem & xuất KPI của mọi nhân sự', undefined, { requires: ['staff.view'] }),
+      action('presence.view_all', 'Xem lịch sử hiện diện của nhân sự', undefined, {
+        requires: ['staff.view'],
+      }),
     ],
   },
   {
@@ -46,13 +56,22 @@ export const PERMISSION_GROUPS = [
     label: 'Khách hàng',
     permissions: [
       action('customer.view', 'Xem khách hàng'),
-      action('customer.manage', 'Tạo / sửa khách hàng'),
-      action('customer.delete', 'Xóa khách hàng'),
-      action('customer.view_all', 'Xem mọi khách hàng', 'Không có quyền này thì chỉ thấy khách hàng được gán phụ trách.'),
+      action('customer.manage', 'Tạo / sửa khách hàng', undefined, {
+        requires: ['customer.view'],
+        recommends: ['customer.view_all'],
+      }),
+      action('customer.delete', 'Xóa khách hàng', undefined, {
+        requires: ['customer.view'],
+        recommends: ['customer.view_all'],
+      }),
+      action('customer.view_all', 'Xem mọi khách hàng', 'Không có quyền này thì chỉ thấy khách hàng được gán phụ trách.', {
+        requires: ['customer.view'],
+      }),
       action(
         'customer.account_manage',
         'Quản lý tài khoản cổng khách hàng',
-        'Cấp tài khoản đăng nhập cổng khách hàng, đặt lại mật khẩu và khóa / mở khóa tài khoản.'
+        'Cấp tài khoản đăng nhập cổng khách hàng, đặt lại mật khẩu và khóa / mở khóa tài khoản.',
+        { requires: ['customer.view'] }
       ),
     ],
   },
@@ -61,13 +80,30 @@ export const PERMISSION_GROUPS = [
     label: 'Dự án',
     permissions: [
       action('project.view', 'Xem danh sách dự án'),
-      action('project.create', 'Tạo dự án'),
-      action('project.manage', 'Sửa dự án, trạng thái, hạn, dịch vụ, gia hạn', 'Áp dụng cho dự án mình làm Lead, hoặc mọi dự án nếu có quyền "Xem mọi dự án".'),
-      action('project.delete', 'Xóa dự án'),
-      action('project.reopen', 'Mở lại dự án đã hoàn thành / hủy'),
-      action('project.run_reminders', 'Chạy thủ công nhắc hạn dịch vụ'),
-      action('project.view_all', 'Xem mọi dự án, hóa đơn, thống kê', 'Không có quyền này thì chỉ thấy dự án / hóa đơn / thống kê của dự án mình làm Lead.'),
-      action('project.assign_lead', 'Chọn / đổi người phụ trách (Lead) dự án'),
+      action('project.create', 'Tạo dự án', undefined, {
+        requires: ['project.view'],
+        recommends: ['customer.view', 'service.view', 'vendor.view'],
+      }),
+      action('project.manage', 'Sửa dự án, trạng thái, hạn, dịch vụ, gia hạn', 'Áp dụng cho dự án mình làm Lead, hoặc mọi dự án nếu có quyền "Xem mọi dự án".', {
+        requires: ['project.view'],
+        recommends: ['customer.view', 'service.view', 'vendor.view', 'project.view_all'],
+      }),
+      action('project.delete', 'Xóa dự án', undefined, {
+        requires: ['project.view'],
+        recommends: ['project.view_all'],
+      }),
+      action('project.reopen', 'Mở lại dự án đã hoàn thành / hủy', undefined, {
+        requires: ['project.view'],
+      }),
+      action('project.run_reminders', 'Chạy thủ công nhắc hạn dịch vụ', undefined, {
+        requires: ['project.view'],
+      }),
+      action('project.view_all', 'Xem mọi dự án', 'Không có quyền này thì chỉ thấy dự án mình làm Lead.', {
+        requires: ['project.view'],
+      }),
+      action('project.assign_lead', 'Chọn / đổi người phụ trách (Lead) dự án', undefined, {
+        requires: ['project.view', 'staff.view'],
+      }),
       trait('project.lead', 'Có thể làm Lead dự án / workspace', 'Xuất hiện trong danh sách chọn Lead.'),
     ],
   },
@@ -75,7 +111,9 @@ export const PERMISSION_GROUPS = [
     key: 'workspace',
     label: 'Workspace & chỉ tiêu',
     permissions: [
-      action('workspace.manage', 'Quản lý workspace, bảng công việc, thành viên', 'Áp dụng cho workspace mình làm Lead, hoặc mọi workspace nếu có quyền "Toàn quyền mọi workspace".'),
+      action('workspace.manage', 'Quản lý workspace, bảng công việc, thành viên', 'Áp dụng cho workspace mình làm Lead, hoặc mọi workspace nếu có quyền "Toàn quyền mọi workspace".', {
+        recommends: ['project.view', 'staff.view'],
+      }),
       action('workspace.access_all', 'Toàn quyền trên mọi workspace', 'Không cần là thành viên; kéo thẻ tự do như quản trị viên.'),
       action('target.manage', 'Tạo / sửa / xóa chỉ tiêu'),
     ],
@@ -85,23 +123,49 @@ export const PERMISSION_GROUPS = [
     label: 'Dịch vụ & đối tác',
     permissions: [
       action('service.view', 'Xem dịch vụ'),
-      action('service.manage', 'Tạo / sửa dịch vụ và gói'),
-      action('service.delete', 'Xóa dịch vụ và gói'),
+      action('service.manage', 'Tạo / sửa dịch vụ và gói', undefined, { requires: ['service.view'] }),
+      action('service.delete', 'Xóa dịch vụ và gói', undefined, { requires: ['service.view'] }),
       action('vendor.view', 'Xem nhà cung cấp'),
-      action('vendor.manage', 'Tạo / sửa nhà cung cấp'),
-      action('vendor.delete', 'Xóa nhà cung cấp'),
+      action('vendor.manage', 'Tạo / sửa nhà cung cấp', undefined, {
+        requires: ['vendor.view'],
+        recommends: ['supporter.view'],
+      }),
+      action('vendor.delete', 'Xóa nhà cung cấp', undefined, { requires: ['vendor.view'] }),
       action('supporter.view', 'Xem người hỗ trợ của nhà cung cấp'),
-      action('supporter.manage', 'Tạo / sửa người hỗ trợ của nhà cung cấp'),
-      action('supporter.delete', 'Xóa người hỗ trợ của nhà cung cấp'),
+      action('supporter.manage', 'Tạo / sửa người hỗ trợ của nhà cung cấp', undefined, {
+        requires: ['supporter.view'],
+      }),
+      action('supporter.delete', 'Xóa người hỗ trợ của nhà cung cấp', undefined, {
+        requires: ['supporter.view'],
+      }),
     ],
   },
   {
     key: 'finance',
     label: 'Tài chính',
     permissions: [
-      action('invoice.view', 'Xem hóa đơn'),
-      action('invoice.update_payment', 'Cập nhật trạng thái thanh toán hóa đơn'),
-      action('stats.view', 'Xem thống kê tổng quan'),
+      action('invoice.view', 'Xem hóa đơn', undefined, { recommends: ['finance.view_all'] }),
+      action('invoice.update_payment', 'Cập nhật trạng thái thanh toán hóa đơn', undefined, {
+        requires: ['invoice.view'],
+        recommends: ['finance.view_all', 'ticket.view'],
+      }),
+      action('stats.view', 'Xem thống kê tổng quan', undefined, {
+        requires: ['invoice.view'],
+        recommends: [
+          'finance.view_all',
+          'ticket.view',
+          'service.view',
+          'customer.view',
+          'vendor.view',
+          'project.view',
+        ],
+      }),
+      action(
+        'finance.view_all',
+        'Xem toàn bộ hóa đơn & thống kê',
+        'Không có quyền này thì chỉ thấy hóa đơn, giao dịch SePay và thống kê của dự án mình làm Lead.',
+        { requires: ['invoice.view'] }
+      ),
     ],
   },
   {
@@ -116,27 +180,35 @@ export const PERMISSION_GROUPS = [
       action(
         'ticket.create',
         'Tạo ticket thay khách hàng',
-        'Tạo ticket hộ khách hàng khi khách gọi điện hoặc nhắn tin.'
+        'Tạo ticket hộ khách hàng khi khách gọi điện hoặc nhắn tin.',
+        {
+          requires: ['ticket.view'],
+          recommends: ['customer.view', 'project.view', 'service.view', 'vendor.view'],
+        }
       ),
       action(
         'ticket.manage',
         'Xử lý & phản hồi ticket',
-        'Chuyển trạng thái xem xét / cần bổ sung, ghi chú nội bộ và trả lời khách hàng.'
+        'Chuyển trạng thái xem xét / cần bổ sung, ghi chú nội bộ và trả lời khách hàng.',
+        { requires: ['ticket.view'] }
       ),
       action(
         'ticket.approve_service',
         'Duyệt ticket dịch vụ',
-        'Duyệt hoặc từ chối ticket thêm, gia hạn, hủy gói của dự án mình phụ trách.'
+        'Duyệt hoặc từ chối ticket thêm, gia hạn, hủy gói của dự án mình phụ trách.',
+        { requires: ['ticket.view'], recommends: ['ticket.view_all'] }
       ),
       action(
         'ticket.approve_profile',
         'Duyệt ticket đổi thông tin / dự án',
-        'Duyệt hoặc từ chối yêu cầu đổi thông tin khách hàng và tạo dự án mới.'
+        'Duyệt hoặc từ chối yêu cầu đổi thông tin khách hàng và tạo dự án mới.',
+        { requires: ['ticket.view'] }
       ),
       action(
         'ticket.view_all',
         'Xem mọi ticket',
-        'Không có quyền này thì chỉ thấy ticket của khách hàng hoặc dự án mình phụ trách.'
+        'Không có quyền này thì chỉ thấy ticket của khách hàng hoặc dự án mình phụ trách.',
+        { requires: ['ticket.view'] }
       ),
     ],
   },

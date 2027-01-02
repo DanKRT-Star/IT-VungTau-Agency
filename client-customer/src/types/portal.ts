@@ -13,6 +13,7 @@ export interface SupportContact {
   _id: string
   displayName: string
   role: 'pm' | 'sales'
+  supportRole?: 'pm' | 'sales'
   phone?: string
   email?: string
 }
@@ -108,6 +109,49 @@ export interface PortalServiceItem {
   }
 }
 
+export type AcceptanceStatus =
+  | 'NONE'
+  | 'AWAITING_ACCEPTANCE'
+  | 'ACCEPTED'
+  | 'REVISION_REQUESTED'
+
+export interface PortalHandover {
+  summary: string
+  liveUrl: string
+  previewUrl: string
+  docsUrl: string
+  publicProgressEnabled: boolean
+  deliveredAt: string | null
+  deliveredByName: string
+  acceptanceStatus: AcceptanceStatus
+  acceptedAt: string | null
+  revisionNote: string
+  revisionRequestedAt: string | null
+  revisionTicketId: string | null
+}
+
+export interface PortalPublicProgress {
+  totalCards: number
+  doneCards: number
+  progressPct: number
+}
+
+export interface PortalReview {
+  _id: string
+  targetType: 'PROJECT' | 'TICKET'
+  targetId: string
+  targetName: string
+  resultRating: number
+  staffRating: number | null
+  primaryStaffName: string
+  supportStaffName: string
+  supportStaffRating: number | null
+  tags: string[]
+  comment: string
+  allowPublicQuote: boolean
+  createdAt: string
+}
+
 export interface PortalProject {
   _id: string
   projectName: string
@@ -121,8 +165,16 @@ export interface PortalProject {
     displayName: string
     phone?: string
   } | null
+  completedLead?: {
+    _id: string
+    displayName: string
+    phone?: string
+  } | null
   websiteDevFee: number
   discount: number
+  handover?: PortalHandover
+  publicProgress?: PortalPublicProgress | null
+  review?: PortalReview | null
   pricingSummary: {
     serviceSellingTotal: number
     serviceSellingExVat: number

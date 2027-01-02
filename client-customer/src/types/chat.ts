@@ -2,6 +2,7 @@ export interface ChatParticipant {
   _id: string
   displayName: string
   role: 'customer' | 'pm' | 'sales' | 'support' | 'admin'
+  supportRole?: 'pm' | 'sales'
 }
 
 export interface ChatReadReceipt {

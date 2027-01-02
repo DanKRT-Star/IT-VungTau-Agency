@@ -31,7 +31,12 @@ export function PriceListPage() {
   } = useServiceStore()
   const { vendors, fetchVendorsAndSupporters } = useVendorStore()
 
-  const { canManageServices: canEdit, canDeleteServices: canDelete } = usePermissions()
+  const {
+    canManageServices: canEdit,
+    canDeleteServices: canDelete,
+    canViewVendors,
+    canViewSupporters,
+  } = usePermissions()
   const showActions = canEdit || canDelete
 
   const { page, setPage, query, setQuery, debouncedQuery, submitSearch } = usePagedListState()
@@ -40,8 +45,10 @@ export function PriceListPage() {
 
   useEffect(() => {
     fetchServices()
-    fetchVendorsAndSupporters()
-  }, [fetchServices, fetchVendorsAndSupporters])
+    if (canViewVendors && canViewSupporters) {
+      fetchVendorsAndSupporters()
+    }
+  }, [fetchServices, fetchVendorsAndSupporters, canViewVendors, canViewSupporters])
 
   useEffect(() => {
     void fetchPackagesPage({
@@ -279,7 +286,7 @@ export function PriceListPage() {
               <Fragment key={service._id}>
                 <tr className="border-y border-primary/25 bg-primary/12">
                   <th
-                    colSpan={columns.length}
+                    colSpan={columns.length + 1}
                     scope="colgroup"
                     className="px-4 py-2.5 text-left text-xs font-semibold text-primary"
                   >

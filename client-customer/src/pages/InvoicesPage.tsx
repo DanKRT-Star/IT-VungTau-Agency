@@ -1,8 +1,9 @@
 import { CreditCard, ExternalLink, Eye, ReceiptText, Search } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { InvoiceDetailModal } from '../components/Invoice/InvoiceDetailModal'
 import { InvoiceQrPayModal } from '../components/Invoice/InvoiceQrPayModal'
+import { Reveal } from '../components/Reveal'
 import { portalInvoiceService } from '../services/portalInvoiceService'
 import { getPortalSocket } from '../services/socketClient'
 import {
@@ -113,15 +114,18 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
 
   return (
     <div className="space-y-5">
-      <div className="surface p-5">
-        <h1 className="text-xl font-semibold text-fg">Hóa đơn của tôi</h1>
-        <p className="mt-1 text-sm text-fg-muted">
-          Xem chi tiết các hóa đơn dịch vụ và gửi yêu cầu xác nhận thanh toán cho đội ngũ.
-        </p>
-      </div>
+      <Reveal>
+        <div className="surface p-5">
+          <h1 className="text-xl font-semibold text-fg">Hóa đơn của tôi</h1>
+          <p className="mt-1 text-sm text-fg-muted">
+            Xem chi tiết các hóa đơn dịch vụ và gửi yêu cầu xác nhận thanh toán cho đội ngũ.
+          </p>
+        </div>
+      </Reveal>
 
       {summary && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Reveal delay={50}>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="surface p-4">
             <div className="text-xs text-fg-muted">Tổng hóa đơn</div>
             <div className="mt-1 text-2xl font-semibold text-fg tabular-nums">
@@ -146,10 +150,12 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
               {summary.paidCount}
             </div>
           </div>
-        </div>
+            </div>
+        </Reveal>
       )}
 
-      <div className="surface p-4">
+      <Reveal delay={90}>
+        <div className="surface p-4">
         <form onSubmit={handleSearch} className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search
@@ -182,7 +188,8 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
             Tìm kiếm
           </button>
         </form>
-      </div>
+        </div>
+      </Reveal>
 
       {error && (
         <div role="alert" className="alert-error">
@@ -191,7 +198,27 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
       )}
 
       {loading ? (
-        <div className="surface p-8 text-center text-sm text-fg-muted">Đang tải dữ liệu...</div>
+        <div className="space-y-3" role="status" aria-label="Đang tải danh sách hóa đơn">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="surface flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center"
+            >
+              <div className="flex-1 space-y-2">
+                <div className="flex gap-2">
+                  <div className="shimmer h-4 w-32 rounded" />
+                  <div className="shimmer h-4 w-24 rounded-full" />
+                </div>
+                <div className="shimmer h-5 w-52 rounded" />
+                <div className="shimmer h-3.5 w-40 rounded" />
+              </div>
+              <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+                <div className="shimmer h-5 w-28 rounded" />
+                <div className="shimmer h-8 w-36 rounded-lg" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : invoices.length === 0 ? (
         <div className="surface flex flex-col items-center justify-center gap-2 p-10 text-center">
           <ReceiptText className="size-8 text-fg-muted" aria-hidden />
@@ -201,8 +228,9 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {invoices.map((invoice) => {
+        <Reveal delay={120}>
+          <div className="space-y-3">
+          {invoices.map((invoice, idx) => {
             const meta =
               PORTAL_INVOICE_STATUS_META[invoice.paymentStatus] ??
               PORTAL_INVOICE_STATUS_META.UNPAID
@@ -216,7 +244,8 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
             return (
               <div
                 key={invoice._id}
-                className="surface flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center"
+                style={{ '--i': Math.min(idx, 10) } as CSSProperties}
+                className="surface row-in flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -241,11 +270,14 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
                       </span>
                     )}
                     {invoice.pendingActionType && invoice.pendingActionApplied && (
-                      <span className="rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">
+                      <Link
+                        to="/services"
+                        className="rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success hover:underline"
+                      >
                         {invoice.pendingActionType === 'SERVICE_RENEW'
-                          ? 'Đã tự động gia hạn'
-                          : 'Đã tự động thêm gói'}
-                      </span>
+                          ? 'Đã tự động gia hạn · Xem dịch vụ →'
+                          : 'Đã tự động thêm gói · Xem dịch vụ →'}
+                      </Link>
                     )}
                     {invoice.pendingPaymentTicket && (
                       <Link
@@ -340,7 +372,8 @@ function InvoicesPageContent({ initialQuery }: { initialQuery: string }) {
               </button>
             </div>
           )}
-        </div>
+          </div>
+        </Reveal>
       )}
 
       {selectedInvoice && (

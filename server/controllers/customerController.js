@@ -18,9 +18,11 @@ import logger from '#utils/logger.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import { fail, ok, okPaged, okMessage } from '#utils/response.js'
 import {
-  SUPPORT_STAFF_ROLES,
+  formatCustomerSupportStaff,
+  getSupportStaffSlot,
   sameIdSet,
   toIdList,
+  toSupportStaffOption,
   validateSupportStaff,
 } from '#domain/supportStaff.js'
 import {
@@ -45,7 +47,7 @@ const CUSTOMER_AUDIT_FIELDS = CUSTOMER_PROFILE_FIELDS
 // Nhân viên phụ trách (1 PM + 1 kinh doanh), không nằm trong CUSTOMER_AUDIT_FIELDS vì là mảng id:
 // ghi riêng vào details.supportStaff của audit log
 const SUPPORT_FIELD = 'supportStaffIds'
-const SUPPORT_POPULATE = 'displayName username role phone email'
+const SUPPORT_POPULATE = 'displayName username role phone email permissions isActive'
 
 const canViewAllCustomers = (req) => hasPermission(req.user, 'customer.view_all')
 
@@ -93,7 +95,7 @@ const createCustomer = asyncHandler(async (req, res) => {
     },
   })
   await customer.populate(SUPPORT_FIELD, SUPPORT_POPULATE)
-  return ok(res, customer, StatusCodes.CREATED)
+  return ok(res, formatCustomerSupportStaff(customer), StatusCodes.CREATED)
 })
 
 const getCustomers = asyncHandler(async (req, res) => {
@@ -165,21 +167,29 @@ const getCustomers = asyncHandler(async (req, res) => {
     Customer.countDocuments(filter),
   ])
 
-  return okPaged(res, customers, buildPaginationMeta(paging, total))
+  return okPaged(
+    res,
+    customers.map(formatCustomerSupportStaff),
+    buildPaginationMeta(paging, total)
+  )
 })
 
-// Danh sách nhân viên có thể phụ trách khách hàng, tách sẵn theo vai trò (PM / kinh doanh).
-// Không đi qua /auth/users (chỉ admin + pm) nên nhân viên kinh doanh vẫn chọn được người phụ trách khi tạo khách hàng.
-// Chỉ trả thông tin tối thiểu để chọn, không có email / tên đăng nhập.
+// Danh sách nhân viên có thể phụ trách khách hàng, phân nhóm theo QUYỀN (project.lead / customer.view) thay vì role.
+// Không đi qua /auth/users nên nhân viên có quyền customer.view vẫn chọn được người phụ trách khi tạo khách hàng.
+// Chỉ trả thông tin tối thiểu để chọn, không lộ email / tên đăng nhập / danh sách permissions.
 const getSupportStaffOptions = asyncHandler(async (req, res) => {
-  const users = await User.find({ role: { $in: SUPPORT_STAFF_ROLES }, isActive: true })
-    .select('_id displayName role phone')
+  const users = await User.find({ role: { $ne: 'admin' }, isActive: true })
+    .select('_id displayName role phone permissions isActive')
     .sort({ displayName: 1 })
     .lean()
-  return ok(res, {
-    pm: users.filter((u) => u.role === 'pm'),
-    sales: users.filter((u) => u.role === 'sales'),
-  })
+  const pm = []
+  const sales = []
+  for (const user of users) {
+    const slot = getSupportStaffSlot(user)
+    if (slot === 'pm') pm.push(toSupportStaffOption(user))
+    else if (slot === 'sales') sales.push(toSupportStaffOption(user))
+  }
+  return ok(res, { pm, sales })
 })
 
 const getCustomerById = asyncHandler(async (req, res) => {
@@ -194,7 +204,7 @@ const getCustomerById = asyncHandler(async (req, res) => {
   if (!customer) {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy khách hàng')
   }
-  return ok(res, customer)
+  return ok(res, formatCustomerSupportStaff(customer))
 })
 
 export { applyCustomerSnapshotToInvoice, hasInvoiceCustomerFieldsChanged }
@@ -308,7 +318,7 @@ const updateCustomer = asyncHandler(async (req, res) => {
     }
   }
   await customer.populate(SUPPORT_FIELD, SUPPORT_POPULATE)
-  return ok(res, customer)
+  return ok(res, formatCustomerSupportStaff(customer))
 })
 
 const deleteCustomer = asyncHandler(async (req, res) => {

@@ -80,7 +80,7 @@ export const protectedCustomerRoute = async (req, res, next) => {
 
     const customer = await Customer.findById(decoded.customerId).populate(
       'supportStaffIds',
-      'displayName role phone email'
+      'displayName role phone email permissions isActive'
     )
     if (!customer || !customer.username) {
       return fail(res, StatusCodes.UNAUTHORIZED, 'Tài khoản khách hàng không tồn tại')

@@ -1,7 +1,23 @@
 import { StatusCodes } from 'http-status-codes'
 import Project from '#models/Project.js'
 import FinancialEvent from '#models/FinancialEvent.js'
+import Invoice from '#models/Invoice.js'
+import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
+import InvoiceSettlement from '#models/InvoiceSettlement.js'
+import { computeInvoiceBalance } from '#domain/invoiceBalance.js'
 import Service from '#models/Service.js'
+import Ticket from '#modules/ticket/Ticket.js'
+import CustomerReview from '#modules/review/CustomerReview.js'
+import { buildStaffTicketScopeFilter } from '#modules/ticket/ticketScope.js'
+import { buildStaffReviewScopeFilter } from '#modules/review/reviewService.js'
+import {
+  loadCustomerCountSnapshot,
+  loadInvoiceStats,
+  loadPersonalWorkspaceSnapshot,
+  loadProjectCountSnapshot,
+  loadReviewStats,
+  loadTicketStats,
+} from '#services/statsOverviewHelpers.js'
 import { addRecentPackageTransactions } from '#domain/packageStats.js'
 import { queryActiveEvents } from '#domain/ledger.js'
 import { fail, ok } from '#utils/response.js'
@@ -151,14 +167,19 @@ const getOverview = asyncHandler(async (req, res) => {
     )
   }
 
-  // Người có project.view_all xem toàn công ty; người khác chỉ xem dự án mình làm lead (không thấy số liệu của người khác)
-  const isAdmin = hasPermission(req.user, 'project.view_all')
-  const scope = isAdmin ? {} : { leadId: req.user._id }
+  // Người có finance.view_all xem tài chính toàn công ty; người khác chỉ xem dự án mình làm lead (không thấy số liệu của người khác)
+  const isFinanceViewAll = hasPermission(req.user, 'finance.view_all')
+  const isProjectViewAll = hasPermission(req.user, 'project.view_all')
+  const scope = isFinanceViewAll ? {} : { leadId: req.user._id }
+  const canViewInvoices = hasPermission(req.user, 'invoice.view')
+  const invoiceScope = canViewInvoices ? (isFinanceViewAll ? {} : { leadId: req.user._id }) : null
+  const canViewTickets = hasPermission(req.user, 'ticket.view')
+  const ticketScope = canViewTickets ? await buildStaffTicketScopeFilter(req.user) : null
   const sixMonthsAgo = new Date(now.getTime() - 183 * DAY_MS)
   const windowStart = new Date(Math.min(from.getTime(), sixMonthsAgo.getTime()))
   const windowEnd = new Date(Math.max(to.getTime(), now.getTime()))
 
-  const [rawEvents, liveProjects, services] = await Promise.all([
+  const [rawEvents, liveProjects, services, invoiceDocs, ticketAgg, reviewAgg] = await Promise.all([
     // Doanh thu / giá vốn / retention: hoàn toàn từ sổ cái bất biến (lọc supersedes bằng $lookup thay vì $nin toàn cục)
     queryActiveEvents({
       ...scope,
@@ -174,6 +195,70 @@ const getOverview = asyncHandler(async (req, res) => {
       .populate('serviceItems.vendorId', 'name')
       .lean(),
     Service.find().lean(),
+    invoiceScope
+      ? Invoice.find(invoiceScope).select('_id paymentStatus total issuedAt').lean()
+      : Promise.resolve([]),
+    ticketScope
+      ? Ticket.aggregate([
+          { $match: ticketScope },
+          {
+            $facet: {
+              openNow: [
+                { $match: { status: { $in: ['OPEN', 'IN_REVIEW', 'NEEDS_INFO', 'APPROVED'] } } },
+                { $group: { _id: '$status', count: { $sum: 1 } } },
+              ],
+              periodByStatus: [
+                { $match: { createdAt: { $gte: from, $lte: to } } },
+                { $group: { _id: '$status', count: { $sum: 1 } } },
+              ],
+              periodByType: [
+                { $match: { createdAt: { $gte: from, $lte: to } } },
+                { $group: { _id: '$type', count: { $sum: 1 } } },
+              ],
+            },
+          },
+        ])
+      : Promise.resolve([]),
+    CustomerReview.aggregate([
+      {
+        $match: isProjectViewAll
+          ? {}
+          : { $or: [{ primaryStaffId: req.user._id }, { supportStaffId: req.user._id }] },
+      },
+      {
+        $facet: {
+          inPeriod: [
+            { $match: { createdAt: { $gte: from, $lte: to } } },
+            {
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                avgResultRating: { $avg: '$resultRating' },
+                avgStaffRating: { $avg: '$staffRating' },
+                lowCount: { $sum: { $cond: ['$flaggedLow', 1, 0] } },
+              },
+            },
+          ],
+          lowAllTime: [
+            { $match: { flaggedLow: true } },
+            { $count: 'count' },
+          ],
+          distributionInPeriod: [
+            { $match: { createdAt: { $gte: from, $lte: to } } },
+            { $group: { _id: '$resultRating', count: { $sum: 1 } } },
+          ],
+          staffDistributionInPeriod: [
+            {
+              $match: {
+                createdAt: { $gte: from, $lte: to },
+                staffRating: { $gte: 1, $lte: 5 },
+              },
+            },
+            { $group: { _id: '$staffRating', count: { $sum: 1 } } },
+          ],
+        },
+      },
+    ]),
   ])
   const events = await FinancialEvent.populate(rawEvents, [
     { path: 'customerId', select: 'fullName' },
@@ -220,6 +305,7 @@ const getOverview = asyncHandler(async (req, res) => {
       revenue: 0,
       cost: 0,
       running: 0,
+      mrr: 0,
       due: 0,
       renewed: 0,
       churned: 0,
@@ -392,6 +478,7 @@ const getOverview = asyncHandler(async (req, res) => {
       }
 
       mrr += monthlyMrr
+      service.mrr += monthlyMrr
       const days = (new Date(item.endDate) - now) / DAY_MS
       const duration = num(latestRenewal?.duration || item.duration || 1)
       // Dự báo lần gia hạn tới: hệ thống sẽ tính theo giá hiện hành trong danh mục (xem pickRenewalPricing)
@@ -437,6 +524,7 @@ const getOverview = asyncHandler(async (req, res) => {
       revenue: round(service.revenue),
       cost: round(service.cost),
       profit: round(service.revenue - service.cost),
+      mrr: round(service.mrr),
       marginPct: margin(service.revenue, service.cost),
       renewalRatePct: rate(service.renewed, service.due),
       churnRatePct: rate(service.churned, service.due),
@@ -507,9 +595,224 @@ const getOverview = asyncHandler(async (req, res) => {
 
   const grossProfit = totals.web - totals.webCost + (totals.serviceRevenue - totals.serviceCost)
 
+  const totalRunningServices = serviceRows.reduce((sum, service) => sum + num(service.running), 0)
+  const serviceUsage = serviceRows
+    .filter((service) => service.running > 0)
+    .map((service) => ({
+      id: service.id,
+      name: service.name,
+      running: service.running,
+      sharePct: rate(service.running, totalRunningServices),
+    }))
+    .sort((a, b) => b.running - a.running || a.name.localeCompare(b.name, 'vi'))
+
+  const paidInvoiceIds = invoiceDocs
+    .filter((inv) => inv.paymentStatus === 'PAID')
+    .map((inv) => inv._id)
+  const [invAdjustments, invSettlements] =
+    paidInvoiceIds.length > 0
+      ? await Promise.all([
+          InvoiceAdjustment.find({ invoiceId: { $in: paidInvoiceIds } })
+            .select('invoiceId issuedAt after.total delta.total paymentStatus')
+            .lean(),
+          InvoiceSettlement.find({ invoiceId: { $in: paidInvoiceIds } })
+            .select('invoiceId amount')
+            .lean(),
+        ])
+      : [[], []]
+
+  const groupByInv = (docs) => {
+    const map = new Map()
+    for (const doc of docs) {
+      const key = String(doc.invoiceId)
+      if (!map.has(key)) map.set(key, [])
+      map.get(key).push(doc)
+    }
+    return map
+  }
+  const adjByInv = groupByInv(invAdjustments)
+  const settByInv = groupByInv(invSettlements)
+
+  const paidPeriod = { count: 0, amount: 0, collectible: 0, cappedForRate: 0 }
+  const unpaidPeriod = { count: 0, amount: 0 }
+  const draftPeriod = { count: 0, amount: 0 }
+  const voidPeriod = { count: 0, amount: 0 }
+  const unpaidNow = { count: 0, amount: 0 }
+  const draftNow = { count: 0, amount: 0 }
+  const adjustmentDueNow = { count: 0, amount: 0 }
+  const refundDueNow = { count: 0, amount: 0 }
+
+  for (const inv of invoiceDocs) {
+    const invTotal = num(inv.total)
+    const inPeriodFlag = inv.issuedAt ? inRange(new Date(inv.issuedAt), from, to) : false
+
+    if (inv.paymentStatus === 'PAID') {
+      const key = String(inv._id)
+      const adjs = adjByInv.get(key) || []
+      const setts = settByInv.get(key) || []
+      const ordered = [...adjs].sort(
+        (a, b) =>
+          new Date(a.issuedAt) - new Date(b.issuedAt) || String(a._id).localeCompare(String(b._id))
+      )
+      const latestTotal = ordered.length ? num(ordered[ordered.length - 1].after?.total) : invTotal
+      const balance = computeInvoiceBalance({ invoice: inv, adjustments: adjs, settlements: setts }) ?? 0
+      const collected = latestTotal - balance
+
+      if (balance > 0) {
+        adjustmentDueNow.count += 1
+        adjustmentDueNow.amount += balance
+      } else if (balance < 0) {
+        refundDueNow.count += 1
+        refundDueNow.amount += Math.abs(balance)
+      }
+      if (inPeriodFlag) {
+        paidPeriod.count += 1
+        paidPeriod.amount += collected
+        paidPeriod.collectible += latestTotal
+        paidPeriod.cappedForRate += Math.min(collected, latestTotal)
+      }
+    } else if (inv.paymentStatus === 'UNPAID') {
+      unpaidNow.count += 1
+      unpaidNow.amount += invTotal
+      if (inPeriodFlag) {
+        unpaidPeriod.count += 1
+        unpaidPeriod.amount += invTotal
+      }
+    } else if (inv.paymentStatus === 'DRAFT') {
+      draftNow.count += 1
+      draftNow.amount += invTotal
+      if (inPeriodFlag) {
+        draftPeriod.count += 1
+        draftPeriod.amount += invTotal
+      }
+    } else if (inv.paymentStatus === 'VOID' && inPeriodFlag) {
+      voidPeriod.count += 1
+      voidPeriod.amount += invTotal
+    }
+  }
+
+  const collectibleCount = paidPeriod.count + unpaidPeriod.count + draftPeriod.count
+  const collectibleAmount = paidPeriod.collectible + unpaidPeriod.amount + draftPeriod.amount
+
+  const invoiceStats = {
+    available: canViewInvoices,
+    outstandingNow: {
+      count: unpaidNow.count + draftNow.count + adjustmentDueNow.count,
+      amount: round(unpaidNow.amount + draftNow.amount + adjustmentDueNow.amount),
+      unpaidCount: unpaidNow.count,
+      unpaidAmount: round(unpaidNow.amount),
+      draftCount: draftNow.count,
+      draftAmount: round(draftNow.amount),
+      adjustmentDueCount: adjustmentDueNow.count,
+      adjustmentDueAmount: round(adjustmentDueNow.amount),
+      refundDueCount: refundDueNow.count,
+      refundDueAmount: round(refundDueNow.amount),
+    },
+    inPeriod: {
+      totalCount: collectibleCount + voidPeriod.count,
+      totalAmount: round(collectibleAmount + voidPeriod.amount),
+      collectibleCount,
+      collectibleAmount: round(collectibleAmount),
+      paidCount: paidPeriod.count,
+      paidAmount: round(paidPeriod.amount),
+      unpaidCount: unpaidPeriod.count,
+      unpaidAmount: round(unpaidPeriod.amount),
+      draftCount: draftPeriod.count,
+      draftAmount: round(draftPeriod.amount),
+      voidCount: voidPeriod.count,
+      voidAmount: round(voidPeriod.amount),
+      collectionRatePct: rate(paidPeriod.cappedForRate, collectibleAmount),
+    },
+  }
+
+  const toCountMap = (rows = []) => new Map(rows.map((row) => [row._id, num(row.count)]))
+  const ticketFacet = ticketAgg[0] || {}
+  const openMap = toCountMap(ticketFacet.openNow)
+  const ticketStatusMap = toCountMap(ticketFacet.periodByStatus)
+  const openCount = openMap.get('OPEN') || 0
+  const inReviewCount = openMap.get('IN_REVIEW') || 0
+  const needsInfoCount = openMap.get('NEEDS_INFO') || 0
+  const approvedCount = openMap.get('APPROVED') || 0
+  const periodByType = (ticketFacet.periodByType || [])
+    .map((row) => ({ type: row._id, count: num(row.count) }))
+    .filter((row) => row.type && row.count > 0)
+    .sort((a, b) => b.count - a.count)
+  const periodTotalTickets = periodByType.reduce((sum, row) => sum + row.count, 0)
+  const periodDoneTickets = ticketStatusMap.get('DONE') || 0
+  const periodRejectedTickets = ticketStatusMap.get('REJECTED') || 0
+  const periodCancelledTickets = ticketStatusMap.get('CANCELLED') || 0
+  const periodActiveTickets = Math.max(
+    0,
+    periodTotalTickets - periodDoneTickets - periodRejectedTickets - periodCancelledTickets
+  )
+
+  const ticketStats = {
+    available: canViewTickets,
+    openNow: {
+      total: openCount + inReviewCount + needsInfoCount + approvedCount,
+      open: openCount,
+      inReview: inReviewCount,
+      needsInfo: needsInfoCount,
+      approved: approvedCount,
+    },
+    inPeriod: {
+      total: periodTotalTickets,
+      active: periodActiveTickets,
+      done: periodDoneTickets,
+      rejected: periodRejectedTickets,
+      cancelled: periodCancelledTickets,
+      resolutionRatePct: rate(
+        periodDoneTickets,
+        periodDoneTickets + periodRejectedTickets + periodActiveTickets
+      ),
+      byType: periodByType,
+    },
+  }
+
+  const reviewFacet = reviewAgg[0] || {}
+  const revPeriod = reviewFacet.inPeriod?.[0] || {
+    total: 0,
+    avgResultRating: null,
+    avgStaffRating: null,
+    lowCount: 0,
+  }
+  const round1 = (val) =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.round(val * 10) / 10 : null
+  const buildRatingDistribution = (rows) => {
+    const map = new Map()
+    let total = 0
+    for (const row of rows || []) {
+      const rating = Number(row._id)
+      const count = Number(row.count || 0)
+      if (rating >= 1 && rating <= 5 && count > 0) {
+        map.set(rating, count)
+        total += count
+      }
+    }
+    return [5, 4, 3, 2, 1].map((rating) => {
+      const count = map.get(rating) || 0
+      return {
+        rating,
+        count,
+        sharePct: total > 0 ? Math.round((count / total) * 1000) / 10 : 0,
+      }
+    })
+  }
+  const reviewStats = {
+    inPeriod: {
+      total: Number(revPeriod.total || 0),
+      avgResultRating: round1(revPeriod.avgResultRating),
+      avgStaffRating: round1(revPeriod.avgStaffRating),
+      lowCount: Number(revPeriod.lowCount || 0),
+      ratingDistribution: buildRatingDistribution(reviewFacet.distributionInPeriod),
+      staffRatingDistribution: buildRatingDistribution(reviewFacet.staffDistributionInPeriod),
+    },
+    lowCountAllTime: Number(reviewFacet.lowAllTime?.[0]?.count || 0),
+  }
+
   return ok(res, {
     range: { from, to, groupBy },
-    scope: isAdmin ? 'ALL' : 'OWN_PROJECTS',
+    scope: isFinanceViewAll ? 'ALL' : 'OWN_PROJECTS',
     note: 'Doanh thu thuần và giá vốn chưa VAT; giảm giá phân bổ theo tỷ trọng hóa đơn.',
     summary: {
       revenue: round(totalRevenue),
@@ -545,14 +848,83 @@ const getOverview = asyncHandler(async (req, res) => {
     concentration: {
       top5SharePct: rate(top5Revenue, positiveCustomerTotal),
     },
+    serviceUsage,
+    invoices: invoiceStats,
+    tickets: ticketStats,
+    reviews: reviewStats,
     timeline,
     services: serviceRows,
     vendors: vendorRows,
     topCustomers: positiveCustomers.slice(0, 10),
     topPackages,
     // "Gói không phát sinh giao dịch" là số liệu toàn danh mục, chỉ admin có
-    deadPackages: isAdmin ? deadPackages : [],
+    deadPackages: isFinanceViewAll ? deadPackages : [],
   })
 })
 
-export { getOverview }
+// GET /api/v1/stats/my-overview
+// Dành cho mọi tài khoản nội bộ: chỉ trả số liệu theo đúng quyền được cấp, không bao giờ lộ doanh thu/lợi nhuận/MRR.
+const getMyOverview = asyncHandler(async (req, res) => {
+  const now = new Date()
+  const to = req.query.to ? new Date(req.query.to) : now
+  const vnNow = shift(now)
+  const from = req.query.from
+    ? new Date(req.query.from)
+    : new Date(Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), 1) - VN_OFFSET_MS)
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Khoảng thời gian không hợp lệ')
+  }
+
+  const canViewStats = hasPermission(req.user, 'stats.view')
+  const canViewInvoices = hasPermission(req.user, 'invoice.view')
+  const canViewTickets = hasPermission(req.user, 'ticket.view')
+  const canViewProjects = hasPermission(req.user, 'project.view')
+  const canViewCustomers = hasPermission(req.user, 'customer.view')
+  const canViewOwnKpi = hasPermission(req.user, 'kpi.view_own')
+  const isProjectViewAll = hasPermission(req.user, 'project.view_all')
+  const isFinanceViewAll = hasPermission(req.user, 'finance.view_all')
+  const isCustomerViewAll = hasPermission(req.user, 'customer.view_all')
+
+  const invoiceScope = canViewInvoices ? (isFinanceViewAll ? {} : { leadId: req.user._id }) : null
+  const ticketScope = canViewTickets ? await buildStaffTicketScopeFilter(req.user) : null
+  const projectScope = canViewProjects
+    ? isProjectViewAll
+      ? { archivedAt: null }
+      : { leadId: req.user._id, archivedAt: null }
+    : null
+  const customerScope = canViewCustomers
+    ? isCustomerViewAll
+      ? {}
+      : { supportStaffIds: req.user._id }
+    : null
+  const reviewScope = buildStaffReviewScopeFilter(req.user)
+
+  const [workspace, tickets, invoices, projects, customers, reviews] = await Promise.all([
+    loadPersonalWorkspaceSnapshot(req.user._id, now),
+    loadTicketStats(ticketScope, canViewTickets, from, to),
+    loadInvoiceStats(invoiceScope, canViewInvoices, from, to),
+    loadProjectCountSnapshot(projectScope, canViewProjects, now),
+    loadCustomerCountSnapshot(customerScope, canViewCustomers),
+    loadReviewStats(reviewScope, from, to),
+  ])
+
+  return ok(res, {
+    range: { from, to },
+    capabilities: {
+      canViewStats,
+      canViewInvoices,
+      canViewTickets,
+      canViewProjects,
+      canViewCustomers,
+      canViewOwnKpi,
+    },
+    workspace,
+    tickets,
+    invoices,
+    projects,
+    customers,
+    reviews,
+  })
+})
+
+export { getOverview, getMyOverview }

@@ -1,11 +1,66 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   html { @apply font-sans; }
-  body { @apply bg-background text-foreground antialiased; }
+  body { @apply bg-background text-foreground antialiased; letter-spacing: var(--tracking-normal); }
   h1, h2, h3 { @apply font-heading tracking-tight; text-wrap: balance; }
   table { font-variant-numeric: tabular-nums; }
   button { cursor: pointer; }
-  input[type='checkbox'] { accent-color: var(--t-primary); cursor: pointer; }
+  input[type='checkbox'] {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 1.5px solid var(--t-checkbox-border, var(--t-line-strong));
+    border-radius: 2px;
+    background-color: transparent;
+    cursor: pointer;
+    vertical-align: middle;
+    transition: border-color 140ms ease, opacity 140ms ease;
+  }
+  input[type='checkbox']::before {
+    content: '';
+    width: 0.52rem;
+    height: 0.28rem;
+    border-left: 1.75px solid var(--t-primary-text, var(--t-primary));
+    border-bottom: 1.75px solid var(--t-primary-text, var(--t-primary));
+    transform: translateY(-0.07rem) rotate(-45deg) scale(0);
+    transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  input[type='checkbox']:hover:not(:disabled) {
+    border-color: var(--t-primary-text, var(--t-primary));
+  }
+  input[type='checkbox']:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--t-primary) 55%, transparent);
+    outline-offset: 2px;
+  }
+  input[type='checkbox']:checked,
+  input[type='checkbox']:indeterminate {
+    border-color: var(--t-primary-text, var(--t-primary));
+    background-color: transparent;
+  }
+  input[type='checkbox']:checked::before {
+    transform: translateY(-0.07rem) rotate(-45deg) scale(1);
+  }
+  input[type='checkbox']:indeterminate::before {
+    width: 0.5rem;
+    height: 0;
+    border-left: 0;
+    border-bottom: 1.75px solid var(--t-primary-text, var(--t-primary));
+    transform: none;
+  }
+  input[type='checkbox']:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  :root[data-theme='glass'] input[type='checkbox']:not(:checked):not(:indeterminate) {
+    border-color: rgba(255, 255, 255, 0.42);
+  }
+  :root[data-theme='glass'] input[type='checkbox']:hover:not(:disabled) {
+    border-color: var(--t-primary);
+  }
   @media print {
     @page {
       size: A4;

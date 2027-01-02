@@ -4,7 +4,7 @@ export type TargetCategory = 'CONTENT' | 'VIDEO' | 'SOCIAL' | 'SEO' | 'OTHER'
 export interface TargetAssigneeUser {
   _id: string
   displayName?: string
-  username: string
+  username?: string
   role?: string
 }
 

@@ -1,8 +1,9 @@
-import { Bell, CheckCheck, MessageCircle, ReceiptText, TicketCheck } from 'lucide-react'
+import { Bell, CheckCheck, MessageCircle, PackageCheck, ReceiptText, TicketCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { LoadingState } from '../LoadingState'
 import { portalNotificationService } from '../../services/notificationService'
 import { connectPortalSocket } from '../../services/socketClient'
 import { usePortalAuthStore } from '../../stores/usePortalAuthStore'
@@ -25,6 +26,9 @@ const renderTypeIcon = (type: NotificationType) => {
   }
   if (type === 'INVOICE_PAID') {
     return <ReceiptText className="size-4 text-success" aria-hidden />
+  }
+  if (type === 'PROJECT_HANDOVER') {
+    return <PackageCheck className="size-4 text-primary" aria-hidden />
   }
   return <TicketCheck className="size-4 text-warning" aria-hidden />
 }
@@ -247,7 +251,7 @@ export function NotificationBell() {
       >
         <Bell className="size-4" aria-hidden />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex min-w-4.5 items-center justify-center rounded-full bg-danger px-1 text-[10px] leading-4 font-semibold text-on-solid tabular-nums">
+          <span className="absolute -top-1 -right-1 flex min-w-4.5 items-center justify-center rounded-full bg-danger px-1 text-[10px] leading-4 font-semibold text-destructive-foreground tabular-nums">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -258,6 +262,7 @@ export function NotificationBell() {
           <div
             ref={panelRef}
             role="dialog"
+            data-glass-popover
             aria-label="Danh sách thông báo"
             style={{ top: panelPos.top, right: panelPos.right }}
             className="fixed z-50 flex max-h-[min(32rem,calc(100dvh-5.5rem))] w-[min(23rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-line-strong bg-surface shadow-xl shadow-overlay/25"
@@ -280,7 +285,7 @@ export function NotificationBell() {
 
             <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
               {loading && items.length === 0 ? (
-                <p className="p-6 text-center text-xs text-fg-muted">Đang tải thông báo...</p>
+                <LoadingState variant="inline" label="Đang tải thông báo..." className="py-8" />
               ) : items.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-1.5 p-8 text-center text-fg-muted">
                   <Bell className="size-6 opacity-50" aria-hidden />

@@ -76,7 +76,7 @@ const buildOptions = (
 ): Option[] => {
   const map = new Map<string, Option>()
   for (const s of currentStaff) {
-    if (s.role === role) {
+    if ((s.supportRole ?? s.role) === role) {
       map.set(s._id, { value: s._id, label: s.displayName, subLabel: s.phone ?? '' })
     }
   }

@@ -67,6 +67,7 @@ export function usePermissions() {
       canViewInvoices: has(PERM.invoiceView),
       canUpdatePayment: has(PERM.invoiceUpdatePayment),
       canViewStats: has(PERM.statsView),
+      canViewAllFinance: has(PERM.financeViewAll),
       canViewTickets: has(PERM.ticketView),
       canCreateTickets: has(PERM.ticketCreate),
       canManageTickets: has(PERM.ticketManage),

@@ -32,8 +32,10 @@ import {
   exportAllKpi,
   exportMyKpi,
   exportStaffKpi,
+  getKpiConfig,
   getMyKpi,
   getStaffKpi,
+  updateKpiConfig,
 } from '#controllers/staffKpiController.js'
 
 const router = Router()
@@ -60,6 +62,9 @@ router.get('/permissions', protectedRoute, apiLimiter, requirePermission('staff.
 router.post('/users', protectedRoute, apiLimiter, requirePermission('staff.manage'), createStaffAccount)
 // PM / kinh doanh cần xem danh sách nhân sự để chọn người phụ trách khách hàng
 router.get('/users', protectedRoute, apiLimiter, requirePermission('staff.view'), getStaffAccounts)
+// Cấu hình trọng số & ngưỡng KPI theo module quyền (chỉ admin được sửa)
+router.get('/kpi-config', protectedRoute, apiLimiter, requirePermission('kpi.view_all'), getKpiConfig)
+router.put('/kpi-config', protectedRoute, apiLimiter, requirePermission('kpi.view_all'), updateKpiConfig)
 // Đặt trước các route có :id để 'kpi' không bị hiểu là một id
 router.get('/users/kpi/export', protectedRoute, heavyLimiter, requirePermission('kpi.view_all'), exportAllKpi)
 router.post('/users/kpi/close', protectedRoute, heavyLimiter, requirePermission('kpi.view_all'), closeKpiMonth)

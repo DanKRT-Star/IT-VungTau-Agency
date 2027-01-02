@@ -101,8 +101,10 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
   const intentInFlightRef = useRef(false)
   const initialSettlementCountRef = useRef<number | null>(null)
 
+  const isVoidInvoice = invoice.paymentStatus === 'VOID'
   const [config, setConfig] = useState<PortalPaymentAvailability | null>(null)
-  const [configLoading, setConfigLoading] = useState(true)
+  const [configLoading, setConfigLoading] = useState(!isVoidInvoice)
+  const [configError, setConfigError] = useState<string | null>(null)
   const [tab, setTab] = useState<'auto' | 'static'>('auto')
   const [intent, setIntent] = useState<PortalPaymentIntent | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
@@ -124,7 +126,7 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
 
   // Ghi nhận số lần thu/hoàn ban đầu để kiểm tra thanh toán BALANCE chính xác
   useEffect(() => {
-    if (!isBalancePayment) return
+    if (!isBalancePayment || isVoidInvoice) return
     let active = true
     void portalInvoiceService
       .getInvoiceById(invoice._id)
@@ -135,7 +137,7 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
     return () => {
       active = false
     }
-  }, [invoice._id, isBalancePayment])
+  }, [invoice._id, isBalancePayment, isVoidInvoice])
 
   // Lazy load ảnh QR tĩnh khi chuyển sang tab static
   useEffect(() => {
@@ -188,9 +190,11 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
   }, [invoice._id])
 
   useEffect(() => {
+    if (isVoidInvoice) return
     let active = true
     const init = async () => {
       setConfigLoading(true)
+      setConfigError(null)
       try {
         const cfg = await portalInvoiceService.fetchPaymentConfig()
         if (!active) return
@@ -201,8 +205,9 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
         } else {
           setTab('static')
         }
-      } catch {
+      } catch (err) {
         if (!active) return
+        setConfigError(getApiErrorMessage(err, 'Không tải được thông tin thanh toán ngân hàng.'))
         setTab('static')
       } finally {
         if (active) setConfigLoading(false)
@@ -212,11 +217,11 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
     return () => {
       active = false
     }
-  }, [loadDynamicIntent])
+  }, [loadDynamicIntent, isVoidInvoice])
 
   // Lắng nghe xác nhận tự động qua Socket.io (kèm kiểm tra dự phòng mỗi 12 giây)
   useEffect(() => {
-    if (paidSuccess || pollingStoppedReason) return
+    if (isVoidInvoice || paidSuccess || pollingStoppedReason) return
     const socket = getPortalSocket()
     const expectedKind = isBalancePayment ? 'BALANCE' : 'INVOICE'
     const onInvoicePaid = (payload: {
@@ -245,8 +250,8 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
             const done = isBalancePayment
               ? detail.paymentStatus === 'PAID' &&
                 detail.balance <= 0 &&
-                initialSettlementCountRef.current !== null &&
-                detail.settlements.length > initialSettlementCountRef.current
+                (initialSettlementCountRef.current === null ||
+                  detail.settlements.length > initialSettlementCountRef.current)
               : detail.paymentStatus === 'PAID'
             if (done) {
               setPaidSuccess({ amount: expectedAmount })
@@ -267,7 +272,7 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
       socket.off('invoice:paid', onInvoicePaid)
       if (timer !== null) window.clearInterval(timer)
     }
-  }, [paidSuccess, pollingStoppedReason, invoice._id, expectedAmount, isBalancePayment, tab, intent, onPaid])
+  }, [isVoidInvoice, paidSuccess, pollingStoppedReason, invoice._id, expectedAmount, isBalancePayment, tab, intent, onPaid])
 
   const staticBank = useMemo(
     () =>
@@ -322,7 +327,18 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
       onClose={onClose}
       bodyClassName="space-y-4 p-5 sm:p-6"
     >
-      {paidSuccess ? (
+      {isVoidInvoice ? (
+        <div role="alert" className="alert-error space-y-3 py-5 text-center">
+          <p className="text-sm font-semibold">Hóa đơn này đã bị hủy</p>
+          <p className="text-xs text-fg-soft">
+            Vui lòng không chuyển khoản cho hóa đơn {invoice.invoiceNumber}. Nếu cần hỗ trợ, hãy
+            liên hệ đội ngũ qua mục Trao đổi.
+          </p>
+          <button type="button" onClick={onClose} className="btn btn-ghost">
+            Đóng
+          </button>
+        </div>
+      ) : paidSuccess ? (
         <div className="space-y-4 py-6 text-center">
           <CheckCircle2 className="mx-auto size-12 text-success" aria-hidden />
           <div>
@@ -439,6 +455,12 @@ export function InvoiceQrPayModal({ invoice, onClose, onTicketCreated, onPaid }:
             </div>
           ) : (
             <div className="space-y-4">
+              {configError && (
+                <div role="alert" className="alert-error py-2 text-xs">
+                  {configError}
+                </div>
+              )}
+
               {intentError && (
                 <div role="alert" className="alert-warning py-2 text-xs">
                   {intentError}

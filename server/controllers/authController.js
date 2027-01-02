@@ -22,6 +22,7 @@ import {
   hasPermission,
   normalizePermissions,
 } from '#domain/permissions.js'
+import { getSupportStaffSlot } from '#domain/supportStaff.js'
 import { principalTypeFilter, revokeSessions } from '#utils/sessions.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import {
@@ -321,8 +322,17 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
     const grant = canGrantPermissions(req.user, set.permissions)
     if (!grant.ok) return fail(res, StatusCodes.FORBIDDEN, grantDeniedMessage(grant.missing))
   }
-  // Gỡ quyền làm Lead của người đang phụ trách dự án sẽ để dự án mồ côi: chặn giống việc đổi role PM
-  if (set.permissions && hasPermission(user, 'project.lead') && !set.permissions.includes('project.lead')) {
+  // Kiểm tra dựa trên quyền thực tế (và mẫu role nếu tài khoản cũ chưa có mảng permissions):
+  // - Gỡ project.lead khi đang phụ trách dự án sẽ làm dự án mồ côi.
+  // - Gỡ quyền hoặc đổi nhóm phụ trách ('pm' <-> 'sales') khi đang phụ trách khách hàng sẽ làm sai cặp phụ trách.
+  const nextPermissionHolder = {
+    role: set.role ?? user.role,
+    permissions: set.permissions ?? user.permissions,
+    isActive: true,
+  }
+  const losesProjectLead =
+    hasPermission(user, 'project.lead') && !hasPermission(nextPermissionHolder, 'project.lead')
+  if (losesProjectLead) {
     const managedCount = await countManagedProjects(user._id)
     if (managedCount > 0) {
       return fail(
@@ -333,25 +343,19 @@ const updateStaffAccount = asyncHandler(async (req, res) => {
     }
   }
 
-  if (set.role && set.role !== user.role && user.role === 'pm') {
-    const managedCount = await countManagedProjects(user._id)
-    if (managedCount > 0) {
-      return fail(
-        res,
-        StatusCodes.CONFLICT,
-        `Không thể đổi vai trò: PM này đang phụ trách ${managedCount} dự án. Hãy chuyển người phụ trách sang PM khác trước.`
-      )
-    }
-  }
-
-  // PM / kinh doanh đang được gán phụ trách khách hàng thì không đổi sang vai trò khác (khách hàng sẽ thiếu người phụ trách)
-  if (set.role && set.role !== user.role && ['pm', 'sales'].includes(user.role)) {
+  const prevSupportSlot = getSupportStaffSlot({ ...user.toObject(), isActive: true })
+  const nextSupportSlot = getSupportStaffSlot(nextPermissionHolder)
+  if (prevSupportSlot && nextSupportSlot !== prevSupportSlot) {
     const assignedCount = await countAssignedCustomers(user._id)
     if (assignedCount > 0) {
+      const reason =
+        nextSupportSlot === null
+          ? 'Không thể gỡ quyền phụ trách khách hàng'
+          : 'Không thể thay đổi quyền làm đổi nhóm phụ trách khách hàng'
       return fail(
         res,
         StatusCodes.CONFLICT,
-        `Không thể đổi vai trò: nhân viên này đang phụ trách ${assignedCount} khách hàng. Hãy chuyển khách hàng sang người khác trước.`
+        `${reason}: nhân viên này đang phụ trách ${assignedCount} khách hàng. Hãy chuyển khách hàng sang người khác trước.`
       )
     }
   }

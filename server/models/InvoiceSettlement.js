@@ -17,6 +17,8 @@ const schema = new mongoose.Schema(
       },
     },
     note: { type: String, default: '', trim: true, maxlength: 500 },
+    // Thời điểm chuyển tiền / hoàn tiền thực tế (nếu khác lúc ghi nhận audit createdAt)
+    occurredAt: { type: Date, default: null },
     reversalOf: { type: mongoose.Schema.Types.ObjectId, ref: 'InvoiceSettlement', default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },

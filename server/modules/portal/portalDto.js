@@ -1,17 +1,19 @@
 import { toIdString } from '#utils/ids.js'
 import { pickRenewalPricing } from '#domain/renewalPricing.js'
-
-const STAFF_ROLES_VISIBLE_TO_CUSTOMER = new Set(['pm', 'sales'])
+import { getSupportStaffSlot } from '#domain/supportStaff.js'
 
 export const toPortalCustomer = (customer) => {
   if (!customer) return null
   const plain = typeof customer.toObject === 'function' ? customer.toObject() : customer
   const supportStaff = (plain.supportStaffIds || [])
-    .filter((staff) => staff && typeof staff === 'object' && STAFF_ROLES_VISIBLE_TO_CUSTOMER.has(staff.role))
-    .map((staff) => ({
+    .filter((staff) => staff && typeof staff === 'object')
+    .map((staff) => ({ staff, supportRole: getSupportStaffSlot(staff) }))
+    .filter(({ supportRole }) => supportRole !== null)
+    .map(({ staff, supportRole }) => ({
       _id: staff._id,
       displayName: staff.displayName,
-      role: staff.role,
+      role: supportRole,
+      supportRole,
       phone: staff.phone || '',
       email: staff.email || '',
     }))
@@ -98,13 +100,60 @@ export const toPortalServiceItemDto = (item, packagesByService = new Map()) => {
   }
 }
 
-export const toPortalProjectDto = (projectWithFinancials, packagesByService = new Map()) => {
+export const toPortalHandoverDto = (handover) => {
+  if (!handover) {
+    return {
+      summary: '',
+      liveUrl: '',
+      previewUrl: '',
+      docsUrl: '',
+      publicProgressEnabled: true,
+      deliveredAt: null,
+      deliveredByName: '',
+      acceptanceStatus: 'NONE',
+      acceptedAt: null,
+      revisionNote: '',
+      revisionRequestedAt: null,
+      revisionTicketId: null,
+    }
+  }
+  return {
+    summary: handover.summary || '',
+    liveUrl: handover.liveUrl || '',
+    previewUrl: handover.previewUrl || '',
+    docsUrl: handover.docsUrl || '',
+    publicProgressEnabled: handover.publicProgressEnabled !== false,
+    deliveredAt: handover.deliveredAt ?? null,
+    deliveredByName: handover.deliveredByName || '',
+    acceptanceStatus: handover.acceptanceStatus || 'NONE',
+    acceptedAt: handover.acceptedAt ?? null,
+    revisionNote: handover.revisionNote || '',
+    revisionRequestedAt: handover.revisionRequestedAt ?? null,
+    revisionTicketId: handover.revisionTicketId ?? null,
+  }
+}
+
+export const toPortalProjectDto = (
+  projectWithFinancials,
+  packagesByService = new Map(),
+  { publicProgress = null, review = null } = {}
+) => {
   const lead =
     projectWithFinancials.leadId && typeof projectWithFinancials.leadId === 'object'
       ? {
           _id: projectWithFinancials.leadId._id,
           displayName: projectWithFinancials.leadId.displayName,
           phone: projectWithFinancials.leadId.phone || '',
+        }
+      : null
+  const completedLead =
+    projectWithFinancials.completedLeadId &&
+    typeof projectWithFinancials.completedLeadId === 'object' &&
+    'displayName' in projectWithFinancials.completedLeadId
+      ? {
+          _id: projectWithFinancials.completedLeadId._id,
+          displayName: projectWithFinancials.completedLeadId.displayName,
+          phone: projectWithFinancials.completedLeadId.phone || '',
         }
       : null
 
@@ -119,8 +168,12 @@ export const toPortalProjectDto = (projectWithFinancials, packagesByService = ne
     createdAt: projectWithFinancials.createdAt,
     updatedAt: projectWithFinancials.updatedAt,
     lead,
+    completedLead,
     websiteDevFee: projectWithFinancials.websiteDevFee ?? 0,
     discount: projectWithFinancials.discount ?? 0,
+    handover: toPortalHandoverDto(projectWithFinancials.handover),
+    publicProgress: publicProgress ?? null,
+    review: review ?? null,
     pricingSummary: {
       serviceSellingTotal: fin.serviceSellingTotal ?? 0,
       serviceSellingExVat: fin.serviceSellingExVat ?? 0,

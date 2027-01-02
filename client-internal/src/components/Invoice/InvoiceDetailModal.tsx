@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { useDialogFocus } from '../../hooks/useDialogFocus'
+import { isTopDialog, useDialogFocus } from '../../hooks/useDialogFocus'
 import type { Invoice } from '../../types/invoice'
 import { InvoicePaper } from './InvoicePaper'
 import { InvoiceAdjustments } from './InvoiceAdjustments'
@@ -21,10 +21,18 @@ export function InvoiceDetailModal({
   onPaymentStatusChange,
 }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null)
-  useDialogFocus(dialogRef, true)
+  useDialogFocus(dialogRef, true, { lockScroll: true })
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !updatingPayment) onClose()
+      if (
+        event.key === 'Escape' &&
+        !updatingPayment &&
+        !event.defaultPrevented &&
+        isTopDialog(dialogRef)
+      ) {
+        event.preventDefault()
+        onClose()
+      }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
@@ -35,7 +43,7 @@ export function InvoiceDetailModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Hóa đơn ${invoice.invoiceNumber}`}
-      className="modal-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-canvas/80 p-4 backdrop-blur-sm"
+      className="modal-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-overlay/65 p-4 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !updatingPayment) onClose()
       }}

@@ -161,3 +161,17 @@
     transition: none;
   }
 }
+
+:root[data-theme='glass'] .liquid-sidebar__svg {
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.34));
+}
+
+:root[data-theme='glass'] .liquid-sidebar__tooltip {
+  background: rgba(12, 16, 18, 0.94);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+:root[data-theme='glass'] .liquid-sidebar__tooltip::before {
+  background: rgba(12, 16, 18, 0.94);
+}

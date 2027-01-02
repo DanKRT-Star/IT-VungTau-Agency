@@ -1,5 +1,6 @@
 import { Plus as IconPlus, X as IconX } from 'lucide-react'
 import { useEffect } from 'react'
+import { usePermissions } from '../../hooks/usePermissions'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useVendorStore } from '../../stores/useVendorStore'
@@ -15,11 +16,12 @@ interface Props {
 }
 
 export function VendorCreateModal({ onClose }: Props) {
+  const { canViewSupporters } = usePermissions()
   const { supporters, fetchSupporters, createVendor, loading, error } = useVendorStore()
 
   useEffect(() => {
-    if (supporters.length === 0) void fetchSupporters()
-  }, [supporters.length, fetchSupporters])
+    if (canViewSupporters && supporters.length === 0) void fetchSupporters()
+  }, [canViewSupporters, supporters.length, fetchSupporters])
   const {
     register,
     control,
@@ -62,6 +64,7 @@ export function VendorCreateModal({ onClose }: Props) {
             {...register('name')}
             className="field"
           />
+          {errors.name && <p className="mt-1 text-xs text-danger">{errors.name.message}</p>}
         </div>
 
         <div>
@@ -73,6 +76,7 @@ export function VendorCreateModal({ onClose }: Props) {
             {...register('taxCode')}
             className="field"
           />
+          {errors.taxCode && <p className="mt-1 text-xs text-danger">{errors.taxCode.message}</p>}
         </div>
 
         <VendorSupporterFields control={control} errors={errors} supporters={supporters} />
@@ -85,6 +89,7 @@ export function VendorCreateModal({ onClose }: Props) {
             {...register('address')}
             className="field"
           />
+          {errors.address && <p className="mt-1 text-xs text-danger">{errors.address.message}</p>}
         </div>
 
         <div className="flex justify-end gap-2 pt-2">

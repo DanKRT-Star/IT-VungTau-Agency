@@ -55,7 +55,7 @@ export function TicketDetailPage() {
     canApproveServiceTickets,
     canViewAllTickets,
     canUpdatePayment,
-    canViewAllProjects,
+    canViewAllFinance,
   } = usePermissions()
 
   const {
@@ -120,7 +120,7 @@ export function TicketDetailPage() {
     if (ticket.type === 'INVOICE_PAYMENT') {
       return (
         canUpdatePayment &&
-        (canViewAllProjects || String(ticket.project?.leadId ?? '') === String(currentUser?._id ?? ''))
+        (canViewAllFinance || String(ticket.project?.leadId ?? '') === String(currentUser?._id ?? ''))
       )
     }
     if (['SERVICE_ADD', 'SERVICE_RENEW', 'SERVICE_CANCEL'].includes(ticket.type)) {

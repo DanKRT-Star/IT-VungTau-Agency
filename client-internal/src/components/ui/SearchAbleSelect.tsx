@@ -137,6 +137,8 @@ export function SearchableSelect({
         }
         break
       case 'Escape':
+        e.preventDefault()
+        e.stopPropagation()
         setIsOpen(false)
         setSearchText('')
         break

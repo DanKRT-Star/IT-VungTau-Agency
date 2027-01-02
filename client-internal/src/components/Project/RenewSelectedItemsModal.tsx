@@ -96,7 +96,7 @@ export function RenewSelectedItemsModal({
     items.length > 0 &&
     items.every((item) => {
       if (!item._id) return false
-      const duration = durations[item._id]
+      const duration = durations[item._id] ?? 1
       return Number.isInteger(duration) && duration >= 1 && duration <= 120
     })
   const renewalTotal = Object.values(previews).reduce((sum, preview) => sum + preview.total, 0)

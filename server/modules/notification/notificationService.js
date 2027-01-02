@@ -143,7 +143,7 @@ export const findTicketStaffRecipients = async ({
       isActive: true,
       $or: [
         { role: 'admin' },
-        { permissions: { $all: ['invoice.update_payment', 'project.view_all'] } },
+        { permissions: { $all: ['invoice.update_payment', 'finance.view_all'] } },
       ],
     })
       .select('_id')
@@ -152,7 +152,13 @@ export const findTicketStaffRecipients = async ({
   }
 
   if (excludeUserId) ids.delete(String(excludeUserId))
-  return [...ids]
+  if (ids.size === 0) return []
+  const validIds = [...ids].filter((id) => mongoose.isValidObjectId(id))
+  if (validIds.length === 0) return []
+  const activeUsers = await User.find({ _id: { $in: validIds }, isActive: true })
+    .select('_id')
+    .lean()
+  return activeUsers.map((u) => String(u._id))
 }
 
 export const listNotifications = async ({

@@ -327,7 +327,7 @@ describe('Phase 5 — Realtime Chat & Workspace Socket.io', () => {
     const permRevoke = waitForEvent(sockPm, 'auth:session_revoked')
     expectStatus(
       await admin.patch(`/api/v1/auth/users/${pm.user._id}`, {
-        permissions: ['customer.view'],
+        permissions: ['project.lead', 'customer.view'],
       }),
       200
     )

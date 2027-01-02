@@ -10,10 +10,11 @@ import {
   SquareKanban,
   TicketCheck,
   MessageCircle,
+  Star,
 } from 'lucide-react'
 
-import type { PermissionKey } from '../types/auth'
-import { PERM } from '../utils/permissions'
+import type { AuthUser, PermissionKey } from '../types/auth'
+import { hasAnyPermission, PERM } from '../utils/permissions'
 
 // permissions: hiện mục khi người dùng có ÍT NHẤT MỘT quyền này. Bỏ trống = ai đăng nhập cũng thấy.
 export const NAV_ITEMS: {
@@ -26,6 +27,12 @@ export const NAV_ITEMS: {
   { to: '/customers', label: 'Khách hàng', icon: Users, permissions: [PERM.customerView] },
   { to: '/chat', label: 'Chat khách hàng', icon: MessageCircle, permissions: [PERM.customerView] },
   { to: '/tickets', label: 'Ticket & Yêu cầu', icon: TicketCheck, permissions: [PERM.ticketView] },
+  {
+    to: '/reviews',
+    label: 'Đánh giá KH',
+    icon: Star,
+    permissions: [PERM.statsView, PERM.ticketView, PERM.projectView],
+  },
   {
     to: '/vendors',
     label: 'NCC & Supporter',
@@ -41,7 +48,18 @@ export const NAV_ITEMS: {
   },
   { to: '/invoices', label: 'Hóa đơn', icon: ReceiptText, permissions: [PERM.invoiceView] },
   { to: '/workspace', label: 'Workspace', icon: SquareKanban },
-  { to: '/staff', label: 'Nhân sự', icon: UserPlus, permissions: [PERM.staffManage] },
+  {
+    to: '/staff',
+    label: 'Nhân sự',
+    icon: UserPlus,
+    permissions: [
+      PERM.staffView,
+      PERM.staffManage,
+      PERM.kpiViewAll,
+      PERM.presenceViewAll,
+      PERM.staffResetPassword,
+    ],
+  },
   {
     to: '/audit-logs',
     label: 'Nhật ký kiểm toán',
@@ -49,3 +67,12 @@ export const NAV_ITEMS: {
     permissions: [PERM.auditView],
   },
 ]
+
+export const getDefaultRouteForUser = (
+  user: Pick<AuthUser, 'permissions'> | null | undefined
+): string => {
+  const firstAllowed = NAV_ITEMS.find(
+    (item) => !item.permissions || hasAnyPermission(user, item.permissions)
+  )
+  return firstAllowed?.to ?? '/personal'
+}

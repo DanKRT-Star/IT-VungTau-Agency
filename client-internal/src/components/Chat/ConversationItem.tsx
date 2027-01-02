@@ -18,7 +18,7 @@ export function ConversationItem({ item, isSelected, onSelect }: Props) {
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-sm font-semibold text-fg">{item.customer.fullName}</span>
         {item.unreadCount > 0 && (
-          <span className="shrink-0 rounded-full bg-danger px-2 py-0.5 text-[11px] font-semibold text-on-solid tabular-nums">
+          <span className="shrink-0 rounded-full bg-danger px-2 py-0.5 text-[11px] font-semibold text-destructive-foreground tabular-nums">
             {item.unreadCount}
           </span>
         )}

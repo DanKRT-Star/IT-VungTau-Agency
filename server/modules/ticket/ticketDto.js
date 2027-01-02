@@ -147,6 +147,7 @@ export const toPortalTicketDto = (ticket, messages) => {
     reviewedBy: formatPortalUserRef(plain.reviewedBy),
     reviewedAt: plain.reviewedAt ?? null,
     reviewNote: plain.reviewNote || '',
+    completedBy: formatPortalUserRef(plain.completedBy),
     completedAt: plain.completedAt ?? null,
     closedReason: plain.closedReason || '',
     lastActivityAt: plain.lastActivityAt,

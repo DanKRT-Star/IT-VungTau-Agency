@@ -160,10 +160,14 @@ export const usePortalAuthStore = create<PortalAuthState>()((set, get) => ({
       if (authEpoch !== startEpoch) return false
       const message = getApiErrorMessage(err, 'Không thể gửi lại mã OTP')
       const status = getErrorStatus(err)
+      const shouldClearPending =
+        status === 403 ||
+        status === 404 ||
+        (status === 429 && message.includes('Vui lòng đăng nhập lại'))
       set({
         loading: false,
         error: message,
-        ...(status === 403 || status === 404 ? { pendingOtp: null } : {}),
+        ...(shouldClearPending ? { pendingOtp: null } : {}),
       })
       return false
     }

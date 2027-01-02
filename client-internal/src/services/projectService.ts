@@ -186,4 +186,19 @@ export const projectService = {
     const res = await api.post(`/projects/${projectId}/items/${itemId}/undo-cancel`, payload)
     return res.data.data
   },
+
+  updateHandover: async (
+    projectId: string,
+    payload: {
+      summary?: string
+      liveUrl?: string
+      previewUrl?: string
+      docsUrl?: string
+      publicProgressEnabled?: boolean
+      readyForAcceptance?: boolean
+    }
+  ) => {
+    const res = await api.patch(`/projects/${projectId}/handover`, payload)
+    return res.data.data
+  },
 }

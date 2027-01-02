@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useDialogFocus } from '../hooks/useDialogFocus'
+import { isTopDialog, useDialogFocus } from '../hooks/useDialogFocus'
 
 interface PortalModalProps {
   title: string
@@ -13,6 +13,7 @@ interface PortalModalProps {
   busy?: boolean
   showHeader?: boolean
   ariaLabel?: string
+  ariaLabelledBy?: string
   panelClassName?: string
   bodyClassName?: string
 }
@@ -27,6 +28,7 @@ export function PortalModal({
   busy = false,
   showHeader = true,
   ariaLabel,
+  ariaLabelledBy,
   panelClassName = '',
   bodyClassName = '',
 }: PortalModalProps) {
@@ -36,7 +38,8 @@ export function PortalModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
+      if (e.key === 'Escape' && !busy && !e.defaultPrevented && isTopDialog(panelRef)) {
+        e.preventDefault()
         e.stopPropagation()
         onClose()
       }
@@ -47,7 +50,7 @@ export function PortalModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-canvas/75 p-4 backdrop-blur-sm"
+      className="modal-backdrop-animate fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-overlay/65 p-4 backdrop-blur-sm"
       onPointerDown={(e) => {
         if (closeOnBackdrop && !busy && e.target === e.currentTarget) onClose()
       }}
@@ -56,10 +59,10 @@ export function PortalModal({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={showHeader ? titleId : undefined}
-        aria-label={!showHeader ? ariaLabel || title : undefined}
+        aria-labelledby={showHeader ? titleId : ariaLabelledBy}
+        aria-label={!showHeader && !ariaLabelledBy ? ariaLabel || title : undefined}
         tabIndex={-1}
-        className={`flex max-h-[90dvh] w-full ${maxWidth} flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl shadow-overlay/40 ${panelClassName}`}
+        className={`modal-panel-animate flex max-h-[90dvh] w-full ${maxWidth} flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl shadow-overlay/40 ${panelClassName}`}
       >
         {showHeader && (
           <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">

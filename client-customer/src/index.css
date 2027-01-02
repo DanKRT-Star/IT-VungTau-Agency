@@ -1,9 +1,10 @@
 @import "tailwindcss";
 @import "@fontsource-variable/noto-sans";
 
-@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *, .dark, .dark *));
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *, [data-theme='glass'], [data-theme='glass'] *, .dark, .dark *));
 
 @import './styles/theme.css';
+@import './styles/motion.css';
 
 @layer base {
   * {
@@ -16,6 +17,7 @@
 
   body {
     @apply bg-canvas text-fg antialiased;
+    letter-spacing: var(--tracking-normal);
   }
 
   h1, h2, h3 {
@@ -32,8 +34,69 @@
   }
 
   input[type='checkbox'] {
-    accent-color: var(--t-primary);
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 1.5px solid var(--t-checkbox-border, var(--t-line-strong));
+    border-radius: 2px;
+    background-color: transparent;
     cursor: pointer;
+    vertical-align: middle;
+    transition: border-color 140ms ease, opacity 140ms ease;
+  }
+
+  input[type='checkbox']::before {
+    content: '';
+    width: 0.52rem;
+    height: 0.28rem;
+    border-left: 1.75px solid var(--t-primary-text, var(--t-primary));
+    border-bottom: 1.75px solid var(--t-primary-text, var(--t-primary));
+    transform: translateY(-0.07rem) rotate(-45deg) scale(0);
+    transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  input[type='checkbox']:hover:not(:disabled) {
+    border-color: var(--t-primary-text, var(--t-primary));
+  }
+
+  input[type='checkbox']:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--t-primary) 55%, transparent);
+    outline-offset: 2px;
+  }
+
+  input[type='checkbox']:checked,
+  input[type='checkbox']:indeterminate {
+    border-color: var(--t-primary-text, var(--t-primary));
+    background-color: transparent;
+  }
+
+  input[type='checkbox']:checked::before {
+    transform: translateY(-0.07rem) rotate(-45deg) scale(1);
+  }
+
+  input[type='checkbox']:indeterminate::before {
+    width: 0.5rem;
+    height: 0;
+    border-left: 0;
+    border-bottom: 1.75px solid var(--t-primary-text, var(--t-primary));
+    transform: none;
+  }
+
+  input[type='checkbox']:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  :root[data-theme='glass'] input[type='checkbox']:not(:checked):not(:indeterminate) {
+    border-color: rgba(255, 255, 255, 0.42);
+  }
+
+  :root[data-theme='glass'] input[type='checkbox']:hover:not(:disabled) {
+    border-color: var(--t-primary);
   }
 }
 
@@ -64,6 +127,79 @@
     @apply rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger;
   }
   .alert-warning {
-    @apply rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning;
+    @apply rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning-text;
   }
+}
+
+/* ===== Glassmorphism theme (đặt ngoài @layer components để ghi đè được @layer utilities của Tailwind v4) ===== */
+:root[data-theme='glass'] body {
+  background: transparent;
+}
+:root[data-theme='glass'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background-color: #0b1416;
+  background-image: var(--glass-bg-image, var(--glass-bg-fallback));
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  transform: translateZ(0);
+}
+:root[data-theme='glass'] body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at top center, rgba(15, 23, 28, 0.14), rgba(5, 8, 12, 0.42)),
+    rgba(6, 10, 14, 0.24);
+}
+:root[data-theme='glass'] header.sticky {
+  background: rgba(14, 20, 22, 0.42);
+  border-bottom-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: var(--glass-blur-strong);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+}
+:root[data-theme='glass'] .surface {
+  background: var(--glass-fill);
+  border-color: var(--t-line);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+:root[data-theme='glass'] .modal-panel,
+:root[data-theme='glass'] [role='dialog'].modal-panel-animate,
+:root[data-theme='glass'] [data-glass-popover] {
+  background: var(--glass-fill-strong);
+  border-color: var(--t-line-strong);
+  box-shadow: var(--shadow-xl);
+  backdrop-filter: var(--glass-blur-strong);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+}
+:root[data-theme='glass'] .field {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+:root[data-theme='glass'] .field:focus {
+  background: rgba(255, 255, 255, 0.11);
+}
+:root[data-theme='glass'] .field option {
+  background: #141a1d;
+  color: #f8fafc;
+}
+:root[data-theme='glass'] .btn-ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: var(--glass-rim);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+:root[data-theme='glass'] .btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.16);
 }

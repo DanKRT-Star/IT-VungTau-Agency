@@ -25,6 +25,7 @@ export function WorkspaceCreateModal({
   const user = useAuthStore((s) => s.user)
   const userId = user?._id
   // Thấy mọi dự án để liên kết: cần project.view_all; chọn Lead: người không tự làm Lead được (vd admin)
+  const canViewProjects = hasPermission(user, PERM.projectView)
   const canViewAllProjects = hasPermission(user, PERM.projectViewAll)
   const needsLeadPick = !hasPermission(user, PERM.projectLead)
   const canViewStaff = hasPermission(user, PERM.staffView)
@@ -41,9 +42,9 @@ export function WorkspaceCreateModal({
 
   useEffect(() => {
     void fetchWorkspace()
-    void fetchProjects()
+    if (canViewProjects) void fetchProjects()
     if (needsLeadPick && canViewStaff) void fetchStaffAccounts()
-  }, [fetchWorkspace, fetchProjects, fetchStaffAccounts, needsLeadPick, canViewStaff])
+  }, [fetchWorkspace, fetchProjects, fetchStaffAccounts, canViewProjects, needsLeadPick, canViewStaff])
 
   const linkedProjectIds = useMemo(
     () => new Set(boards.map((b) => b.project?._id).filter(Boolean) as string[]),

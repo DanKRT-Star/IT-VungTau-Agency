@@ -6,6 +6,7 @@ import {
   notifyUsers,
 } from '#modules/notification/notificationService.js'
 import PaymentIntent from '#modules/payment/PaymentIntent.js'
+import { closePendingPaymentTickets } from './ticketPaymentClosure.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import { lockInvoice } from '#domain/invoiceLock.js'
 import { hasPermission } from '#domain/permissions.js'
@@ -327,6 +328,12 @@ export const transitionStaffTicketStatus = async ({
             { $set: { status: 'SUPERSEDED' } },
             { session }
           )
+          await closePendingPaymentTickets({
+            invoiceId: linkedInvoice._id,
+            reasonText: `Hóa đơn ${linkedInvoice.invoiceNumber} đã bị hủy cùng yêu cầu ${ticket.ticketNumber}.`,
+            now,
+            session,
+          })
         }
       }
     }

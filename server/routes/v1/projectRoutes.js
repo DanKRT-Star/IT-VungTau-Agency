@@ -19,6 +19,7 @@ import {
 import {
   updateProjectStatus,
   updateProjectDeadline,
+  updateProjectHandover,
 } from '#controllers/projectStatusController.js'
 import { requirePermission } from '#middlewares/authMiddleware.js'
 import {
@@ -43,6 +44,7 @@ router.delete('/:id', requirePermission('project.delete'), leadOrAdmin, deletePr
 
 router.patch('/:id/status', requirePermission('project.manage'), leadOrAdmin, updateProjectStatus)
 router.patch('/:id/deadline', requirePermission('project.manage'), leadOrAdmin, requireProjectOpen, updateProjectDeadline)
+router.patch('/:id/handover', requirePermission('project.manage'), leadOrAdmin, requireProjectNotCancelled, updateProjectHandover)
 
 router.post(
   '/:id/items',

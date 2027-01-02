@@ -34,7 +34,14 @@ interface Props {
 function ProjectEditModalBody({ project, onClose }: Props) {
   const isDraft = project.status === 'DRAFT'
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
-  const { canAssignLead, canViewStaff } = usePermissions()
+  const {
+    canAssignLead,
+    canViewStaff,
+    canViewCustomers,
+    canViewServices,
+    canViewVendors,
+    canViewSupporters,
+  } = usePermissions()
   const { services, fetchServices } = useServiceStore()
   const { vendors, fetchVendorsAndSupporters } = useVendorStore()
   const { updateProject, removeItemRenewal, loading } = useProjectStore()
@@ -42,13 +49,19 @@ function ProjectEditModalBody({ project, onClose }: Props) {
   const { staffAccounts, fetchStaffAccounts } = useStaffStore()
 
   useEffect(() => {
-    if (customers.length === 0) void fetchCustomers()
-    if (services.length === 0) void fetchServices()
-    if (vendors.length === 0) void fetchVendorsAndSupporters()
+    if (canViewCustomers && customers.length === 0) void fetchCustomers()
+    if (canViewServices && services.length === 0) void fetchServices()
+    if (canViewVendors && canViewSupporters && vendors.length === 0) {
+      void fetchVendorsAndSupporters()
+    }
     if (canAssignLead && canViewStaff && staffAccounts.length === 0) void fetchStaffAccounts()
   }, [
     canAssignLead,
     canViewStaff,
+    canViewCustomers,
+    canViewServices,
+    canViewVendors,
+    canViewSupporters,
     customers.length,
     services.length,
     vendors.length,
@@ -154,10 +167,18 @@ function ProjectEditModalBody({ project, onClose }: Props) {
   const { items, vendorOf, isAdded, addPackage, updateItem, removeItem } =
     useDraftItems(initialItems)
 
-  // Tên NCC của các gói cũ: lấy lại từ danh mục nếu backend không populate
+  // Tên NCC và tên dịch vụ của các gói cũ: cập nhật động khi danh mục tải xong
   const displayItems = useMemo(
-    () => items.map((i) => (i.vendorName ? i : { ...i, vendorName: vendorOf(i.vendorId).name })),
-    [items, vendorOf]
+    () =>
+      items.map((i) => ({
+        ...i,
+        vendorName: i.vendorName || vendorOf(i.vendorId).name,
+        serviceName:
+          i.serviceName && i.serviceName !== 'Dịch vụ'
+            ? i.serviceName
+            : (services.find((s) => s._id === i.serviceId)?.name || i.serviceName || 'Dịch vụ'),
+      })),
+    [items, vendorOf, services]
   )
 
   const [projectName, setProjectName] = useState(project.projectName)

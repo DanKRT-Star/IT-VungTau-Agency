@@ -1,3 +1,5 @@
+import type { PortalReview } from './portal'
+
 export type TicketType =
   | 'PROFILE_CHANGE'
   | 'PROJECT_CREATE'
@@ -107,12 +109,17 @@ export interface PortalTicket {
   } | null
   reviewedAt: string | null
   reviewNote: string
+  completedBy?: {
+    _id: string
+    displayName: string
+  } | null
   completedAt: string | null
   closedReason: string
   lastActivityAt: string
   createdAt: string
   updatedAt: string
   messages?: PortalTicketMessage[]
+  review?: PortalReview | null
 }
 
 export interface PortalTicketListParams {

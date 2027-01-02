@@ -19,7 +19,7 @@ export function RouteError() {
       </p>
       <div className="flex gap-2">
         <Button onClick={() => window.location.reload()}>Tải lại trang</Button>
-        <Button variant="outline" onClick={() => window.location.assign('/dashboard')}>
+        <Button variant="outline" onClick={() => window.location.assign('/')}>
           Về trang chủ
         </Button>
       </div>

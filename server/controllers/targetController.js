@@ -9,6 +9,7 @@ import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
 import { parseBulkIds, partitionObjectIds, respondBulkDelete } from '#utils/bulkDelete.js'
 import { hasPermission } from '#domain/permissions.js'
+import { STAFF_ROLES } from '#utils/constants.js'
 import { normalizeHttpUrl } from '#utils/url.js'
 import { isPeriodInTarget, previousPeriodKey, targetCountFor } from '#domain/targetPeriod.js'
 import { emitTargetsEvent } from '#modules/realtime/socketHub.js'
@@ -397,9 +398,9 @@ const listTargetStaff = asyncHandler(async (req, res) => {
   if (!canManageTargets(req.user)) {
     return ok(res, [])
   }
-  const users = await User.find({ isActive: true })
-    .select('_id displayName username role')
-    .sort({ displayName: 1, username: 1 })
+  const users = await User.find({ isActive: true, role: { $in: STAFF_ROLES } })
+    .select('_id displayName role')
+    .sort({ displayName: 1 })
     .lean()
 
   return ok(res, users)

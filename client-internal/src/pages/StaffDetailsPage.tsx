@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { Reveal } from '../components/Animation/Reveal'
 import { StaffActivitySection } from '../components/Staff/StaffActivitySection'
 import { StaffAssignmentsSection } from '../components/Staff/StaffAssignmentsSection'
+import { KpiConfigModal } from '../components/Staff/KpiConfigModal'
 import { StaffKpiSection } from '../components/Staff/StaffKpiSection'
 import { StaffPresenceSection } from '../components/Staff/StaffPresenceSection'
 import { StaffProfileCard } from '../components/Staff/StaffProfileCard'
@@ -112,6 +113,7 @@ export function StaffDetailsPage() {
 
   const isAdmin = useAuthStore((state) => state.user?.role === 'admin')
   const [closingKpi, setClosingKpi] = useState(false)
+  const [showKpiConfig, setShowKpiConfig] = useState(false)
   const closableMonth = kpiFrom && kpiTo ? getClosableMonth(kpiFrom, kpiTo) : null
 
   const closeKpiMonth = async () => {
@@ -233,8 +235,20 @@ export function StaffDetailsPage() {
             exporting={exportingKpi}
             onCloseMonth={isAdmin && closableMonth ? () => void closeKpiMonth() : undefined}
             closing={closingKpi}
+            onOpenConfig={canViewAllKpi ? () => setShowKpiConfig(true) : undefined}
           />
         </Reveal>
+      )}
+
+      {showKpiConfig && (
+        <KpiConfigModal
+          onClose={() => setShowKpiConfig(false)}
+          onSaved={() => {
+            if (canViewAllKpi && token && id && kpiFrom && kpiTo) {
+              void fetchStaffKpi(id, kpiFrom, kpiTo)
+            }
+          }}
+        />
       )}
 
       {canViewAllPresence && (
@@ -252,14 +266,16 @@ export function StaffDetailsPage() {
         </Reveal>
       )}
 
-      <Reveal delay={60}>
-        <StaffAssignmentsSection
-          staffId={id}
-          projects={projects}
-          customers={customers}
-          loading={projectsLoading || customersLoading}
-        />
-      </Reveal>
+      {(canViewProjects || canViewCustomers) && (
+        <Reveal delay={60}>
+          <StaffAssignmentsSection
+            staffId={id}
+            projects={projects}
+            customers={customers}
+            loading={projectsLoading || customersLoading}
+          />
+        </Reveal>
+      )}
 
       {canViewAudit && (
         <Reveal delay={80}>

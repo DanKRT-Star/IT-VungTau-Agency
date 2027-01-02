@@ -427,7 +427,7 @@ export function GlobalSearch() {
             role="dialog"
             aria-modal="true"
             aria-label="Tìm kiếm nhanh"
-            className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/75 px-4 pt-16 pb-6 backdrop-blur-sm sm:pt-24"
+            className="fixed inset-0 z-50 flex items-start justify-center bg-overlay/65 px-4 pt-16 pb-6 backdrop-blur-sm sm:pt-24"
             onPointerDown={(e) => {
               if (e.target === e.currentTarget) closePalette()
             }}
@@ -435,7 +435,7 @@ export function GlobalSearch() {
             <div
               ref={dialogRef}
               tabIndex={-1}
-              className="surface flex max-h-[min(75dvh,520px)] w-full max-w-lg flex-col overflow-hidden shadow-2xl"
+              className="modal-panel surface flex max-h-[min(75dvh,520px)] w-full max-w-lg flex-col overflow-hidden shadow-2xl"
             >
               <GlobalSearchPanel onClose={closePalette} />
             </div>

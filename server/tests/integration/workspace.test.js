@@ -129,8 +129,11 @@ describe('Workspace API', () => {
         const to = new Date(Date.now() + 60_000).toISOString()
         const kpiA = expectStatus(await admin.get(`/api/v1/auth/users/${pm.user._id}/kpi?from=${from}&to=${to}`), 200).data
         const kpiB = expectStatus(await admin.get(`/api/v1/auth/users/${pmB.user._id}/kpi?from=${from}&to=${to}`), 200).data
-        assert.equal(kpiA.metrics.teamCardsDone, 1)
-        assert.equal(kpiB.metrics.teamCardsDone, 1)
+        const wsCardsDone = (kpi) =>
+            kpi.sections?.find((s) => s.key === 'workspace')?.metrics?.teamCardsDone ??
+            kpi.metrics?.teamCardsDone
+        assert.equal(wsCardsDone(kpiA), 1)
+        assert.equal(wsCardsDone(kpiB), 1)
 
         // Gỡ liên kết rồi xóa workspace có thẻ hoàn thành -> giữ nguyên formerProjectId (không ghi đè null)
         expectStatus(await admin.delete(`${URL}/${workspaceId}/project`), 200)

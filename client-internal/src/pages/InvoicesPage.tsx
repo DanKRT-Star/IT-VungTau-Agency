@@ -15,8 +15,8 @@ import { Reveal } from '../components/Animation/Reveal'
 
 export function InvoicesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const { canUpdatePayment, canViewAllProjects } = usePermissions()
-  const canViewSePay = canUpdatePayment && canViewAllProjects
+  const { canUpdatePayment, canViewAllFinance } = usePermissions()
+  const canViewSePay = canUpdatePayment && canViewAllFinance
   const urlQuery = searchParams.get('q') ?? ''
   const activeTab: 'invoices' | 'transactions' =
     canViewSePay && searchParams.get('tab') === 'transactions' ? 'transactions' : 'invoices'

@@ -2,6 +2,7 @@ import { CreditCard, ExternalLink } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Logo from '../../assets/Logo.png'
+import { LoadingState } from '../LoadingState'
 import { PortalModal } from '../PortalModal'
 import { portalInvoiceService } from '../../services/portalInvoiceService'
 import { getPortalSocket } from '../../services/socketClient'
@@ -236,7 +237,11 @@ export function InvoiceDetailModal({
             </div>
 
             {loading && !detail && (
-              <p className="text-xs text-fg-muted">Đang tải lịch sử điều chỉnh...</p>
+              <LoadingState
+          variant="inline"
+          label="Đang tải lịch sử điều chỉnh..."
+          className="justify-start py-1"
+        />
             )}
 
             {detail && detail.adjustments.length > 0 && (
@@ -333,7 +338,7 @@ export function InvoiceDetailModal({
             </div>
           </>
         ) : (
-          <p className="py-6 text-center text-sm text-fg-muted">Đang tải hóa đơn...</p>
+          <LoadingState variant="inline" label="Đang tải hóa đơn..." className="py-10" />
         )}
     </PortalModal>
   )

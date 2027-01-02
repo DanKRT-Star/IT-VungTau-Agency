@@ -48,6 +48,10 @@ const invoiceAdjustmentSchema = new mongoose.Schema(
     delta: { type: totalsSchema, required: true },
     // Nội dung hóa đơn sau điều chỉnh (để đối chiếu)
     afterItems: { type: [adjustmentItemSchema], default: [] },
+    // Snapshot các dòng sổ cái thuần chưa VAT tương ứng với trạng thái `after`
+    // (dùng để chỉ ghi ADJUSTMENT doanh thu / giá vốn khi khách đã thanh toán / được hoàn chênh lệch)
+    hasLedgerSnapshot: { type: Boolean, default: false },
+    afterLedgerLines: { type: [mongoose.Schema.Types.Mixed], default: [] },
     // Chỉ có ý nghĩa khi delta.total > 0 (khách còn phải trả thêm)
     paymentStatus: { type: String, enum: ['UNPAID', 'PAID'], default: 'UNPAID' },
     paidAt: { type: Date, default: null },

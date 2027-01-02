@@ -10,11 +10,14 @@ import {
   getPortalInvoicesSummary,
   createPortalInvoicePaymentIntent,
 } from './portalInvoiceController.js'
+import { getPortalReviews, submitPortalReview } from '#modules/review/reviewController.js'
 import {
+  acceptPortalProject,
   getPortalCatalog,
   getPortalProjectById,
   getPortalProjects,
   getPortalServices,
+  requestPortalProjectRevision,
 } from './portalServiceController.js'
 
 const router = Router()
@@ -24,6 +27,10 @@ router.get('/search', portalGlobalSearch)
 router.get('/services', getPortalServices)
 router.get('/projects', getPortalProjects)
 router.get('/projects/:id', getPortalProjectById)
+router.post('/projects/:id/accept', acceptPortalProject)
+router.post('/projects/:id/request-revision', requestPortalProjectRevision)
+router.get('/reviews', getPortalReviews)
+router.post('/reviews', submitPortalReview)
 router.get('/invoices/payment-config', getPortalInvoicePaymentConfig)
 router.get('/invoices/summary', getPortalInvoicesSummary)
 router.get('/invoices', getPortalInvoices)

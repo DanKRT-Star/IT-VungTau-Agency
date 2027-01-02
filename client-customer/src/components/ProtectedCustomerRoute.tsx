@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { usePortalAuthStore } from '../stores/usePortalAuthStore'
+import { LoadingState } from './LoadingState'
 
 export function ProtectedCustomerRoute({
   allowPasswordChangeOnly = false,
@@ -19,7 +20,7 @@ export function ProtectedCustomerRoute({
   }, [initialized, accessToken])
 
   if (!initialized && !accessToken) {
-    return <div className="p-6 text-center text-sm text-fg-soft">Đang tải...</div>
+    return <LoadingState variant="screen" label="Đang kiểm tra phiên đăng nhập..." />
   }
 
   if (!customer || !accessToken) {

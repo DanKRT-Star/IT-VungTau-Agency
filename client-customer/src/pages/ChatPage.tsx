@@ -147,7 +147,10 @@ export function ChatPage() {
         void portalChatService.markRead().catch(() => {})
       }
       if (shouldStick) {
-        requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        requestAnimationFrame(() =>
+          bottomRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' })
+        )
       }
     }
     const handleRead = (payload: {
@@ -203,6 +206,9 @@ export function ChatPage() {
 
   const handleLoadMore = async () => {
     if (!nextCursor || loadingMore) return
+    const container = scrollContainerRef.current
+    const prevScrollHeight = container?.scrollHeight ?? 0
+    const prevScrollTop = container?.scrollTop ?? 0
     setLoadingMore(true)
     try {
       const page = await portalChatService.fetchMessages({ before: nextCursor, limit: 30 })
@@ -213,6 +219,11 @@ export function ChatPage() {
       })
       setHasMore(page.hasMore)
       setNextCursor(page.nextCursor)
+      if (container) {
+        requestAnimationFrame(() => {
+          container.scrollTop = container.scrollHeight - prevScrollHeight + prevScrollTop
+        })
+      }
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Không tải thêm được tin nhắn cũ'))
     } finally {
@@ -229,7 +240,10 @@ export function ChatPage() {
       try {
         const sent = await portalChatService.sendMessage(text)
         setMessages((prev) => (prev.some((m) => m._id === sent._id) ? prev : [...prev, sent]))
-        requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }))
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        requestAnimationFrame(() =>
+          bottomRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' })
+        )
         return true
       } catch (err) {
         toast.error(getApiErrorMessage(err, 'Không gửi được tin nhắn'))
@@ -299,12 +313,12 @@ export function ChatPage() {
                   key={member._id}
                   className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-fg-soft"
                 >
-                  {member.role === 'pm' ? (
+                  {(member.supportRole ?? member.role) === 'pm' ? (
                     <UserCheck className="size-3 text-primary" aria-hidden />
                   ) : (
                     <Headphones className="size-3 text-primary" aria-hidden />
                   )}
-                  {ROLE_LABEL[member.role] || 'Hỗ trợ'}: {member.displayName}
+                  {ROLE_LABEL[member.supportRole ?? member.role] || 'Hỗ trợ'}: {member.displayName}
                 </span>
               ))
             ) : (
@@ -361,7 +375,11 @@ export function ChatPage() {
         )}
 
         {loading ? (
-          <p className="py-8 text-center text-sm text-fg-muted">Đang tải lịch sử trò chuyện...</p>
+          <div className="space-y-3 py-4" role="status" aria-label="Đang tải lịch sử trò chuyện">
+            <div className="shimmer h-12 w-3/5 rounded-2xl" />
+            <div className="shimmer ml-auto h-10 w-2/5 rounded-2xl" />
+            <div className="shimmer h-14 w-1/2 rounded-2xl" />
+          </div>
         ) : messages.length === 0 ? (
           <div className="py-12 text-center text-sm text-fg-muted">
             Chưa có tin nhắn nào. Hãy gửi lời chào tới đội ngũ phụ trách!

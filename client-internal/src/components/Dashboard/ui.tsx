@@ -89,8 +89,8 @@ export function Card({
   delay?: number
 }) {
   return (
-    <Reveal delay={delay} className={className}>
-      <section className="card-hover-frame h-full min-w-0 rounded-2xl border border-line bg-surface/80 p-4 sm:p-5">
+    <Reveal delay={delay} className={`min-w-0 ${className}`}>
+      <section className="surface card-hover-frame h-full min-w-0 rounded-2xl p-4 sm:p-5">
         <h2 className="mb-3 text-sm font-semibold text-fg sm:mb-4">{title}</h2>
         {children}
       </section>
@@ -105,7 +105,7 @@ export function Empty({ text = 'Chưa có dữ liệu trong kỳ này.' }: { tex
 export function Churn({ value }: { value: number | null | undefined }) {
   if ((value ?? 0) >= 30) {
     return (
-      <span className="rounded-full border border-danger bg-danger px-2 py-0.5 font-semibold text-on-solid">
+      <span className="rounded-full border border-danger bg-danger px-2 py-0.5 font-semibold text-destructive-foreground">
         {pct(value)}
       </span>
     )

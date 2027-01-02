@@ -9,6 +9,10 @@ import { buildSearchRegex, getAsString, readSearchQuery } from '#utils/paginatio
 import { fail, ok } from '#utils/response.js'
 import { loadActiveLedgerByProject, withFinancials } from '#services/projectService.js'
 import { getActiveProjectEvents } from '#domain/ledger.js'
+import { createTicketRecord } from '#modules/ticket/ticketService.js'
+import { findTicketStaffRecipients, notifyUsers } from '#modules/notification/notificationService.js'
+import { recordAuditLog } from '#utils/auditLogger.js'
+import { loadPublicProgressMap, loadReviewMapForCustomer } from '#modules/review/reviewService.js'
 import { toPortalProjectDto } from './portalDto.js'
 
 const PORTAL_PROJECT_SELECT = '-websiteDevCost -financialEvents -history -statusHistory -autoPaused -__v'
@@ -78,19 +82,26 @@ const fetchCustomerProjectsDto = async (customerId, { status = '', searchValue =
   const projects = await Project.find(filter)
     .select(PORTAL_PROJECT_SELECT)
     .populate('leadId', 'displayName phone')
+    .populate('completedLeadId', 'displayName phone')
     .populate('serviceItems.serviceId', 'name code')
     .sort({ createdAt: -1, _id: -1 })
     .lean()
 
-  const [ledgerByProject, packagesByService] = await Promise.all([
+  const [ledgerByProject, packagesByService, progressMap, reviewMap] = await Promise.all([
     loadActiveLedgerByProject(projects.map((p) => p._id)),
     loadPackagesMap(projects),
+    loadPublicProgressMap(projects),
+    loadReviewMapForCustomer(customerId, 'PROJECT', projects.map((p) => p._id)),
   ])
 
   return projects.map((project) =>
     toPortalProjectDto(
       withFinancials(project, ledgerByProject.get(String(project._id))),
-      packagesByService
+      packagesByService,
+      {
+        publicProgress: progressMap.get(String(project._id)) ?? null,
+        review: reviewMap.get(String(project._id)) ?? null,
+      }
     )
   )
 }
@@ -144,6 +155,7 @@ export const getPortalProjectById = asyncHandler(async (req, res) => {
   })
     .select(PORTAL_PROJECT_SELECT)
     .populate('leadId', 'displayName phone')
+    .populate('completedLeadId', 'displayName phone')
     .populate('serviceItems.serviceId', 'name code')
     .lean()
 
@@ -151,12 +163,20 @@ export const getPortalProjectById = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
   }
 
-  const [activeEvents, packagesByService] = await Promise.all([
+  const [activeEvents, packagesByService, progressMap, reviewMap] = await Promise.all([
     getActiveProjectEvents(project._id),
     loadPackagesMap([project]),
+    loadPublicProgressMap([project]),
+    loadReviewMapForCustomer(req.customer._id, 'PROJECT', [project._id]),
   ])
 
-  return ok(res, toPortalProjectDto(withFinancials(project, activeEvents), packagesByService))
+  return ok(
+    res,
+    toPortalProjectDto(withFinancials(project, activeEvents), packagesByService, {
+      publicProgress: progressMap.get(String(project._id)) ?? null,
+      review: reviewMap.get(String(project._id)) ?? null,
+    })
+  )
 })
 
 // Danh mục gói dịch vụ công khai cho khách chọn khi gửi ticket (tuyệt đối không trả costPrice / vendorId)
@@ -181,4 +201,190 @@ export const getPortalCatalog = asyncHandler(async (req, res) => {
   }))
 
   return ok(res, data)
+})
+
+// POST /api/v1/portal/projects/:id/accept
+export const acceptPortalProject = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+  }
+  const project = await Project.findOne({
+    _id: req.params.id,
+    customerId: req.customer._id,
+    archivedAt: null,
+  })
+  if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+  if (project.status === 'CANCELLED') {
+    return fail(res, StatusCodes.CONFLICT, 'Dự án đã bị hủy, không thể xác nhận nghiệm thu.')
+  }
+  if (project.handover?.acceptanceStatus !== 'AWAITING_ACCEPTANCE') {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      'Dự án hiện chưa ở trạng thái chờ nghiệm thu.'
+    )
+  }
+
+  const now = new Date()
+  const updated = await Project.findOneAndUpdate(
+    {
+      _id: project._id,
+      customerId: req.customer._id,
+      __v: project.__v,
+      'handover.acceptanceStatus': 'AWAITING_ACCEPTANCE',
+    },
+    {
+      $set: {
+        'handover.acceptanceStatus': 'ACCEPTED',
+        'handover.acceptedAt': now,
+      },
+      $inc: { __v: 1 },
+    },
+    { returnDocument: 'after' }
+  )
+  if (!updated) {
+    return fail(res, StatusCodes.CONFLICT, 'Trạng thái bàn giao vừa thay đổi, vui lòng tải lại trang.')
+  }
+
+  await recordAuditLog({
+    req,
+    actorId: null,
+    action: 'PROJECT_ACCEPT',
+    targetType: 'Project',
+    targetId: updated._id,
+    targetName: updated.projectName,
+    summary: `Khách hàng "${req.customer.fullName}" xác nhận nghiệm thu dự án "${updated.projectName}"`,
+  })
+
+  const recipients = await findTicketStaffRecipients({
+    customer: req.customer,
+    project: updated,
+    includeProfileApprovers: true,
+  })
+  await notifyUsers(recipients, {
+    type: 'PROJECT_ACCEPTED',
+    title: `${req.customer.fullName} đã nghiệm thu dự án`,
+    body: updated.projectName,
+    link: `/projects/${updated._id}`,
+  })
+
+  const freshProject = await Project.findById(updated._id)
+    .select(PORTAL_PROJECT_SELECT)
+    .populate('leadId', 'displayName phone')
+    .populate('completedLeadId', 'displayName phone')
+    .populate('serviceItems.serviceId', 'name code')
+    .lean()
+  const [activeEvents, packagesByService, progressMap, reviewMap] = await Promise.all([
+    getActiveProjectEvents(updated._id),
+    loadPackagesMap([freshProject]),
+    loadPublicProgressMap([freshProject]),
+    loadReviewMapForCustomer(req.customer._id, 'PROJECT', [updated._id]),
+  ])
+  return ok(
+    res,
+    toPortalProjectDto(withFinancials(freshProject, activeEvents), packagesByService, {
+      publicProgress: progressMap.get(String(updated._id)) ?? null,
+      review: reviewMap.get(String(updated._id)) ?? null,
+    })
+  )
+})
+
+// POST /api/v1/portal/projects/:id/request-revision
+export const requestPortalProjectRevision = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+  }
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : ''
+  if (!note) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng mô tả nội dung cần chỉnh sửa.')
+  }
+  if (note.length > 1000) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Nội dung chỉnh sửa tối đa 1000 ký tự.')
+  }
+
+  const project = await Project.findOne({
+    _id: req.params.id,
+    customerId: req.customer._id,
+    archivedAt: null,
+  })
+  if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+  if (project.status === 'CANCELLED') {
+    return fail(res, StatusCodes.CONFLICT, 'Dự án đã bị hủy, không thể gửi yêu cầu chỉnh sửa.')
+  }
+  if (project.handover?.acceptanceStatus !== 'AWAITING_ACCEPTANCE') {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      'Chỉ có thể gửi yêu cầu chỉnh sửa khi dự án đang chờ nghiệm thu.'
+    )
+  }
+
+  const now = new Date()
+  const updated = await Project.findOneAndUpdate(
+    {
+      _id: project._id,
+      customerId: req.customer._id,
+      __v: project.__v,
+      'handover.acceptanceStatus': 'AWAITING_ACCEPTANCE',
+    },
+    {
+      $set: {
+        'handover.acceptanceStatus': 'REVISION_REQUESTED',
+        'handover.revisionNote': note,
+        'handover.revisionRequestedAt': now,
+      },
+      $inc: { __v: 1 },
+    },
+    { returnDocument: 'after' }
+  )
+  if (!updated) {
+    return fail(res, StatusCodes.CONFLICT, 'Trạng thái bàn giao vừa thay đổi, vui lòng tải lại trang.')
+  }
+
+  let ticket
+  try {
+    ticket = await createTicketRecord({
+      req,
+      type: 'OTHER',
+      customer: req.customer,
+      project: updated,
+      title: `Yêu cầu chỉnh sửa bàn giao: ${updated.projectName}`.slice(0, 200),
+      description: note,
+      createdByType: 'customer',
+      actorCustomer: req.customer,
+    })
+  } catch (err) {
+    // Khôi phục trạng thái bàn giao nếu tạo ticket thất bại để dự án không bị kẹt REVISION_REQUESTED không có ticket
+    await Project.updateOne(
+      { _id: updated._id, 'handover.acceptanceStatus': 'REVISION_REQUESTED', 'handover.revisionTicketId': null },
+      {
+        $set: {
+          'handover.acceptanceStatus': 'AWAITING_ACCEPTANCE',
+          'handover.revisionNote': '',
+          'handover.revisionRequestedAt': null,
+        },
+        $inc: { __v: 1 },
+      }
+    ).catch(() => {})
+    throw err
+  }
+
+  await Project.updateOne(
+    { _id: updated._id },
+    { $set: { 'handover.revisionTicketId': ticket._id }, $inc: { __v: 1 } }
+  )
+
+  const recipients = await findTicketStaffRecipients({
+    customer: req.customer,
+    project: updated,
+    includeProfileApprovers: true,
+  })
+  await notifyUsers(recipients, {
+    type: 'PROJECT_REVISION_REQUESTED',
+    title: `${req.customer.fullName} yêu cầu chỉnh sửa bàn giao`,
+    body: `${updated.projectName}: ${note}`.slice(0, 280),
+    link: `/projects/${updated._id}`,
+  })
+
+  return ok(res, { ticketId: ticket._id, ticketNumber: ticket.ticketNumber }, StatusCodes.CREATED)
 })

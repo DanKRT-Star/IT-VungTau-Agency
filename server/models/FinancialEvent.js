@@ -33,7 +33,8 @@ const financialEventSchema = new mongoose.Schema(
     leadId: { type: ObjectId, ref: 'User', default: null }, // Kĩ thuật phụ trách LÚC phát sinh
     customerId: { type: ObjectId, ref: 'Customer', default: null },
     customerName: { type: String, default: '', trim: true },
-    invoiceId: { type: ObjectId, ref: 'Invoice', default: null }, // SALE/RENEWAL có hóa đơn; ADJUSTMENT/CHURN thì null
+    invoiceId: { type: ObjectId, ref: 'Invoice', default: null }, // SALE/RENEWAL/settlement có hóa đơn; CHURN thì null
+    settlementId: { type: ObjectId, ref: 'InvoiceSettlement', default: null, index: true }, // Gắn với lần thu thêm / hoàn tiền chênh lệch
     supersedes: { type: ObjectId, ref: 'FinancialEvent', default: null, index: true }, // Trỏ về _id sự kiện gốc bị thay thế khi sửa dự án
 
     // Bút toán giảm / ghi lại doanh thu khi hủy / mở lại dự án còn hóa đơn chưa thu

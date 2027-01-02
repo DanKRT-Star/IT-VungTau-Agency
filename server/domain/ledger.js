@@ -13,6 +13,7 @@ export const buildLedgerDocs = (events, ctx) =>
     leadId: ctx.leadId ?? null,
     customerName: ctx.customerName || '',
     invoiceId: event.invoiceId ?? ctx.invoiceId ?? null,
+    settlementId: event.settlementId ?? ctx.settlementId ?? null,
     supersedes: event.supersedes ?? null,
   }))
 
@@ -108,6 +109,7 @@ export const buildSupersededEventCopies = (activeEvents, ctx, overridesById = ne
       customerId: ctx.customerId ?? null,
       customerName: ctx.customerName || '',
       invoiceId: event.invoiceId ?? null,
+      settlementId: event.settlementId ?? null,
       supersedes: event._id,
       voidsInvoiceId: event.voidsInvoiceId ?? null,
       eventType: event.eventType,

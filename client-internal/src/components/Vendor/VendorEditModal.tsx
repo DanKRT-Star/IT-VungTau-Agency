@@ -1,5 +1,6 @@
 import { Save as IconSave, X as IconX } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
+import { usePermissions } from '../../hooks/usePermissions'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
@@ -23,11 +24,12 @@ interface EditFormProps {
 }
 
 function VendorEditForm({ vendor, onClose }: EditFormProps) {
+  const { canViewSupporters } = usePermissions()
   const { supporters, fetchSupporters, updateVendor, loading, error } = useVendorStore()
 
   useEffect(() => {
-    if (supporters.length === 0) void fetchSupporters()
-  }, [supporters.length, fetchSupporters])
+    if (canViewSupporters && supporters.length === 0) void fetchSupporters()
+  }, [canViewSupporters, supporters.length, fetchSupporters])
 
   // Gộp người hỗ trợ đang gán (đã populate sẵn trong vendor) với danh sách đầy đủ để ô chọn luôn hiển thị đúng người hiện tại
   const supporterList = useMemo(() => {

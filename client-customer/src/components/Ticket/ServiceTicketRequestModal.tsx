@@ -236,7 +236,21 @@ export function ServiceTicketRequestModal({
     setDomainDuration(1)
     setDomainKeyword('')
     setProposedProjectName('')
-    if (next === 'PROJECT_CREATE') setProjectId('')
+    setProposedDevFee(0)
+    setCancelAction('CANCEL')
+    if (next === 'PROJECT_CREATE') {
+      setProjectId('')
+    } else if (projectId) {
+      const currentProj = projects.find((p) => p._id === projectId)
+      const isCompatible =
+        currentProj &&
+        (next === 'PROJECT_CANCEL'
+          ? currentProj.status !== 'CANCELLED' && currentProj.status !== 'COMPLETED'
+          : next === 'SERVICE_ADD' || next === 'SERVICE_RENEW'
+            ? currentProj.status !== 'CANCELLED' && currentProj.status !== 'DRAFT'
+            : currentProj.status !== 'CANCELLED')
+      if (!isCompatible) setProjectId('')
+    }
     setTitle(DEFAULT_TITLES[next])
   }
 

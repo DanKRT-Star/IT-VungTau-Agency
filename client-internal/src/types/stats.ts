@@ -1,3 +1,5 @@
+import type { TicketType } from './ticket'
+
 export type StatsGroupBy = 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year'
 
 // Tham số gửi lên /stats/overview
@@ -35,6 +37,7 @@ export interface StatsServiceRow {
   sold: number
   renewals: number
   running: number
+  mrr?: number
   revenue: number
   cost: number
   profit: number
@@ -87,6 +90,82 @@ export interface StatsUpcomingRenewal {
   value: number
 }
 
+export interface StatsServiceUsageRow {
+  id: string
+  name: string
+  running: number
+  sharePct: number | null
+}
+
+export interface StatsInvoiceSummary {
+  available: boolean
+  outstandingNow: {
+    count: number
+    amount: number
+    unpaidCount: number
+    unpaidAmount: number
+    draftCount: number
+    draftAmount: number
+    adjustmentDueCount?: number
+    adjustmentDueAmount?: number
+    refundDueCount?: number
+    refundDueAmount?: number
+  }
+  inPeriod: {
+    totalCount: number
+    totalAmount: number
+    collectibleCount: number
+    collectibleAmount: number
+    paidCount: number
+    paidAmount: number
+    unpaidCount: number
+    unpaidAmount: number
+    draftCount: number
+    draftAmount: number
+    voidCount: number
+    voidAmount: number
+    collectionRatePct: number | null
+  }
+}
+
+export interface StatsTicketSummary {
+  available: boolean
+  openNow: {
+    total: number
+    open: number
+    inReview: number
+    needsInfo: number
+    approved: number
+  }
+  inPeriod: {
+    total: number
+    active: number
+    done: number
+    rejected: number
+    cancelled: number
+    resolutionRatePct: number | null
+    byType: Array<{ type: TicketType; count: number }>
+  }
+}
+
+export interface StatsRatingBucket {
+  rating: number
+  count: number
+  sharePct: number
+}
+
+export interface StatsReviewSummary {
+  inPeriod: {
+    total: number
+    avgResultRating: number | null
+    avgStaffRating: number | null
+    lowCount: number
+    ratingDistribution?: StatsRatingBucket[]
+    staffRatingDistribution?: StatsRatingBucket[]
+  }
+  lowCountAllTime: number
+}
+
 export interface StatsOverview {
   range: { from: string; to: string; groupBy: StatsGroupBy }
   note: string
@@ -106,10 +185,48 @@ export interface StatsOverview {
   }
   attachRatePct: number | null
   concentration: { top5SharePct: number | null }
+  serviceUsage: StatsServiceUsageRow[]
+  invoices: StatsInvoiceSummary
+  tickets: StatsTicketSummary
+  reviews?: StatsReviewSummary
   timeline: StatsTimelinePoint[]
   services: StatsServiceRow[]
   vendors: StatsVendorRow[]
   topCustomers: StatsCustomerRow[]
   topPackages: StatsTopPackage[]
   deadPackages: StatsPackageRow[]
+}
+
+export interface MyOverview {
+  range: { from: string; to: string }
+  capabilities: {
+    canViewStats: boolean
+    canViewInvoices: boolean
+    canViewTickets: boolean
+    canViewProjects: boolean
+    canViewCustomers: boolean
+    canViewOwnKpi: boolean
+  }
+  workspace: {
+    workspaceCount: number
+    openCards: number
+    overdueCards: number
+  }
+  tickets: StatsTicketSummary
+  invoices: StatsInvoiceSummary
+  projects: {
+    available: boolean
+    total: number
+    active: number
+    completed: number
+    paused: number
+    draft: number
+    expiringSoon30: number
+  }
+  customers: {
+    available: boolean
+    total: number
+    portalEnabled: number
+  }
+  reviews: StatsReviewSummary
 }
