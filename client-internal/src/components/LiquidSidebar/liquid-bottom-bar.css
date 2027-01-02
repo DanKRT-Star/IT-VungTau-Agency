@@ -1,0 +1,462 @@
+.liquid-bottom-bar-shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding: 0 10px calc(12px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+
+@media (max-width: 350px) {
+  .liquid-bottom-bar-shell {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+}
+
+.liquid-bottom-bar__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--t-overlay) 45%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.liquid-bottom-bar__backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Không đặt isolation/filter/overflow ở đây để lớp glass blur được nội dung trang phía sau */
+.liquid-bottom-bar {
+  /* Light mode: kính ám tối nhẹ để nổi lên khỏi nền sáng */
+  --glass-bg-top: color-mix(in srgb, var(--t-fg) 12%, transparent);
+  --glass-bg-bottom: color-mix(in srgb, var(--t-fg) 18%, transparent);
+  --glass-rim-top: rgba(255, 255, 255, 0.65);
+  --glass-rim-bottom: color-mix(in srgb, var(--t-fg) 22%, transparent);
+  --glass-shadow: color-mix(in srgb, var(--t-overlay) 16%, transparent);
+  --glass-icon: color-mix(in srgb, var(--t-fg) 78%, transparent);
+  --composer-field-bg: color-mix(in srgb, var(--t-surface) 88%, transparent);
+  --composer-field-border: color-mix(in srgb, var(--t-line-strong) 75%, transparent);
+
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  height: 72px;
+  flex-shrink: 0;
+  pointer-events: auto;
+  transition:
+    max-width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.liquid-bottom-bar.is-composer {
+  max-width: 520px;
+}
+
+.liquid-bottom-bar.is-search {
+  max-width: 520px;
+  height: min(74dvh, 520px);
+}
+
+:is(:root[data-theme='dark'], :root[data-theme='glass'], .dark) .liquid-bottom-bar {
+  /* Dark / Glass mode: kính sáng nhẹ kiểu frosted glass để nổi khỏi nền tối */
+  --glass-bg-top: color-mix(in srgb, var(--t-fg) 18%, transparent);
+  --glass-bg-bottom: color-mix(in srgb, var(--t-fg) 10%, transparent);
+  --glass-rim-top: rgba(255, 255, 255, 0.42);
+  --glass-rim-bottom: rgba(255, 255, 255, 0.14);
+  --glass-shadow: color-mix(in srgb, var(--t-overlay) 42%, transparent);
+  --glass-icon: color-mix(in srgb, var(--t-fg) 84%, transparent);
+  --composer-field-bg: color-mix(in srgb, var(--t-surface) 82%, transparent);
+  --composer-field-border: rgba(255, 255, 255, 0.16);
+}
+
+:is(:root[data-theme='dark'], :root[data-theme='glass'], .dark) .liquid-bottom-bar__search-surface {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--t-surface) 92%, transparent) 0%,
+    color-mix(in srgb, var(--t-surface) 86%, transparent) 100%
+  );
+}
+
+/* Bóng đổ mềm tách biệt khỏi lớp glass để không phá backdrop-filter */
+.liquid-bottom-bar__shadow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  transform: translateY(5px) scale(0.985);
+  filter: blur(10px);
+}
+
+.liquid-bottom-bar__shadow path {
+  fill: var(--glass-shadow);
+}
+
+/* Lớp kính mờ được cắt động theo đúng đường cong lõm */
+.liquid-bottom-bar__glass {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--glass-bg-top) 0%, var(--glass-bg-bottom) 100%);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  pointer-events: none;
+}
+
+/* Viền ánh sáng kính (specular rim) chạy dọc theo đường lõm SVG */
+.liquid-bottom-bar__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.liquid-bottom-bar__path {
+  fill: none;
+}
+
+/* Quả bóng gradient xanh lá - cam: trượt ngang theo tab và kéo giãn thành vỏ ô input */
+.liquid-bottom-bar__bubble {
+  position: absolute;
+  top: -7px;
+  left: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 23px;
+  overflow: hidden;
+  transform-origin: center;
+  pointer-events: none;
+  will-change: transform, width, height, left, top, border-radius;
+  transition: opacity 0.2s ease;
+  z-index: 3;
+}
+
+.liquid-bottom-bar__bubble-gradient {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--t-primary), var(--t-warning));
+  pointer-events: none;
+}
+
+.liquid-bottom-bar__bubble-input-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--composer-field-bg);
+  border: 1px solid var(--composer-field-border);
+  pointer-events: none;
+}
+
+/* Navigation layer */
+.liquid-bottom-bar__nav {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  transition:
+    opacity 240ms cubic-bezier(0.32, 0.72, 0, 1) 90ms,
+    transform 320ms cubic-bezier(0.34, 1.35, 0.64, 1) 60ms,
+    filter 240ms ease 60ms;
+}
+
+.liquid-bottom-bar.is-composer .liquid-bottom-bar__nav,
+.liquid-bottom-bar.is-search .liquid-bottom-bar__nav {
+  opacity: 0;
+  transform: scale(0.72) translateY(8px);
+  filter: blur(4px);
+  pointer-events: none;
+  transition:
+    opacity 190ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    filter 200ms ease;
+}
+
+.liquid-bottom-bar.is-search .liquid-bottom-bar__shadow,
+.liquid-bottom-bar.is-search .liquid-bottom-bar__glass,
+.liquid-bottom-bar.is-search .liquid-bottom-bar__svg,
+.liquid-bottom-bar.is-search .liquid-bottom-bar__bubble {
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.liquid-bottom-bar__shadow,
+.liquid-bottom-bar__glass,
+.liquid-bottom-bar__svg {
+  transition: opacity 260ms ease 80ms;
+}
+
+.liquid-bottom-bar__item {
+  position: absolute;
+  top: 0;
+  width: 46px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--glass-icon);
+  cursor: pointer;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.2s ease, transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.liquid-bottom-bar.is-composer .liquid-bottom-bar__item svg {
+  transform: scale(0.35) translateY(6px);
+}
+
+.liquid-bottom-bar__item:hover:not(:disabled) {
+  color: var(--t-fg);
+}
+
+.liquid-bottom-bar__item:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.liquid-bottom-bar__item.is-active,
+.liquid-bottom-bar__item.is-active:hover {
+  color: var(--t-on-solid);
+}
+
+/* Mở rộng vùng bấm lên phần bubble nhô ra mà không làm lệch tâm flex của icon */
+.liquid-bottom-bar__item.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: calc(var(--active-offset-y, 20px) * -1);
+  width: 100%;
+  height: var(--active-offset-y, 20px);
+}
+
+.liquid-bottom-bar__item svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  pointer-events: none;
+  transition: transform 280ms cubic-bezier(0.34, 1.35, 0.64, 1);
+}
+
+.liquid-bottom-bar__item.is-active svg {
+  transform: translateY(calc(var(--active-offset-y, 20px) * -1));
+}
+
+.liquid-bottom-bar.is-composer .liquid-bottom-bar__item.is-active svg {
+  transform: scale(0.35) translateY(0);
+}
+
+.liquid-bottom-bar__item:focus-visible {
+  outline: 2px solid var(--t-warning);
+  outline-offset: -5px;
+  border-radius: 14px;
+}
+
+/* Chat Composer layer (nằm đúng vị trí capsule 60px ở đáy thanh, giãn lên trên khi gõ nhiều dòng) */
+.liquid-bottom-bar__composer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 60px;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 0 8px 9px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.liquid-bottom-bar.is-composer .liquid-bottom-bar__composer {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 220ms cubic-bezier(0.32, 0.72, 0, 1) 120ms;
+}
+
+.liquid-bottom-bar__composer-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  max-height: 114px;
+  height: 42px;
+  padding: 9px 14px;
+  border: none;
+  border-radius: 21px;
+  background: transparent;
+  color: var(--t-fg);
+  font-size: 16px; /* Ngăn iOS tự zoom khi focus */
+  line-height: 24px;
+  overflow-y: auto;
+  resize: none;
+  outline: none;
+  opacity: 0;
+  transform: scaleX(0.65);
+  transform-origin: center;
+  transition:
+    opacity 150ms ease,
+    transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.liquid-bottom-bar__composer-input::placeholder {
+  color: var(--t-fg-muted);
+}
+
+.liquid-bottom-bar.is-composer .liquid-bottom-bar__composer-input {
+  opacity: 1;
+  transform: scaleX(1);
+  transition:
+    opacity 240ms cubic-bezier(0.32, 0.72, 0, 1) 140ms,
+    transform 360ms cubic-bezier(0.32, 0.72, 0, 1) 90ms;
+}
+
+.liquid-bottom-bar__composer-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-bottom: 3px;
+  border: none;
+  border-radius: 9999px;
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  opacity: 0;
+  transform: scale(0.35);
+  transition:
+    opacity 140ms ease,
+    transform 200ms cubic-bezier(0.32, 0.72, 0, 1),
+    background-color 200ms ease,
+    color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.liquid-bottom-bar.is-composer .liquid-bottom-bar__composer-btn {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 220ms cubic-bezier(0.32, 0.72, 0, 1) 130ms,
+    transform 380ms cubic-bezier(0.34, 1.38, 0.64, 1) 110ms,
+    background-color 200ms ease,
+    color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.liquid-bottom-bar.is-composer .liquid-bottom-bar__composer-send {
+  transition-delay: 150ms, 130ms, 0ms, 0ms, 0ms;
+}
+
+.liquid-bottom-bar__composer-attach {
+  width: 36px;
+  height: 36px;
+  background: color-mix(in srgb, var(--t-surface) 60%, transparent);
+  color: var(--glass-icon);
+}
+
+.liquid-bottom-bar__composer-attach:hover {
+  background: color-mix(in srgb, var(--t-surface) 88%, transparent);
+  color: var(--t-fg);
+}
+
+.liquid-bottom-bar__composer-send {
+  width: 38px;
+  height: 38px;
+  background: color-mix(in srgb, var(--t-fg) 14%, transparent);
+  color: var(--t-fg-muted);
+}
+
+.liquid-bottom-bar__composer-send.has-text {
+  background: linear-gradient(135deg, var(--t-primary), var(--t-warning));
+  color: var(--t-on-solid);
+  box-shadow:
+    0 3px 10px color-mix(in srgb, var(--t-warning) 32%, transparent),
+    0 0 10px color-mix(in srgb, var(--t-primary) 24%, transparent);
+}
+
+.liquid-bottom-bar.is-composer .liquid-bottom-bar__composer-send:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.liquid-bottom-bar__composer-btn:focus-visible {
+  outline: 2px solid var(--t-warning);
+  outline-offset: 2px;
+}
+
+.liquid-bottom-bar__composer-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+/* Surface tìm kiếm liquid glass đồng bộ với thanh nav nhưng đủ độ đục để đạt tương phản chữ */
+.liquid-bottom-bar__search-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 26px;
+  border-top: 1px solid var(--glass-rim-top);
+  border-left: 1px solid color-mix(in srgb, var(--glass-rim-top) 60%, var(--glass-rim-bottom));
+  border-right: 1px solid color-mix(in srgb, var(--glass-rim-top) 60%, var(--glass-rim-bottom));
+  border-bottom: 1px solid var(--glass-rim-bottom);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--t-surface) 94%, transparent) 0%,
+    color-mix(in srgb, var(--t-surface) 88%, transparent) 100%
+  );
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-rim-top) 75%, transparent),
+    0 18px 44px var(--glass-shadow);
+  opacity: 0;
+  transform: scale(0.96);
+  transform-origin: center bottom;
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.liquid-bottom-bar.is-search .liquid-bottom-bar__search-surface {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+  transition:
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1) 70ms,
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-bottom-bar,
+  .liquid-bottom-bar__backdrop,
+  .liquid-bottom-bar__shadow,
+  .liquid-bottom-bar__glass,
+  .liquid-bottom-bar__svg,
+  .liquid-bottom-bar__bubble,
+  .liquid-bottom-bar__nav,
+  .liquid-bottom-bar__item,
+  .liquid-bottom-bar__item svg,
+  .liquid-bottom-bar__composer,
+  .liquid-bottom-bar__composer-input,
+  .liquid-bottom-bar__composer-btn,
+  .liquid-bottom-bar__search-surface {
+    transition: none !important;
+  }
+}

@@ -52,21 +52,41 @@ const cardSchema = new mongoose.Schema(
     archivedTasks: { type: [taskItemSchema], default: [] },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 )
 
 cardSchema.index({ boardId: 1, columnId: 1, order: 1 })
 // Truy vấn KPI: thẻ hoàn thành của một người trong một kỳ
 cardSchema.index({ completedAssignees: 1, completedAt: -1 })
+cardSchema.index({ workspaceId: 1, completedAt: -1 })
+cardSchema.index({ 'tasks.completedAt': -1 })
+cardSchema.index({ 'archivedTasks.completedAt': -1 })
 
 // Mặc định ẩn thẻ đã lưu trữ; truy vấn KPI dùng .setOptions({ withArchived: true })
 cardSchema.pre(
-  ['find', 'findOne', 'countDocuments', 'updateOne', 'updateMany', 'findOneAndUpdate', 'findOneAndDelete'],
+  [
+    'find',
+    'findOne',
+    'countDocuments',
+    'distinct',
+    'updateOne',
+    'updateMany',
+    'findOneAndUpdate',
+    'findOneAndDelete',
+    'deleteOne',
+    'deleteMany',
+  ],
   function () {
     if (!this.getOptions().withArchived) this.where({ archivedAt: null })
   }
 )
 
+cardSchema.pre('aggregate', function () {
+  if (!this.options?.withArchived) {
+    this.pipeline().unshift({ $match: { archivedAt: null } })
+  }
+})
+
 const Card = mongoose.model('Card', cardSchema)
 
-export default Card
+export default Card

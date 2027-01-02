@@ -14,7 +14,14 @@ const vendorSchema = new mongoose.Schema(
 
 vendorSchema.index({ createdAt: -1, _id: -1 })
 vendorSchema.index({ supporterIds: 1, createdAt: -1, _id: -1 })
-vendorSchema.index({ taxCode: 1 })
+vendorSchema.index(
+  { taxCode: 1 },
+  {
+    name: 'taxCode_unique_string',
+    unique: true,
+    partialFilterExpression: { taxCode: { $type: 'string', $gt: '' } },
+  }
+)
 
 const Vendor = mongoose.model('Vendor', vendorSchema)
 

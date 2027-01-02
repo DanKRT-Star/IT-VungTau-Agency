@@ -2,8 +2,12 @@
 // Sổ cái bất biến nên doanh thu được giảm (hoặc ghi lại) bằng sự kiện ADJUSTMENT mới, ghi vào tháng hiện tại.
 import { StatusCodes } from 'http-status-codes'
 import Invoice from '#models/Invoice.js'
-import { lockInvoice } from '#utils/invoiceLock.js'
-import { getActiveProjectEvents, recordLedgerEvents } from '#utils/ledger.js'
+import PaymentIntent from '#modules/payment/PaymentIntent.js'
+import Ticket from '#modules/ticket/Ticket.js'
+import TicketMessage from '#modules/ticket/TicketMessage.js'
+import { closePendingPaymentTickets } from '#modules/ticket/ticketPaymentClosure.js'
+import { lockInvoice } from '#domain/invoiceLock.js'
+import { getActiveProjectEvents, recordLedgerEvents } from '#domain/ledger.js'
 
 export const UNCOLLECTED_STATUSES = ['DRAFT', 'UNPAID']
 
@@ -66,18 +70,66 @@ export const voidUncollectedInvoices = async ({ project, customerName, now, sess
   const numbers = []
   for (const { _id } of found) {
     const invoice = await lockInvoice(_id, session, { projectId: project._id })
+    if (!invoice) {
+      const error = new Error('Hóa đơn vừa bị thay đổi hoặc xóa, vui lòng thử lại')
+      error.status = StatusCodes.CONFLICT
+      throw error
+    }
     const sales = events.filter((event) => String(event.invoiceId) === String(_id))
-    if (sales.length === 0 && invoice.total > 0) {
+    const isDeferredPending = Boolean(invoice.pendingAction && !invoice.appliedAt)
+    const isUnrecordedDraft = invoice.paymentStatus === 'DRAFT' && invoice.sourceType === 'SALE'
+    if (sales.length === 0 && invoice.total > 0 && !isDeferredPending && !isUnrecordedDraft) {
       const error = new Error(
         `Hóa đơn ${invoice.invoiceNumber} không có bút toán doanh thu tương ứng, cần đối soát trước khi hủy dự án`
       )
       error.status = StatusCodes.CONFLICT
       throw error
     }
-    invoice.statusBeforeVoid = invoice.paymentStatus
+    if (isDeferredPending) {
+      invoice.statusBeforeVoid = null
+      invoice.voidedPermanently = true
+    } else {
+      invoice.statusBeforeVoid = invoice.paymentStatus
+    }
     invoice.paymentStatus = 'VOID'
     invoice.voidedAt = now
     await invoice.save({ session })
+    await PaymentIntent.updateMany(
+      { invoiceId: invoice._id, status: 'PENDING' },
+      { $set: { status: 'SUPERSEDED' } },
+      { session }
+    )
+    await closePendingPaymentTickets({
+      invoiceId: invoice._id,
+      reasonText: `Hóa đơn ${invoice.invoiceNumber} đã được hủy do dự án "${project.projectName}" bị hủy.`,
+      now,
+      session,
+    })
+    if (isDeferredPending && invoice.sourceTicketId) {
+      const sourceTicket = await Ticket.findOne({
+        _id: invoice.sourceTicketId,
+        usedAt: null,
+        status: { $in: ['OPEN', 'IN_REVIEW', 'NEEDS_INFO', 'APPROVED'] },
+      }).session(session)
+      if (sourceTicket) {
+        sourceTicket.status = 'CANCELLED'
+        sourceTicket.closedReason = `Dự án "${project.projectName}" đã bị hủy nên hóa đơn ${invoice.invoiceNumber} đã bị hủy.`
+        sourceTicket.lastActivityAt = now
+        await sourceTicket.save({ session })
+        await TicketMessage.create(
+          [
+            {
+              ticketId: sourceTicket._id,
+              authorType: 'system',
+              authorName: 'Hệ thống',
+              body: `Yêu cầu và hóa đơn ${invoice.invoiceNumber} đã được hủy tự động do dự án "${project.projectName}" bị hủy.`,
+              isInternalNote: false,
+            },
+          ],
+          { session }
+        )
+      }
+    }
     await record(buildReversalEvents(sales, { invoiceId: _id, occurredAt: now }), project, customerName, session)
     numbers.push(invoice.invoiceNumber)
   }
@@ -97,6 +149,18 @@ export const restoreVoidedInvoices = async ({ project, customerName, now, sessio
   const numbers = []
   for (const { _id } of found) {
     const invoice = await lockInvoice(_id, session, { projectId: project._id })
+    if (!invoice) {
+      const error = new Error('Hóa đơn vừa bị thay đổi hoặc xóa, vui lòng thử lại')
+      error.status = StatusCodes.CONFLICT
+      throw error
+    }
+    // Bỏ qua hóa đơn đã hủy vĩnh viễn (ticket đã hủy hoặc hóa đơn bổ sung rỗng đã xóa hết gói)
+    if (invoice.voidedPermanently) {
+      continue
+    }
+    if (!invoice.statusBeforeVoid && invoice.total === 0 && (!invoice.items || invoice.items.length === 0)) {
+      continue
+    }
     const reversals = events.filter((event) => String(event.voidsInvoiceId) === String(_id))
     invoice.paymentStatus = invoice.statusBeforeVoid || 'UNPAID'
     invoice.statusBeforeVoid = null

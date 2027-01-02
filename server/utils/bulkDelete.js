@@ -38,12 +38,14 @@ export const parseBulkIds = (rawIds, { maxItems = MAX_BULK_ITEMS } = {}) => {
 /**
  * Split IDs into valid ObjectIds and invalid ID failures, preserving input order.
  */
+const HEX_OBJECT_ID = /^[0-9a-fA-F]{24}$/
+
 export const partitionObjectIds = (ids, notFoundLabel = 'Không tìm thấy mục') => {
   const validIds = []
   const invalidFailures = []
 
   for (const id of ids) {
-    if (mongoose.isValidObjectId(id)) {
+    if (HEX_OBJECT_ID.test(id)) {
       validIds.push(id)
     } else {
       invalidFailures.push({ id, name: id, reason: notFoundLabel })

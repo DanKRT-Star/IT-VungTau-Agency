@@ -3,6 +3,7 @@ import { StatusCodes } from 'http-status-codes'
 import Service from '#models/Service.js'
 import Vendor from '#models/Vendor.js'
 import Project from '#models/Project.js'
+import Invoice from '#models/Invoice.js'
 import { fail, ok, okPaged, okMessage } from '#utils/response.js'
 import { pick } from '#utils/pick.js'
 import { getAuditChanges, recordAuditLog } from '#utils/auditLogger.js'
@@ -30,8 +31,58 @@ const PACKAGE_AUDIT_FIELDS = [
   'unitPeriod',
 ]
 const IN_USE_ITEM_STATUSES = ['ACTIVE', 'EXPIRING_SOON']
+const DELETION_ITEM_STATUSES = ['PENDING_PAYMENT', 'ACTIVE', 'EXPIRING_SOON']
+const MAX_PACKAGE_PRICE = 100_000_000_000
 
 const sanitizePackage = (rawPackage) => pick(rawPackage, PACKAGE_AUDIT_FIELDS)
+
+const validatePackagePricing = (pkg) => {
+  for (const [field, label] of [
+    ['costPrice', 'Giá vốn'],
+    ['sellingPrice', 'Giá bán'],
+  ]) {
+    if (!Object.hasOwn(pkg, field)) continue
+    const raw = pkg[field]
+    if (typeof raw !== 'number' && (typeof raw !== 'string' || raw.trim() === '')) {
+      return `${label} gói dịch vụ phải là số nguyên không âm hợp lệ.`
+    }
+    const num = Number(raw)
+    if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0 || num > MAX_PACKAGE_PRICE) {
+      return `${label} gói dịch vụ phải là số nguyên từ 0 đến ${MAX_PACKAGE_PRICE.toLocaleString('vi-VN')}đ.`
+    }
+    pkg[field] = num
+  }
+  return null
+}
+
+const getPendingAddUsage = async (session = null) => {
+  const query = Invoice.find({
+    paymentStatus: { $in: ['DRAFT', 'UNPAID'] },
+    appliedAt: null,
+    'pendingAction.type': 'SERVICE_ADD',
+  }).select('pendingAction.items')
+  if (session) query.session(session)
+  const invoices = await query.lean()
+  const pkgCounts = new Map()
+  const serviceCounts = new Map()
+  for (const inv of invoices) {
+    const seenPkg = new Set()
+    const seenSvc = new Set()
+    for (const entry of inv.pendingAction?.items || []) {
+      const pid = String(entry?.packageId || '')
+      const sid = String(entry?.serviceId || '')
+      if (pid && !seenPkg.has(pid)) {
+        seenPkg.add(pid)
+        pkgCounts.set(pid, (pkgCounts.get(pid) || 0) + 1)
+      }
+      if (sid && !seenSvc.has(sid)) {
+        seenSvc.add(sid)
+        serviceCounts.set(sid, (serviceCounts.get(sid) || 0) + 1)
+      }
+    }
+  }
+  return { pkgCounts, serviceCounts }
+}
 
 const normalizeText = (value) =>
   String(value ?? '')
@@ -58,7 +109,21 @@ const findDuplicatePackage = (packages, candidate, ignoreId = null) =>
 const duplicatePackageMessage = (candidate, serviceName) =>
   `Gói "${String(candidate.packageName).trim()}" của nhà cung cấp này đã tồn tại trong loại dịch vụ "${serviceName}".`
 
-const normalizeCode = (value) => (typeof value === 'string' ? value.trim().toUpperCase() : '')
+const normalizeCode = (value) =>
+  value === undefined || value === null ? '' : String(value).trim().toUpperCase()
+
+const assertVendorsExist = async (vendorIds) => {
+  const uniqueIds = [...new Set(vendorIds.filter(Boolean).map(String))]
+  if (uniqueIds.length === 0) return null
+  if (uniqueIds.some((id) => !/^[0-9a-fA-F]{24}$/.test(id))) {
+    return 'Nhà cung cấp không hợp lệ.'
+  }
+  const found = await Vendor.countDocuments({ _id: { $in: uniqueIds } })
+  if (found !== uniqueIds.length) {
+    return 'Không tìm thấy nhà cung cấp của gói dịch vụ.'
+  }
+  return null
+}
 
 const findDuplicateCodeMessage = async (code, ignoreId = null) => {
   const normalized = normalizeCode(code)
@@ -96,17 +161,40 @@ const getPackageUsage = async () => {
   return new Map(rows.map((r) => [String(r._id), r.projectCount]))
 }
 
-// Số dự án (chưa lưu trữ) đang có gói này ở trạng thái đang dùng, cùng tiêu chí với getPackageUsage
-const countProjectsUsingPackage = (packageId) =>
+// Số dự án (chưa lưu trữ) đang có gói này ở trạng thái đang dùng hoặc chờ thanh toán
+const countProjectsUsingPackageForDeletion = (packageId) =>
   Project.countDocuments({
     archivedAt: null,
     serviceItems: {
       $elemMatch: {
         packageId: new mongoose.Types.ObjectId(packageId),
-        status: { $in: IN_USE_ITEM_STATUSES },
+        status: { $in: DELETION_ITEM_STATUSES },
       },
     },
   })
+
+const getPackageUsageForDeletion = async (session = null) => {
+  const agg = Project.aggregate([
+    { $match: { archivedAt: null } },
+    { $unwind: '$serviceItems' },
+    {
+      $match: {
+        'serviceItems.packageId': { $ne: null },
+        'serviceItems.status': { $in: DELETION_ITEM_STATUSES },
+      },
+    },
+    {
+      $group: {
+        _id: '$serviceItems.packageId',
+        projects: { $addToSet: '$_id' },
+      },
+    },
+    { $project: { projectCount: { $size: '$projects' } } },
+  ])
+  if (session) agg.session(session)
+  const rows = await agg
+  return new Map(rows.map((r) => [String(r._id), r.projectCount]))
+}
 
 const withUsage = (service, usage) => ({
   ...service,
@@ -128,8 +216,12 @@ const createService = asyncHandler(async (req, res) => {
   if (codeMessage) return fail(res, StatusCodes.CONFLICT, codeMessage)
 
   if (Array.isArray(payload.packages)) {
+    const vendorError = await assertVendorsExist(payload.packages.map((p) => p.vendorId))
+    if (vendorError) return fail(res, StatusCodes.BAD_REQUEST, vendorError)
     const seen = []
     for (const pkg of payload.packages) {
+      const priceError = validatePackagePricing(pkg)
+      if (priceError) return fail(res, StatusCodes.BAD_REQUEST, priceError)
       if (findDuplicatePackage(seen, pkg)) {
         return fail(
           res,
@@ -308,13 +400,21 @@ const deleteService = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy loại dịch vụ')
   }
 
-  // Không xóa khi còn dự án (kể cả đã lưu trữ) dùng loại dịch vụ này
-  const projectCount = await Project.countDocuments({ 'serviceItems.serviceId': service._id })
-  if (projectCount > 0) {
+  // Không xóa khi còn dự án (kể cả đã lưu trữ) hoặc hóa đơn thêm gói chưa thu dùng loại dịch vụ này
+  const [projectCount, pendingUsage] = await Promise.all([
+    Project.countDocuments({ 'serviceItems.serviceId': service._id }),
+    getPendingAddUsage(),
+  ])
+  const pendingCount = pendingUsage.serviceCounts.get(String(service._id)) || 0
+  if (projectCount > 0 || pendingCount > 0) {
+    const parts = [
+      projectCount > 0 && `${projectCount} dự án`,
+      pendingCount > 0 && `${pendingCount} hóa đơn thêm gói chờ thanh toán`,
+    ].filter(Boolean)
     return fail(
       res,
       StatusCodes.CONFLICT,
-      `Không thể xóa: loại dịch vụ đang được dùng trong ${projectCount} dự án.`
+      `Không thể xóa: loại dịch vụ đang được dùng trong ${parts.join(' và ')}.`
     )
   }
 
@@ -344,6 +444,10 @@ const addServicePackage = asyncHandler(async (req, res) => {
   }
 
   const newPackage = sanitizePackage(req.body)
+  const priceError = validatePackagePricing(newPackage)
+  if (priceError) return fail(res, StatusCodes.BAD_REQUEST, priceError)
+  const vendorError = await assertVendorsExist([newPackage.vendorId])
+  if (vendorError) return fail(res, StatusCodes.BAD_REQUEST, vendorError)
   if (findDuplicatePackage(service.packages, newPackage)) {
     return fail(
       res,
@@ -390,6 +494,12 @@ const updateServicePackage = asyncHandler(async (req, res) => {
   const payload = sanitizePackage(req.body)
   if (Object.keys(payload).length === 0) {
     return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng cung cấp thông tin cần cập nhật')
+  }
+  const priceError = validatePackagePricing(payload)
+  if (priceError) return fail(res, StatusCodes.BAD_REQUEST, priceError)
+  if (Object.hasOwn(payload, 'vendorId')) {
+    const vendorError = await assertVendorsExist([payload.vendorId])
+    if (vendorError) return fail(res, StatusCodes.BAD_REQUEST, vendorError)
   }
 
   if (Object.hasOwn(payload, 'vendorId') || Object.hasOwn(payload, 'packageName')) {
@@ -446,13 +556,21 @@ const removeServicePackage = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy gói dịch vụ')
   }
 
-  // Không xóa gói đang được dự án sử dụng
-  const usingCount = await countProjectsUsingPackage(removedPackage._id)
-  if (usingCount > 0) {
+  // Không xóa gói đang được dự án sử dụng (kể cả chờ thanh toán) hoặc hóa đơn thêm gói chưa thu
+  const [usingCount, pendingUsage] = await Promise.all([
+    countProjectsUsingPackageForDeletion(removedPackage._id),
+    getPendingAddUsage(),
+  ])
+  const pendingCount = pendingUsage.pkgCounts.get(String(removedPackage._id)) || 0
+  if (usingCount > 0 || pendingCount > 0) {
+    const parts = [
+      usingCount > 0 && `${usingCount} dự án`,
+      pendingCount > 0 && `${pendingCount} hóa đơn thêm gói chờ thanh toán`,
+    ].filter(Boolean)
     return fail(
       res,
       StatusCodes.CONFLICT,
-      `Không thể xóa: gói "${removedPackage.packageName}" đang được dùng trong ${usingCount} dự án.`
+      `Không thể xóa: gói "${removedPackage.packageName}" đang được dùng trong ${parts.join(' và ')}.`
     )
   }
 
@@ -509,79 +627,101 @@ const bulkRemoveServicePackages = asyncHandler(async (req, res) => {
   const validServiceIds = [
     ...new Set(items.filter((i) => mongoose.isValidObjectId(i.serviceId)).map((i) => i.serviceId)),
   ]
-  const [services, usage] = await Promise.all([
-    validServiceIds.length > 0 ? Service.find({ _id: { $in: validServiceIds } }) : [],
-    getPackageUsage(),
-  ])
+  let deletedIds = []
+  let failed = []
 
-  const serviceMap = new Map(services.map((s) => [String(s._id), s]))
-  const deletedIds = []
-  const failed = []
-  const removedByService = new Map()
+  await mongoose.connection.transaction(async (session) => {
+    const txDeletedIds = []
+    const txFailed = []
+    const txRemovedByService = new Map()
 
-  for (const item of items) {
-    if (!mongoose.isValidObjectId(item.serviceId) || !mongoose.isValidObjectId(item.packageId)) {
-      failed.push({ id: item.packageId, name: item.packageId, reason: 'Không tìm thấy gói dịch vụ' })
-      continue
+    // Truy vấn tuần tự trên cùng session trong transaction (không dùng Promise.all song song)
+    const services =
+      validServiceIds.length > 0
+        ? await Service.find({ _id: { $in: validServiceIds } }).session(session)
+        : []
+    const usage = await getPackageUsageForDeletion(session)
+    const pendingUsage = await getPendingAddUsage(session)
+
+    const serviceMap = new Map(services.map((s) => [String(s._id), s]))
+
+    for (const item of items) {
+      if (!mongoose.isValidObjectId(item.serviceId) || !mongoose.isValidObjectId(item.packageId)) {
+        txFailed.push({
+          id: item.packageId,
+          name: item.packageId,
+          reason: 'Không tìm thấy gói dịch vụ',
+        })
+        continue
+      }
+
+      const service = serviceMap.get(item.serviceId)
+      if (!service) {
+        txFailed.push({
+          id: item.packageId,
+          name: item.packageId,
+          reason: 'Không tìm thấy loại dịch vụ',
+        })
+        continue
+      }
+
+      const pkg = service.packages.id(item.packageId)
+      if (!pkg) {
+        txFailed.push({
+          id: item.packageId,
+          name: item.packageId,
+          reason: 'Không tìm thấy gói dịch vụ',
+        })
+        continue
+      }
+
+      const usingCount = usage.get(String(pkg._id)) || 0
+      const pendingCount = pendingUsage.pkgCounts.get(String(pkg._id)) || 0
+      if (usingCount > 0 || pendingCount > 0) {
+        const parts = [
+          usingCount > 0 && `${usingCount} dự án`,
+          pendingCount > 0 && `${pendingCount} hóa đơn thêm gói chờ thanh toán`,
+        ].filter(Boolean)
+        txFailed.push({
+          id: String(pkg._id),
+          name: pkg.packageName,
+          reason: `Gói "${pkg.packageName}" đang được dùng trong ${parts.join(' và ')}`,
+        })
+        continue
+      }
+
+      const removedSnapshot = pkg.toObject()
+      service.packages.pull({ _id: pkg._id })
+      txDeletedIds.push(String(pkg._id))
+      if (!txRemovedByService.has(item.serviceId)) {
+        txRemovedByService.set(item.serviceId, { service, removedPackages: [] })
+      }
+      txRemovedByService.get(item.serviceId).removedPackages.push(removedSnapshot)
     }
 
-    const service = serviceMap.get(item.serviceId)
-    if (!service) {
-      failed.push({
-        id: item.packageId,
-        name: item.packageId,
-        reason: 'Không tìm thấy loại dịch vụ',
-      })
-      continue
+    for (const { service, removedPackages } of txRemovedByService.values()) {
+      await service.save({ session })
+      for (const removedPackage of removedPackages) {
+        await recordAuditLog({
+          req,
+          session,
+          action: 'SERVICE_PACKAGE_REMOVE',
+          targetType: 'Service',
+          targetId: service._id,
+          targetName: `${service.name} / ${removedPackage.packageName}`,
+          summary: `Xóa gói dịch vụ "${removedPackage.packageName}"`,
+          details: {
+            packageId: removedPackage._id,
+            serviceId: service._id,
+            changes: getAuditChanges(removedPackage, null, PACKAGE_AUDIT_FIELDS),
+          },
+        })
+      }
     }
 
-    const pkg = service.packages.id(item.packageId)
-    if (!pkg) {
-      failed.push({
-        id: item.packageId,
-        name: item.packageId,
-        reason: 'Không tìm thấy gói dịch vụ',
-      })
-      continue
-    }
-
-    const usingCount = usage.get(String(pkg._id)) || 0
-    if (usingCount > 0) {
-      failed.push({
-        id: String(pkg._id),
-        name: pkg.packageName,
-        reason: `Gói "${pkg.packageName}" đang được dùng trong ${usingCount} dự án`,
-      })
-      continue
-    }
-
-    const removedSnapshot = pkg.toObject()
-    service.packages.pull({ _id: pkg._id })
-    deletedIds.push(String(pkg._id))
-    if (!removedByService.has(item.serviceId)) {
-      removedByService.set(item.serviceId, { service, removedPackages: [] })
-    }
-    removedByService.get(item.serviceId).removedPackages.push(removedSnapshot)
-  }
-
-  for (const { service, removedPackages } of removedByService.values()) {
-    await service.save()
-    for (const removedPackage of removedPackages) {
-      await recordAuditLog({
-        req,
-        action: 'SERVICE_PACKAGE_REMOVE',
-        targetType: 'Service',
-        targetId: service._id,
-        targetName: `${service.name} / ${removedPackage.packageName}`,
-        summary: `Xóa gói dịch vụ "${removedPackage.packageName}"`,
-        details: {
-          packageId: removedPackage._id,
-          serviceId: service._id,
-          changes: getAuditChanges(removedPackage, null, PACKAGE_AUDIT_FIELDS),
-        },
-      })
-    }
-  }
+    deletedIds = txDeletedIds
+    failed = txFailed
+  })
 
   return respondBulkDelete(res, {
     deletedIds,

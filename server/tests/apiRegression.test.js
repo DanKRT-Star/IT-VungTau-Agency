@@ -10,7 +10,7 @@ process.env.ACCESS_TOKEN_SECRET = 'test-access-token-secret'
 process.env.OTP_ENABLED = 'false'
 
 const { default: app } = await import('../app.js')
-const { getPresetPermissions } = await import('../utils/permissions.js')
+const { getPresetPermissions } = await import('#domain/permissions.js')
 
 const model = (name) => mongoose.model(name)
 const oid = () => new mongoose.Types.ObjectId()
@@ -114,7 +114,7 @@ describe('Quy tắc nghiệp vụ qua API', () => {
     assert.equal(res.body.data?.metrics?.cardsDone, 1, res.body.message)
   })
 
-  it('nhắc hạn cả dự án DRAFT và PAUSED thủ công', async () => {
+  it('bỏ qua dự án DRAFT và vẫn nhắc hạn dự án PAUSED thủ công', async () => {
     const endDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
     const serviceId = oid()
     await model('Service').collection.insertOne({ _id: serviceId, name: 'Domain', packages: [] })
@@ -131,9 +131,7 @@ describe('Quy tắc nghiệp vụ qua API', () => {
     }
     const res = await asAdmin('post', '/projects/reminders/run')
     assert.equal(res.status, 200, res.body.message)
-    for (const status of ['DRAFT', 'PAUSED']) {
-      const doc = await model('Project').findOne({ projectName: status })
-      assert.equal(doc.serviceItems[0].status, 'EXPIRING_SOON', status)
-    }
+    assert.equal((await model('Project').findOne({ projectName: 'DRAFT' })).serviceItems[0].status, 'ACTIVE')
+    assert.equal((await model('Project').findOne({ projectName: 'PAUSED' })).serviceItems[0].status, 'EXPIRING_SOON')
   })
 })

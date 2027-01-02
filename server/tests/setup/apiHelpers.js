@@ -11,7 +11,7 @@ import Customer from '../../models/Customer.js'
 import Supporter from '../../models/Supporter.js'
 import Vendor from '../../models/Vendor.js'
 import Service from '../../models/Service.js'
-import { getPresetPermissions } from '../../utils/permissions.js'
+import { getPresetPermissions } from '#domain/permissions.js'
 import { clearTestDB } from './testDatabase.js'
 
 export const PASSWORD = 'TestPassword123!'
@@ -82,7 +82,8 @@ export const signIn = async (user, password = PASSWORD) => {
         post: (url, body) => auth(api().post(url)).send(body),
         put: (url, body) => auth(api().put(url)).send(body),
         patch: (url, body) => auth(api().patch(url)).send(body),
-        delete: (url) => auth(api().delete(url)),
+        delete: (url, body) =>
+            body === undefined ? auth(api().delete(url)) : auth(api().delete(url)).send(body),
     }
 }
 

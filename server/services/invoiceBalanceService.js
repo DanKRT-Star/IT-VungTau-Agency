@@ -1,7 +1,7 @@
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import InvoiceSettlement from '#models/InvoiceSettlement.js'
 import Invoice from '#models/Invoice.js'
-import { computeInvoiceBalance } from '#utils/invoiceBalance.js'
+import { computeInvoiceBalance } from '#domain/invoiceBalance.js'
 
 const groupByInvoice = (docs) => {
   const map = new Map()
@@ -41,16 +41,17 @@ export const loadInvoiceBalances = async (invoices, session = null) => {
 }
 
 // Map customerId -> số hóa đơn đã thanh toán còn chênh lệch chưa thu / chưa hoàn
-export const countOpenBalancesByCustomer = async (customerIds) => {
+export const countOpenBalancesByCustomer = async (customerIds, session = null) => {
   const invoiceIds = await InvoiceAdjustment.distinct('invoiceId', {
     customerId: { $in: customerIds },
-  })
+  }).session(session)
   const counts = new Map()
   if (invoiceIds.length === 0) return counts
   const invoices = await Invoice.find({ _id: { $in: invoiceIds } })
     .select('customerId paymentStatus total')
+    .session(session)
     .lean()
-  const balances = await loadInvoiceBalances(invoices)
+  const balances = await loadInvoiceBalances(invoices, session)
   for (const invoice of invoices) {
     if (!balances.get(String(invoice._id))) continue
     const key = String(invoice.customerId)

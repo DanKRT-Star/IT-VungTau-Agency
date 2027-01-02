@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { calculateEndDate, resolveServiceItemEndDate } from '../utils/serviceDates.js'
+import { calculateEndDate, resolveServiceItemEndDate } from '#domain/serviceDates.js'
 import { normalizeHttpUrl } from '../utils/url.js'
-import { buildRenewedDueKeys, isChurnRenewedLater } from '../utils/retention.js'
+import { buildRenewedDueKeys, isChurnRenewedLater } from '#domain/retention.js'
 
 const D = (iso) => new Date(iso)
 
@@ -90,4 +90,10 @@ test('retention: CHURN của kỳ đã được gia hạn lại không bị tín
   assert.equal(isChurnRenewedLater(otherChurn, keys), false)
   assert.equal(isChurnRenewedLater(nextCycleChurn, keys), false)
   assert.equal(isChurnRenewedLater(lateRenewal, keys), false)
+})
+
+test('calculateEndDate tính cuối tháng theo lịch Việt Nam (UTC+7)', () => {
+  // 2026-01-30T17:00:00Z = 2026-01-31 00:00 giờ VN -> +1 tháng = 2026-02-28 00:00 giờ VN
+  const end = calculateEndDate(D('2026-01-30T17:00:00.000Z'), 1, 'MONTH')
+  assert.equal(end.toISOString(), '2026-02-27T17:00:00.000Z')
 })

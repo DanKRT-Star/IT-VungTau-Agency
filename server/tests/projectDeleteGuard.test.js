@@ -6,15 +6,19 @@ const NOW = new Date('2026-12-16T08:00:00.000Z')
 const FUTURE = new Date('2027-01-16T08:00:00.000Z')
 const PAST = new Date('2026-11-16T08:00:00.000Z')
 
-test('blocks deletion when project is ACTIVE even without service items', () => {
-  const reason = getDeleteProjectBlockReason({ status: 'ACTIVE', serviceItems: [] }, NOW)
-  assert.equal(reason, 'Không thể xóa dự án đang ở trạng thái hoạt động')
+test('blocks deletion when project is not CANCELLED', () => {
+  for (const status of ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED']) {
+    assert.equal(
+      getDeleteProjectBlockReason({ status, serviceItems: [] }, NOW),
+      'Chỉ có thể xóa dự án đã ở trạng thái Đã hủy'
+    )
+  }
 })
 
-test('blocks deletion when project has an unexpired service item even if COMPLETED', () => {
+test('blocks deletion when CANCELLED project still has an unexpired service item', () => {
   const reason = getDeleteProjectBlockReason(
     {
-      status: 'COMPLETED',
+      status: 'CANCELLED',
       serviceItems: [{ status: 'ACTIVE', endDate: FUTURE }],
     },
     NOW
@@ -22,26 +26,20 @@ test('blocks deletion when project has an unexpired service item even if COMPLET
   assert.equal(reason, 'Không thể xóa dự án khi vẫn còn gói dịch vụ chưa hết hạn')
 })
 
-test('blocks deletion with combined message when project is ACTIVE and has unexpired item', () => {
-  const reason = getDeleteProjectBlockReason(
-    {
-      status: 'ACTIVE',
-      serviceItems: [{ status: 'EXPIRING_SOON', endDate: FUTURE }],
-    },
-    NOW
-  )
-  assert.equal(reason, 'Không thể xóa dự án đang hoạt động và vẫn còn gói dịch vụ chưa hết hạn')
-})
-
-test('allows deletion when project is not ACTIVE and all items are EXPIRED, CANCELLED, or past endDate', () => {
+test('allows deletion when project is CANCELLED and all items are PENDING_PAYMENT, EXPIRED, CANCELLED, or past endDate', () => {
   assert.equal(
     isServiceItemUnexpired({ status: 'ACTIVE', endDate: PAST }, NOW),
+    false
+  )
+  assert.equal(
+    isServiceItemUnexpired({ status: 'PENDING_PAYMENT', endDate: FUTURE }, NOW),
     false
   )
   const reason = getDeleteProjectBlockReason(
     {
       status: 'CANCELLED',
       serviceItems: [
+        { status: 'PENDING_PAYMENT', endDate: FUTURE },
         { status: 'EXPIRED', endDate: PAST },
         { status: 'CANCELLED', endDate: FUTURE },
         { status: 'ACTIVE', endDate: PAST },

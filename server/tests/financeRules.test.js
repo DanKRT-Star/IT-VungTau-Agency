@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { getFinancialEditBlock } from '#utils/financeRules.js'
-import { isPeriodInTarget, previousPeriodKey, targetCountFor } from '#utils/targetPeriod.js'
+import { getFinancialEditBlock } from '#domain/financeRules.js'
+import { isPeriodInTarget, previousPeriodKey, targetCountFor } from '#domain/targetPeriod.js'
 
 const now = new Date('2026-12-23T00:00:00Z')
 const base = {

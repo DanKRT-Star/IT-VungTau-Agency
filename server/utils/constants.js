@@ -1,18 +1,25 @@
 // Hằng số dùng chung toàn backend. Giá trị lưu trong DB (enum) nằm ở đây để model, controller và job
 // luôn khớp nhau.
 
-// Role chỉ còn là chức danh + mẫu quyền; danh sách nằm ở một chỗ duy nhất: utils/permissions.js (ROLE_PRESETS)
-export { ROLES as USER_ROLES, STAFF_ROLES } from './permissions.js'
+// Role chỉ còn là chức danh + mẫu quyền; danh sách nằm ở một chỗ duy nhất: domain/permissions.js (ROLE_PRESETS)
+export { ROLES as USER_ROLES, STAFF_ROLES } from '#domain/permissions.js'
 
 export const PROJECT_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']
 export const PROJECT_STATUS_LABELS = {
-  DRAFT: 'Nháp',
+  DRAFT: 'Chờ thanh toán',
   ACTIVE: 'Đang hoạt động',
   PAUSED: 'Tạm dừng',
   COMPLETED: 'Hoàn thành',
   CANCELLED: 'Đã hủy',
 }
-export const SERVICE_ITEM_STATUSES = ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'RENEWED', 'CANCELLED']
+export const SERVICE_ITEM_STATUSES = [
+  'PENDING_PAYMENT',
+  'ACTIVE',
+  'EXPIRING_SOON',
+  'EXPIRED',
+  'RENEWED',
+  'CANCELLED',
+]
 export const DURATION_UNITS = ['MONTH', 'YEAR']
 
 export const DEFAULT_VAT_RATE = 8

@@ -57,7 +57,11 @@ const recordPresenceHeartbeat = asyncHandler(async (req, res) => {
     now.getTime() - currentPresence.lastActivityAt.getTime() >=
     STAFF_INACTIVITY_TIMEOUT_MS
   ) {
-    await closeOpenPresence(authSession._id, now, 'timeout')
+    try {
+      await closeOpenPresence(authSession._id, now, 'timeout')
+    } catch (error) {
+      if (error?.name !== 'VersionError') throw error
+    }
     await createPresencePeriod({
       userId: req.user._id,
       authSessionId: authSession._id,
@@ -65,8 +69,13 @@ const recordPresenceHeartbeat = asyncHandler(async (req, res) => {
       lastActivityAt: now,
     })
   } else {
-    currentPresence.lastActivityAt = now
-    await currentPresence.save()
+    try {
+      currentPresence.lastActivityAt = now
+      await currentPresence.save()
+    } catch (error) {
+      // Hai tab cùng gửi heartbeat hoặc đóng timeout đồng thời: bỏ qua VersionError / xung đột không nghiêm trọng
+      if (error?.name !== 'VersionError') throw error
+    }
   }
 
   return noContent(res)

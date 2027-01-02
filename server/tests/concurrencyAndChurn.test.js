@@ -7,8 +7,8 @@ import {
   buildSupersededEventCopies,
   filterActiveEvents,
   findChurnEventsOfPeriod,
-} from '../utils/ledger.js'
-import { buildRenewedDueKeys, isChurnRenewedLater } from '../utils/retention.js'
+} from '#domain/ledger.js'
+import { buildRenewedDueKeys, isChurnRenewedLater } from '#domain/retention.js'
 
 const id = () => new mongoose.Types.ObjectId()
 const D = (iso) => new Date(iso)

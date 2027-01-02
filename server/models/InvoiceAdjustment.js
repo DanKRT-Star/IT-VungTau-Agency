@@ -48,6 +48,10 @@ const invoiceAdjustmentSchema = new mongoose.Schema(
     delta: { type: totalsSchema, required: true },
     // Nội dung hóa đơn sau điều chỉnh (để đối chiếu)
     afterItems: { type: [adjustmentItemSchema], default: [] },
+    // Snapshot các dòng sổ cái thuần chưa VAT tương ứng với trạng thái `after`
+    // (dùng để chỉ ghi ADJUSTMENT doanh thu / giá vốn khi khách đã thanh toán / được hoàn chênh lệch)
+    hasLedgerSnapshot: { type: Boolean, default: false },
+    afterLedgerLines: { type: [mongoose.Schema.Types.Mixed], default: [] },
     // Chỉ có ý nghĩa khi delta.total > 0 (khách còn phải trả thêm)
     paymentStatus: { type: String, enum: ['UNPAID', 'PAID'], default: 'UNPAID' },
     paidAt: { type: Date, default: null },
@@ -55,10 +59,27 @@ const invoiceAdjustmentSchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 )
 
-// Bất biến: chỉ thêm, không sửa
+// Bất biến: chỉ thêm, không sửa / xóa (cả ở tầng document lẫn query)
 invoiceAdjustmentSchema.pre('save', function () {
   if (!this.isNew) throw new Error('Phiếu điều chỉnh là bất biến, không được sửa.')
 })
+const immutableAdjustment = () => {
+  throw new Error('Phiếu điều chỉnh là bất biến, không được sửa hoặc xóa.')
+}
+invoiceAdjustmentSchema.pre(
+  [
+    'updateOne',
+    'updateMany',
+    'replaceOne',
+    'findOneAndUpdate',
+    'findOneAndReplace',
+    'deleteOne',
+    'deleteMany',
+    'findOneAndDelete',
+  ],
+  immutableAdjustment
+)
+invoiceAdjustmentSchema.pre('deleteOne', { document: true, query: false }, immutableAdjustment)
 
 const InvoiceAdjustment = mongoose.model('InvoiceAdjustment', invoiceAdjustmentSchema)
 

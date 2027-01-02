@@ -5,11 +5,14 @@ import Customer from '#models/Customer.js'
 import Invoice from '#models/Invoice.js'
 import InvoiceAdjustment from '#models/InvoiceAdjustment.js'
 import FinancialEvent from '#models/FinancialEvent.js'
-import { isAdminUser, isPastMonth } from '#utils/financeRules.js'
+import PaymentIntent from '#modules/payment/PaymentIntent.js'
+import TicketMessage from '#modules/ticket/TicketMessage.js'
+import { closePendingPaymentTickets } from '#modules/ticket/ticketPaymentClosure.js'
+import { isAdminUser, isPastMonth } from '#domain/financeRules.js'
 import { runExpirationReminders } from '#jobs/expirationReminderJob.js'
 import { fail } from '#utils/response.js'
 import { asyncHandler } from '#utils/asyncHandler.js'
-import { lockInvoice } from '#utils/invoiceLock.js'
+import { lockInvoice } from '#domain/invoiceLock.js'
 import { recordAuditLog } from '#utils/auditLogger.js'
 import {
   buildAddedItemsInvoiceData,
@@ -19,22 +22,27 @@ import {
   makeAdjustmentNumber,
   makeInvoiceNumber,
   sumInvoiceLines,
-} from '#utils/invoice.js'
-import { addVat, createServiceSaleEvent, serviceCycleAmounts } from '#utils/financials.js'
+} from '#domain/invoice.js'
+import { addVat, serviceCycleAmounts } from '#domain/financials.js'
 import {
   buildSupersededEventCopies,
   findChurnEventsOfPeriod,
   getActiveProjectEvents,
   recordLedgerEvents,
-} from '#utils/ledger.js'
-import { applyAutoStatus } from '#utils/projectAutoStatus.js'
-import { calculateEndDate } from '#utils/serviceDates.js'
+} from '#domain/ledger.js'
+import { applyAutoStatus } from '#domain/projectAutoStatus.js'
+import { calculateEndDate } from '#domain/serviceDates.js'
 import { formatDate, formatVND, unitLabel } from '#utils/format.js'
 import { SYSTEM_ACTOR_NAME } from '#utils/constants.js'
 import {
+  consumeTicketAtomically,
+  validateTicketForExecution,
+} from '#modules/ticket/ticketGuard.js'
+import { findPendingRenewalConflict } from '#modules/ticket/ticketValidators.js'
+import { voidUncollectedInvoices } from '#services/invoiceVoidService.js'
+import {
   RENEW_DURATION_ERROR,
   SERVICE_ITEM_FIELDS,
-  applyRenewal,
   isDuplicateRenewal,
   isValidRenewDuration,
   loadProjectAndItem,
@@ -46,12 +54,32 @@ import {
   validateServiceAndVendorRefs,
 } from '#services/projectService.js'
 
-// Gia hạn một hoặc nhiều gói trong cùng một lần: cập nhật gói, sinh sự kiện tài chính và hóa đơn gia hạn,
-// lưu trong một transaction rồi ghi audit từng gói.
+const makeHttpError = (status, message) => Object.assign(new Error(message), { status, statusCode: status })
+
+// Gia hạn một hoặc nhiều gói: khóa giá danh mục, xuất hóa đơn chờ thanh toán kèm pendingAction.
+// Hệ thống chỉ thực thi gia hạn và ghi sổ cái sau khi hóa đơn được xác nhận PAID.
 const executeRenewals = async (req, res, { project, customer, entries }) => {
+  if (project.status === 'DRAFT') {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      'Dự án đang chờ thanh toán hóa đơn ban đầu, hãy xác nhận thu tiền kích hoạt dự án trước khi gia hạn gói.'
+    )
+  }
+  if (project.status === 'CANCELLED') {
+    return fail(res, StatusCodes.CONFLICT, 'Dự án đã hủy, không thể gia hạn gói dịch vụ.')
+  }
+  const pendingItem = entries.find(({ item }) => item.status === 'PENDING_PAYMENT')
+  if (pendingItem) {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      `Gói "${pendingItem.item.packageName}" đang chờ thanh toán ban đầu, chưa thể gia hạn.`
+    )
+  }
+
   const now = new Date()
   const reason = readReason(req.body)
-  const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
   const duplicated = entries.find(({ item, duration }) => isDuplicateRenewal(item, duration, now))
   if (duplicated) {
     return fail(
@@ -60,72 +88,208 @@ const executeRenewals = async (req, res, { project, customer, entries }) => {
       `Gói "${duplicated.item.packageName}" vừa được gia hạn, vui lòng tải lại trang để kiểm tra`
     )
   }
-  // Gia hạn tính theo giá hiện hành của gói trong danh mục, không dùng giá lúc mua
-  const pricings = await Promise.all(entries.map(({ item }) => resolveRenewalPricing(item)))
-  const results = entries.map(({ item, duration }, index) =>
-    applyRenewal(project, item, duration, now, reason, updatedBy, pricings[index])
-  )
 
-  applyAutoStatus(project)
-  const invoice = new Invoice(
-    buildBatchRenewalInvoiceData(
-      project,
-      customer,
-      results.map(({ item, renewal }) => ({ item, renewal })),
-      now
-    )
-  )
-  invoice.invoiceNumber = makeInvoiceNumber(invoice._id, now)
-  await mongoose.connection.transaction(async (session) => {
-    await project.save({ session })
-    await invoice.save({ session })
-    await recordLedgerEvents(
-      results.map((result) => result.event),
-      {
-        projectId: project._id,
-        projectName: project.projectName,
-        leadId: project.leadId,
-        customerName: customer.fullName,
-        invoiceId: invoice._id, // một hóa đơn gia hạn chung cho cả lô
-      },
-      session
-    )
-
-  for (const result of results) {
-    await recordAuditLog({
-      req,
-      session,
-      action: 'SERVICE_ITEM_RENEW',
-      targetType: 'Project',
-      targetId: project._id,
-      targetName: `${project.projectName} / ${result.item.packageName}`,
-      summary: `Gia hạn gói "${result.item.packageName}" thêm ${result.duration} ${unitLabel(result.item.durationUnit)}`,
-      reason: reason || null,
-      details: {
-        itemId: result.item._id,
-        packageName: result.item.packageName,
-        durationAdded: result.duration,
-        durationUnit: result.item.durationUnit,
-        previousEndDate: result.previousEnd,
-        newEndDate: result.newEnd,
-        addedTotal: result.addedTotal,
-        vatRate: result.renewal.vatRate,
-        sellingPrice: result.renewal.sellingPrice,
-        invoiceNumber: invoice.invoiceNumber,
-      },
-    })
-  }
+  const validatedTicket = await validateTicketForExecution({
+    ticketId: req.body?.ticketId,
+    expectedType: 'SERVICE_RENEW',
+    customerId: project.customerId,
+    projectId: project._id,
+    actorUser: req.user,
+    overrideTicket: req.body?.overrideTicket === true,
+    overrideReason: req.body?.overrideReason,
+    operation: {
+      items: entries.map(({ item, duration }) => ({
+        itemId: item._id,
+        packageName: item.packageName,
+        duration: Number(duration),
+      })),
+    },
   })
 
-  return respondWithProject(res, project._id)
+  // Gia hạn tính theo giá hiện hành của gói trong danh mục, không dùng giá lúc mua
+  const pricings = await Promise.all(entries.map(({ item }) => resolveRenewalPricing(item)))
+  const renewalPairs = []
+  const pendingItems = []
+  for (let index = 0; index < entries.length; index += 1) {
+    const { item, duration } = entries[index]
+    const pricing = pricings[index]
+    const previousEnd = new Date(item.endDate)
+    const base = previousEnd > now ? previousEnd : now
+    const projectedNewEnd = calculateEndDate(base, duration, item.durationUnit)
+    const renewalId = new mongoose.Types.ObjectId()
+    renewalPairs.push({
+      item,
+      renewal: {
+        _id: renewalId,
+        duration,
+        durationUnit: item.durationUnit,
+        costPrice: pricing.costPrice,
+        sellingPrice: pricing.sellingPrice,
+        vatRate: pricing.vatRate,
+        previousEndDate: previousEnd,
+        newEndDate: projectedNewEnd,
+      },
+    })
+    pendingItems.push({
+      renewalId: String(renewalId),
+      itemId: String(item._id),
+      packageName: item.packageName,
+      duration,
+      durationUnit: item.durationUnit,
+      costPrice: pricing.costPrice,
+      sellingPrice: pricing.sellingPrice,
+      vatRate: pricing.vatRate,
+    })
+  }
+
+  let issuedInvoice = null
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      const lockedProject = await Project.findOneAndUpdate(
+        { _id: project._id, __v: project.__v, archivedAt: null },
+        { $inc: { __v: 1 } },
+        { session, returnDocument: 'after' }
+      )
+      if (!lockedProject) {
+        throw makeHttpError(
+          StatusCodes.CONFLICT,
+          'Dự án vừa được người khác cập nhật, vui lòng tải lại trang để kiểm tra.'
+        )
+      }
+      if (lockedProject.status === 'DRAFT' || lockedProject.status === 'CANCELLED') {
+        throw makeHttpError(
+          StatusCodes.CONFLICT,
+          'Trạng thái dự án đã thay đổi, không thể tạo hóa đơn gia hạn.'
+        )
+      }
+
+      const renewalConflict = await findPendingRenewalConflict({
+        project: lockedProject,
+        itemIds: entries.map(({ item }) => item._id),
+        excludeTicketId: validatedTicket?._id ?? null,
+        session,
+      })
+      if (renewalConflict) {
+        throw makeHttpError(StatusCodes.CONFLICT, renewalConflict)
+      }
+
+      const invoice = new Invoice(
+        buildBatchRenewalInvoiceData(lockedProject, customer, renewalPairs, now)
+      )
+      invoice.invoiceNumber = makeInvoiceNumber(invoice._id, now)
+      invoice.sourceTicketId = validatedTicket?._id ?? null
+      invoice.pendingAction = {
+        type: 'SERVICE_RENEW',
+        ticketId: validatedTicket ? String(validatedTicket._id) : null,
+        ticketNumber: validatedTicket?.ticketNumber || null,
+        items: pendingItems,
+      }
+      await invoice.save({ session })
+      issuedInvoice = invoice
+
+      if (validatedTicket) {
+        validatedTicket.payload = {
+          ...(validatedTicket.payload && typeof validatedTicket.payload === 'object'
+            ? validatedTicket.payload
+            : {}),
+          invoiceId: String(invoice._id),
+          invoiceNumber: invoice.invoiceNumber,
+        }
+        validatedTicket.markModified('payload')
+        validatedTicket.lastActivityAt = now
+        await validatedTicket.save({ session })
+        const override = validatedTicket.$locals?.ticketOverride
+        if (override?.diffs?.length) {
+          await TicketMessage.create(
+            [
+              {
+                ticketId: validatedTicket._id,
+                authorType: 'user',
+                authorUserId: req.user._id,
+                authorName: req.user.displayName || 'Quản trị viên',
+                body:
+                  `[Ghi đè thông tin đã duyệt khi xuất hóa đơn ${invoice.invoiceNumber}]\n` +
+                  `Lý do: ${override.reason}\n` +
+                  `Chênh lệch:\n- ${override.diffs.join('\n- ')}`,
+                isInternalNote: true,
+              },
+            ],
+            { session, ordered: true }
+          )
+        }
+      }
+
+      for (const pair of renewalPairs) {
+        const addedTotal = Math.round(
+          addVat(serviceCycleAmounts(pair.renewal).revenue, pair.renewal.vatRate)
+        )
+        const override = validatedTicket?.$locals?.ticketOverride
+        await recordAuditLog({
+          req,
+          session,
+          action: 'SERVICE_ITEM_RENEW',
+          targetType: 'Project',
+          targetId: lockedProject._id,
+          targetName: `${lockedProject.projectName} / ${pair.item.packageName}`,
+          summary: `Xuất hóa đơn gia hạn gói "${pair.item.packageName}" thêm ${pair.renewal.duration} ${unitLabel(pair.item.durationUnit)} (chờ thanh toán)`,
+          reason: reason || null,
+          details: {
+            deferred: true,
+            itemId: pair.item._id,
+            packageName: pair.item.packageName,
+            durationAdded: pair.renewal.duration,
+            durationUnit: pair.item.durationUnit,
+            addedTotal,
+            vatRate: pair.renewal.vatRate,
+            sellingPrice: pair.renewal.sellingPrice,
+            invoiceNumber: invoice.invoiceNumber,
+            ...(validatedTicket
+              ? { ticketId: validatedTicket._id, ticketNumber: validatedTicket.ticketNumber }
+              : {}),
+            ...(override ? { ticketOverride: override } : {}),
+          },
+        })
+      }
+    })
+  } catch (error) {
+    if (error?.status === StatusCodes.CONFLICT || error?.statusCode === StatusCodes.CONFLICT) {
+      return fail(res, StatusCodes.CONFLICT, error.message)
+    }
+    throw error
+  }
+
+  return respondWithProject(res, project._id, StatusCodes.OK, {
+    deferred: true,
+    invoice: {
+      _id: issuedInvoice._id,
+      invoiceNumber: issuedInvoice.invoiceNumber,
+      total: issuedInvoice.total,
+      paymentStatus: issuedInvoice.paymentStatus,
+      pendingActionType: 'SERVICE_RENEW',
+    },
+  })
 }
 
 const DUPLICATE_ADD_WINDOW_MS = 10 * 1000
 
+const buildPendingAddKey = (items = []) =>
+  items
+    .map((item) => `${String(item?.packageId || '')}|${String(item?.packageName || '')}|${Number(item?.duration || 0)}`)
+    .sort()
+    .join(';')
+
 // POST /projects/:id/items   body: { items: [...], reason? }
+// Xuất hóa đơn chờ thanh toán kèm pendingAction; gói chỉ được thêm vào dự án và ghi sổ cái khi hóa đơn PAID.
 const addServiceItems = asyncHandler(async (req, res) => {
   const project = await Project.findOne({ _id: req.params.id, archivedAt: null })
   if (!project) return fail(res, StatusCodes.NOT_FOUND, 'Không tìm thấy dự án')
+  if (project.status === 'DRAFT') {
+    return fail(
+      res,
+      StatusCodes.CONFLICT,
+      'Dự án đang chờ thanh toán hóa đơn ban đầu, hãy xác nhận thu tiền kích hoạt dự án trước khi thêm gói dịch vụ mới.'
+    )
+  }
   if (project.status === 'CANCELLED') {
     return fail(res, StatusCodes.BAD_REQUEST, 'Dự án đã hủy, không thể thêm gói dịch vụ mới')
   }
@@ -158,21 +322,40 @@ const addServiceItems = asyncHandler(async (req, res) => {
   if (catalog.error) {
     return fail(res, StatusCodes.BAD_REQUEST, catalog.error)
   }
-  const normalizedItems = catalog.items.map((item) => ({
+  const projectedItems = catalog.items.map((item) => ({
     ...item,
+    _id: new mongoose.Types.ObjectId(),
     isInitial: false,
-    endDate: calculateEndDate(item.startDate, Number(item.duration), item.durationUnit),
+    startDate: now,
+    endDate: calculateEndDate(now, Number(item.duration), item.durationUnit),
     status: 'ACTIVE',
     reminder30SentAt: null,
   }))
 
-  const refError = await validateServiceAndVendorRefs(normalizedItems)
+  const refError = await validateServiceAndVendorRefs(projectedItems)
   if (refError) {
     return fail(res, StatusCodes.BAD_REQUEST, refError)
   }
 
-  // Bấm đúp / gửi lại: cùng gói, cùng tên, cùng thời lượng vừa được thêm vài giây trước
-  const duplicated = normalizedItems.find((next) =>
+  const validatedTicket = await validateTicketForExecution({
+    ticketId: req.body?.ticketId,
+    expectedType: 'SERVICE_ADD',
+    customerId: project.customerId,
+    projectId: project._id,
+    actorUser: req.user,
+    overrideTicket: req.body?.overrideTicket === true,
+    overrideReason: req.body?.overrideReason,
+    operation: {
+      items: projectedItems.map((item) => ({
+        packageId: item.packageId,
+        packageName: item.packageName,
+        duration: Number(item.duration),
+      })),
+    },
+  })
+
+  // Bấm đúp / gửi lại: đã vừa thêm vào dự án trong vòng 10 giây
+  const recentlyApplied = projectedItems.find((next) =>
     project.serviceItems.some(
       (item) =>
         item.isInitial === false &&
@@ -182,84 +365,157 @@ const addServiceItems = asyncHandler(async (req, res) => {
         Number(item.duration) === Number(next.duration)
     )
   )
-  if (duplicated) {
+  if (recentlyApplied) {
     return fail(
       res,
       StatusCodes.CONFLICT,
-      `Gói "${duplicated.packageName}" vừa được thêm, vui lòng tải lại trang để kiểm tra`
+      `Gói "${recentlyApplied.packageName}" vừa được thêm, vui lòng tải lại trang để kiểm tra`
     )
   }
 
-  const startIndex = project.serviceItems.length
-  project.serviceItems.push(...normalizedItems)
-  const addedItems = project.serviceItems.slice(startIndex)
+  const pendingItems = projectedItems.map((item) => ({
+    serviceItemId: String(item._id),
+    serviceId: String(item.serviceId),
+    vendorId: String(item.vendorId),
+    packageId: item.packageId ? String(item.packageId) : null,
+    packageName: item.packageName,
+    duration: Number(item.duration),
+    durationUnit: item.durationUnit,
+    costPrice: Number(item.costPrice ?? 0),
+    sellingPrice: Number(item.sellingPrice ?? 0),
+    vatRate: Number(item.vatRate ?? 0),
+  }))
+  const targetKey = buildPendingAddKey(pendingItems)
 
-  applyAutoStatus(project, now)
-  const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
-  project.history.push({
-    updatedBy,
-    summary:
-      addedItems.length === 1
-        ? `Thêm gói ${addedItems[0].packageName}`
-        : `Thêm ${addedItems.length} gói dịch vụ mới`,
-    changes: addedItems.map((item) => {
-      const gross = Math.round(addVat(serviceCycleAmounts(item).revenue, item.vatRate))
-      return {
-        detail:
-          `Thêm gói ${item.packageName} (${item.duration} ${unitLabel(item.durationUnit)}, ` +
-          `${formatVND(Number(item.sellingPrice || 0))}/đơn vị, cộng thêm ${formatVND(gross)} gồm VAT ${item.vatRate}%)`,
-        reason,
+  let issuedInvoice = null
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      const lockedProject = await Project.findOneAndUpdate(
+        { _id: project._id, __v: project.__v, archivedAt: null },
+        { $inc: { __v: 1 } },
+        { session, returnDocument: 'after' }
+      )
+      if (!lockedProject) {
+        throw makeHttpError(
+          StatusCodes.CONFLICT,
+          'Dự án vừa được người khác cập nhật, vui lòng tải lại trang để kiểm tra.'
+        )
       }
-    }),
-  })
+      if (lockedProject.status === 'DRAFT' || lockedProject.status === 'CANCELLED') {
+        throw makeHttpError(
+          StatusCodes.CONFLICT,
+          'Trạng thái dự án đã thay đổi, không thể tạo hóa đơn thêm gói.'
+        )
+      }
 
-  const invoice = new Invoice(buildAddedItemsInvoiceData(project, customer, addedItems, now))
-  invoice.invoiceNumber = makeInvoiceNumber(invoice._id, now)
-  // Dự án còn chờ thu tiền thì hóa đơn gói thêm cũng là nháp
-  if (project.status === 'DRAFT') invoice.paymentStatus = 'DRAFT'
-  const saleEvents = addedItems.map((item) => {
-    const event = createServiceSaleEvent(item, project.customerId, now)
-    event.invoiceId = invoice._id
-    return event
-  })
+      const recentInvoices = await Invoice.find({
+        projectId: lockedProject._id,
+        paymentStatus: { $in: ['DRAFT', 'UNPAID'] },
+        appliedAt: null,
+        'pendingAction.type': 'SERVICE_ADD',
+        createdAt: { $gte: new Date(now.getTime() - DUPLICATE_ADD_WINDOW_MS) },
+      })
+        .select('invoiceNumber pendingAction.items')
+        .session(session)
+        .lean()
+      const duplicateInv = recentInvoices.find(
+        (inv) => buildPendingAddKey(inv.pendingAction?.items || []) === targetKey
+      )
+      if (duplicateInv) {
+        throw makeHttpError(
+          StatusCodes.CONFLICT,
+          `Yêu cầu thêm gói vừa tạo hóa đơn ${duplicateInv.invoiceNumber}, vui lòng tải lại trang để kiểm tra.`
+        )
+      }
 
-  await mongoose.connection.transaction(async (session) => {
-    await project.save({ session })
-    await invoice.save({ session })
-    await recordLedgerEvents(
-      saleEvents,
-      {
-        projectId: project._id,
-        projectName: project.projectName,
-        leadId: project.leadId,
-        customerName: customer.fullName,
-        invoiceId: invoice._id,
-      },
-      session
-    )
-    await recordAuditLog({
-      session,
-      req,
-      action: 'SERVICE_ITEM_ADD',
-      targetType: 'Project',
-      targetId: project._id,
-      targetName: project.projectName,
-      summary: `Thêm ${addedItems.length} gói dịch vụ mới vào dự án "${project.projectName}"`,
-      reason: reason || null,
-      details: {
-        projectName: project.projectName,
-        itemCount: addedItems.length,
-        invoiceNumber: invoice.invoiceNumber,
-        changes: addedItems.map(
-          (item) =>
-            `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
-            `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`
-        ),
-      },
+      const invoice = new Invoice(buildAddedItemsInvoiceData(lockedProject, customer, projectedItems, now))
+      invoice.invoiceNumber = makeInvoiceNumber(invoice._id, now)
+      invoice.sourceTicketId = validatedTicket?._id ?? null
+      invoice.pendingAction = {
+        type: 'SERVICE_ADD',
+        ticketId: validatedTicket ? String(validatedTicket._id) : null,
+        ticketNumber: validatedTicket?.ticketNumber || null,
+        items: pendingItems,
+      }
+      await invoice.save({ session })
+      issuedInvoice = invoice
+
+      if (validatedTicket) {
+        validatedTicket.payload = {
+          ...(validatedTicket.payload && typeof validatedTicket.payload === 'object'
+            ? validatedTicket.payload
+            : {}),
+          invoiceId: String(invoice._id),
+          invoiceNumber: invoice.invoiceNumber,
+        }
+        validatedTicket.markModified('payload')
+        validatedTicket.lastActivityAt = now
+        await validatedTicket.save({ session })
+        const override = validatedTicket.$locals?.ticketOverride
+        if (override?.diffs?.length) {
+          await TicketMessage.create(
+            [
+              {
+                ticketId: validatedTicket._id,
+                authorType: 'user',
+                authorUserId: req.user._id,
+                authorName: req.user.displayName || 'Quản trị viên',
+                body:
+                  `[Ghi đè thông tin đã duyệt khi xuất hóa đơn ${invoice.invoiceNumber}]\n` +
+                  `Lý do: ${override.reason}\n` +
+                  `Chênh lệch:\n- ${override.diffs.join('\n- ')}`,
+                isInternalNote: true,
+              },
+            ],
+            { session, ordered: true }
+          )
+        }
+      }
+
+      const addOverride = validatedTicket?.$locals?.ticketOverride
+      await recordAuditLog({
+        session,
+        req,
+        action: 'SERVICE_ITEM_ADD',
+        targetType: 'Project',
+        targetId: lockedProject._id,
+        targetName: lockedProject.projectName,
+        summary: `Xuất hóa đơn thêm ${projectedItems.length} gói dịch vụ mới cho dự án "${lockedProject.projectName}" (chờ thanh toán)`,
+        reason: reason || null,
+        details: {
+          deferred: true,
+          projectName: lockedProject.projectName,
+          itemCount: projectedItems.length,
+          invoiceNumber: invoice.invoiceNumber,
+          ...(validatedTicket
+            ? { ticketId: validatedTicket._id, ticketNumber: validatedTicket.ticketNumber }
+            : {}),
+          ...(addOverride ? { ticketOverride: addOverride } : {}),
+          changes: projectedItems.map(
+            (item) =>
+              `${item.packageName}: ${item.duration} ${unitLabel(item.durationUnit)}, ` +
+              `${formatVND(Number(item.sellingPrice || 0))}/đơn vị`
+          ),
+        },
+      })
     })
-  })
+  } catch (error) {
+    if (error?.status === StatusCodes.CONFLICT || error?.statusCode === StatusCodes.CONFLICT) {
+      return fail(res, StatusCodes.CONFLICT, error.message)
+    }
+    throw error
+  }
 
-  return respondWithProject(res, project._id)
+  return respondWithProject(res, project._id, StatusCodes.OK, {
+    deferred: true,
+    invoice: {
+      _id: issuedInvoice._id,
+      invoiceNumber: issuedInvoice.invoiceNumber,
+      total: issuedInvoice.total,
+      paymentStatus: issuedInvoice.paymentStatus,
+      pendingActionType: 'SERVICE_ADD',
+    },
+  })
 })
 
 // Bỏ dòng của lần gia hạn khỏi hóa đơn gia hạn đã xuất:
@@ -277,6 +533,12 @@ const removeRenewalFromInvoice = async ({
 }) => {
   const invoice = await lockInvoice(invoiceId, session, { projectId: project._id, sourceType: 'RENEWAL' })
   if (!invoice) throw Object.assign(new Error('Không tìm thấy hóa đơn gia hạn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
+  if (invoice.paymentStatus === 'VOID') {
+    throw Object.assign(
+      new Error('Hóa đơn gia hạn đã hủy, không thể xóa lần gia hạn trước khi mở lại dự án'),
+      { status: StatusCodes.CONFLICT }
+    )
+  }
 
   const last = await InvoiceAdjustment.findOne({ invoiceId: invoice._id })
     .sort({ issuedAt: -1, _id: -1 })
@@ -327,21 +589,55 @@ const removeRenewalFromInvoice = async ({
 
   const remaining = invoice.items.filter((_, i) => i !== index).map((line) => line.toObject())
   if (remaining.length === 0) {
-    await Invoice.deleteOne({ _id: invoice._id }, { session })
-    return { invoiceNumber: invoice.invoiceNumber, deleted: true }
+    // Hủy vĩnh viễn hóa đơn rỗng thay vì xóa cứng để giữ tham chiếu lịch sử từ FinancialEvent.invoiceId
+    invoice.items = []
+    invoice.subtotal = 0
+    invoice.discountAmount = 0
+    invoice.vatAmount = 0
+    invoice.total = 0
+    invoice.paymentStatus = 'VOID'
+    invoice.statusBeforeVoid = null
+    invoice.voidedPermanently = true
+    invoice.voidedAt = now
+    invoice.$locals.allowProjectCorrection = true
+    await invoice.save({ session })
+    await PaymentIntent.updateMany(
+      { invoiceId: invoice._id, status: 'PENDING' },
+      { $set: { status: 'SUPERSEDED' } },
+      { session }
+    )
+    await closePendingPaymentTickets({
+      invoiceId: invoice._id,
+      reasonText: `Hóa đơn gia hạn ${invoice.invoiceNumber} đã bị hủy do xóa lần gia hạn.`,
+      now,
+      session,
+    })
+    return { invoiceNumber: invoice.invoiceNumber, voided: true }
   }
 
   invoice.items = remaining
   Object.assign(invoice, sumInvoiceLines(remaining))
   invoice.$locals.allowProjectCorrection = true
   await invoice.save({ session })
+  await PaymentIntent.updateMany(
+    { invoiceId: invoice._id, status: 'PENDING' },
+    { $set: { status: 'SUPERSEDED' } },
+    { session }
+  )
   return { invoiceNumber: invoice.invoiceNumber }
 }
 
-// DELETE /projects/:id/items/:itemId/renewals/:renewalId   body: { reason? }
-// Hoàn tác MỘT lần gia hạn (chỉ lần gần nhất): trả hạn gói về trước lần gia hạn, hủy sự kiện doanh thu của lần
-// gia hạn trong sổ cái và gỡ dòng tương ứng khỏi hóa đơn gia hạn. Giá lúc mua của gói không bị đụng tới.
+// DELETE /projects/:id/items/:itemId/renewals/:renewalId   body: { reason }
+// Chỉ quản trị viên được xóa lần gia hạn gần nhất (sửa nhập nhầm) và bắt buộc nhập lý do.
 const removeItemRenewal = asyncHandler(async (req, res) => {
+  if (!isAdminUser(req.user)) {
+    return fail(res, StatusCodes.FORBIDDEN, 'Chỉ quản trị viên mới được xóa lần gia hạn.')
+  }
+  const reason = readReason(req.body)
+  if (!reason) {
+    return fail(res, StatusCodes.BAD_REQUEST, 'Vui lòng nhập lý do xóa lần gia hạn (sửa nhập nhầm).')
+  }
+
   const found = await loadProjectAndItem(req, res)
   if (!found) return
   const { project, item } = found
@@ -372,7 +668,6 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
   }
 
   const now = new Date()
-  const reason = readReason(req.body)
   const updatedBy = req.user?.displayName || SYSTEM_ACTOR_NAME
   const itemId = String(item._id)
   const lineId = `${itemId}:renewal:${String(renewal._id)}`
@@ -432,7 +727,7 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
       },
     ],
   })
-  applyAutoStatus(project, now)
+  const transition = applyAutoStatus(project, now)
 
   let invoiceResult = null
   await mongoose.connection.transaction(async (session) => {
@@ -466,30 +761,68 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
 
     if (!renewalEvent) throw Object.assign(new Error('Không tìm thấy sự kiện gia hạn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
     if (renewalEvent) {
-      // Sổ cái bất biến: thay sự kiện gia hạn bằng một ADJUSTMENT rỗng (không còn dòng doanh thu / chi phí)
-      const [copy] = buildSupersededEventCopies(
-        [renewalEvent],
-        {
-          projectId: project._id,
-          projectName: project.projectName,
-          customerId: project.customerId,
-          customerName: customer.fullName,
-        },
-        new Map([[String(renewalEvent._id), { lines: [] }]])
-      )
-      await FinancialEvent.insertMany(
-        [
+      if (isPastMonth(renewalEvent.occurredAt, now)) {
+        // Tháng gốc đã qua: ghi bút toán ADJUSTMENT bù trừ âm vào tháng hiện tại, giữ nguyên số liệu tháng đã khóa
+        const moneyFields = [
+          'grossRevenue',
+          'revenue',
+          'cost',
+          'discountGross',
+          'discountExVat',
+          'discountVat',
+        ]
+        const reversalLines = (renewalEvent.lines || []).map((line) => {
+          const reversed = { ...line }
+          for (const field of moneyFields) {
+            reversed[field] = -Number(line[field] || 0)
+          }
+          return reversed
+        })
+        await recordLedgerEvents(
+          [
+            {
+              eventType: 'ADJUSTMENT',
+              isInitial: false,
+              occurredAt: now,
+              customerId: renewalEvent.customerId ?? project.customerId,
+              lines: reversalLines,
+            },
+          ],
           {
-            ...copy,
-            eventType: 'ADJUSTMENT',
-            isInitial: false,
-            invoiceId: null,
-            serviceItemId: null,
-            previousEndDate: null,
+            projectId: project._id,
+            projectName: project.projectName,
+            leadId: renewalEvent.leadId ?? project.leadId,
+            customerName: customer.fullName,
+            invoiceId: renewalEvent.invoiceId ?? null,
           },
-        ],
-        { session }
-      )
+          session
+        )
+      } else {
+        // Cùng tháng hiện tại: thay sự kiện gia hạn bằng ADJUSTMENT rỗng (không còn dòng doanh thu / chi phí)
+        const [copy] = buildSupersededEventCopies(
+          [renewalEvent],
+          {
+            projectId: project._id,
+            projectName: project.projectName,
+            customerId: project.customerId,
+            customerName: customer.fullName,
+          },
+          new Map([[String(renewalEvent._id), { lines: [] }]])
+        )
+        await FinancialEvent.insertMany(
+          [
+            {
+              ...copy,
+              eventType: 'ADJUSTMENT',
+              isInitial: false,
+              invoiceId: null,
+              serviceItemId: null,
+              previousEndDate: null,
+            },
+          ],
+          { session }
+        )
+      }
 
       if (!renewalEvent.invoiceId) throw Object.assign(new Error('Lần gia hạn thiếu hóa đơn; không thể hoàn tác'), { status: StatusCodes.CONFLICT })
       if (renewalEvent.invoiceId) {
@@ -504,6 +837,14 @@ const removeItemRenewal = asyncHandler(async (req, res) => {
           session,
         })
       }
+    }
+    if (transition?.to === 'CANCELLED') {
+      await voidUncollectedInvoices({
+        project,
+        customerName: customer.fullName,
+        now,
+        session,
+      })
     }
     await recordAuditLog({
       session,
@@ -613,8 +954,22 @@ const cancelServiceItem = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Gói này đã được báo hủy rồi')
   }
 
+  const validatedTicket = await validateTicketForExecution({
+    ticketId: req.body?.ticketId,
+    expectedType: 'SERVICE_CANCEL',
+    customerId: project.customerId,
+    projectId: project._id,
+    expectedAction: 'CANCEL',
+    actorUser: req.user,
+    overrideTicket: req.body?.overrideTicket === true,
+    overrideReason: req.body?.overrideReason,
+    operation: { itemId: item._id, packageName: item.packageName },
+  })
+  const ticketOverride = validatedTicket?.$locals?.ticketOverride ?? null
+
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : ''
-  item.cancelRequestedAt = new Date()
+  const now = new Date()
+  item.cancelRequestedAt = now
   item.cancelReason = reason
   if (isExpired) {
     // Gói đã hết hạn: xác nhận hủy ngay
@@ -637,27 +992,79 @@ const cancelServiceItem = asyncHandler(async (req, res) => {
     ],
   })
 
-  applyAutoStatus(project)
-  await mongoose.connection.transaction(async (session) => {
-    await project.save({ session })
-  await recordAuditLog({
-    req,
-    session,
-    action: 'SERVICE_ITEM_CANCEL',
-    targetType: 'Project',
-    targetId: project._id,
-    targetName: `${project.projectName} / ${item.packageName}`,
-    summary: `Yêu cầu hủy gói "${item.packageName}" thuộc dự án "${project.projectName}"`,
-    reason: reason || null,
-    details: {
-      itemId: item._id,
-      packageName: item.packageName,
-      effectiveEndDate: item.endDate,
-      cancelAtEnd: item.cancelAtEnd,
-      cancelledNow: isExpired,
-    },
-  })
-  })
+  const transition = applyAutoStatus(project)
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      const renewConflict = await findPendingRenewalConflict({
+        project,
+        itemIds: [item._id],
+        session,
+      })
+      if (renewConflict) {
+        throw makeHttpError(StatusCodes.CONFLICT, renewConflict)
+      }
+      await project.save({ session })
+    let voidedInvoices = []
+    if (transition?.to === 'CANCELLED') {
+      const customer = await Customer.findById(project.customerId)
+        .select('fullName')
+        .session(session)
+        .lean()
+      voidedInvoices = await voidUncollectedInvoices({
+        project,
+        customerName: customer?.fullName,
+        now,
+        session,
+      })
+    }
+    const consumedTicket = validatedTicket
+      ? await consumeTicketAtomically({
+          ticketId: validatedTicket._id,
+          expectedType: 'SERVICE_CANCEL',
+          customerId: project.customerId,
+          projectId: project._id,
+          expectedAction: 'CANCEL',
+          usedForType: 'Project',
+          usedForId: project._id,
+          actorUser: req.user,
+          summary: `Đã ghi nhận hủy gói "${item.packageName}" thuộc dự án "${project.projectName}".`,
+          override: ticketOverride,
+          session,
+          now,
+        })
+      : null
+    await recordAuditLog({
+      req,
+      session,
+      action: 'SERVICE_ITEM_CANCEL',
+      targetType: 'Project',
+      targetId: project._id,
+      targetName: `${project.projectName} / ${item.packageName}`,
+      summary: `Yêu cầu hủy gói "${item.packageName}" thuộc dự án "${project.projectName}"`,
+      reason: reason || null,
+      details: {
+        itemId: item._id,
+        packageName: item.packageName,
+        effectiveEndDate: item.endDate,
+        cancelAtEnd: item.cancelAtEnd,
+        cancelledNow: isExpired,
+        ...(voidedInvoices.length > 0 ? { voidedInvoices } : {}),
+        ...(consumedTicket
+          ? {
+              ticketId: consumedTicket._id,
+              ticketNumber: consumedTicket.ticketNumber,
+              ...(ticketOverride ? { ticketOverride } : {}),
+            }
+          : {}),
+      },
+    })
+    })
+  } catch (error) {
+    if (error?.status === StatusCodes.CONFLICT || error?.statusCode === StatusCodes.CONFLICT) {
+      return fail(res, StatusCodes.CONFLICT, error.message)
+    }
+    throw error
+  }
   return respondWithProject(res, project._id)
 })
 
@@ -671,10 +1078,24 @@ const undoCancelServiceItem = asyncHandler(async (req, res) => {
     return fail(res, StatusCodes.BAD_REQUEST, 'Gói này không có yêu cầu hủy để bỏ')
   }
 
+  const validatedTicket = await validateTicketForExecution({
+    ticketId: req.body?.ticketId,
+    expectedType: 'SERVICE_CANCEL',
+    customerId: project.customerId,
+    projectId: project._id,
+    expectedAction: 'UNDO_CANCEL',
+    actorUser: req.user,
+    overrideTicket: req.body?.overrideTicket === true,
+    overrideReason: req.body?.overrideReason,
+    operation: { itemId: item._id, packageName: item.packageName },
+  })
+  const ticketOverride = validatedTicket?.$locals?.ticketOverride ?? null
+
   item.cancelAtEnd = false
   item.cancelRequestedAt = null
   item.cancelReason = ''
 
+  const now = new Date()
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : ''
   project.history.push({
     updatedBy: req.user?.displayName || SYSTEM_ACTOR_NAME,
@@ -689,22 +1110,45 @@ const undoCancelServiceItem = asyncHandler(async (req, res) => {
 
   await mongoose.connection.transaction(async (session) => {
     await project.save({ session })
-  await recordAuditLog({
-    req,
-    session,
-    action: 'SERVICE_ITEM_UNDO_CANCEL',
-    targetType: 'Project',
-    targetId: project._id,
-    targetName: `${project.projectName} / ${item.packageName}`,
-    summary: `Bỏ yêu cầu hủy gói "${item.packageName}" thuộc dự án "${project.projectName}"`,
-    reason: reason || null,
-    details: {
-      itemId: item._id,
-      packageName: item.packageName,
-      endDate: item.endDate,
-      cancelAtEnd: false,
-    },
-  })
+    const consumedTicket = validatedTicket
+      ? await consumeTicketAtomically({
+          ticketId: validatedTicket._id,
+          expectedType: 'SERVICE_CANCEL',
+          customerId: project.customerId,
+          projectId: project._id,
+          expectedAction: 'UNDO_CANCEL',
+          usedForType: 'Project',
+          usedForId: project._id,
+          actorUser: req.user,
+          summary: `Đã bỏ yêu cầu hủy gói "${item.packageName}" thuộc dự án "${project.projectName}".`,
+          override: ticketOverride,
+          session,
+          now,
+        })
+      : null
+    await recordAuditLog({
+      req,
+      session,
+      action: 'SERVICE_ITEM_UNDO_CANCEL',
+      targetType: 'Project',
+      targetId: project._id,
+      targetName: `${project.projectName} / ${item.packageName}`,
+      summary: `Bỏ yêu cầu hủy gói "${item.packageName}" thuộc dự án "${project.projectName}"`,
+      reason: reason || null,
+      details: {
+        itemId: item._id,
+        packageName: item.packageName,
+        endDate: item.endDate,
+        cancelAtEnd: false,
+        ...(consumedTicket
+          ? {
+              ticketId: consumedTicket._id,
+              ticketNumber: consumedTicket.ticketNumber,
+              ...(ticketOverride ? { ticketOverride } : {}),
+            }
+          : {}),
+      },
+    })
   })
   return respondWithProject(res, project._id)
 })

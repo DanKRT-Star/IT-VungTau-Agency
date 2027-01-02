@@ -37,7 +37,7 @@ const renewalSchema = new mongoose.Schema({
   durationUnit: { type: String, enum: ['MONTH', 'YEAR'], required: true },
   costPrice: { type: Number, required: true, min: 0 }, // giá vốn / 1 đơn vị chu kỳ
   sellingPrice: { type: Number, required: true, min: 0 }, // giá bán / 1 đơn vị chu kỳ
-  vatRate: { type: Number, default: 8, min: 0 },
+  vatRate: { type: Number, default: 8, min: 0, max: 100 },
   renewedAt: { type: Date, default: Date.now },
   previousEndDate: { type: Date },
   newEndDate: { type: Date },
@@ -55,14 +55,14 @@ const projectServiceItemSchema = new mongoose.Schema({
   durationUnit: { type: String, enum: ['MONTH', 'YEAR'], required: true },
   costPrice: { type: Number, required: true, min: 0 },
   sellingPrice: { type: Number, required: true, min: 0 },
-  vatRate: { type: Number, default: 8, min: 0 },
+  vatRate: { type: Number, default: 8, min: 0, max: 100 },
   // true: gói thuộc hóa đơn tạo dự án ban đầu (áp dụng giảm giá chung); false: gói mua thêm sau này (hóa đơn riêng)
   isInitial: { type: Boolean, default: true },
   startDate: { type: Date, required: true },
   endDate: { type: Date, required: true },
   status: {
     type: String,
-    enum: ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'RENEWED', 'CANCELLED'],
+    enum: ['PENDING_PAYMENT', 'ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'RENEWED', 'CANCELLED'],
     default: 'ACTIVE',
   },
   // Giữ lại để tương thích dữ liệu cũ (mốc 30 ngày)
@@ -127,11 +127,34 @@ const statusChangeSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const handoverSchema = new mongoose.Schema(
+  {
+    summary: { type: String, default: '', trim: true, maxlength: 2000 },
+    liveUrl: { type: String, default: '', trim: true, maxlength: 500 },
+    previewUrl: { type: String, default: '', trim: true, maxlength: 500 },
+    docsUrl: { type: String, default: '', trim: true, maxlength: 500 },
+    publicProgressEnabled: { type: Boolean, default: true },
+    deliveredAt: { type: Date, default: null },
+    deliveredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    deliveredByName: { type: String, default: '', trim: true, maxlength: 150 },
+    acceptanceStatus: {
+      type: String,
+      enum: ['NONE', 'AWAITING_ACCEPTANCE', 'ACCEPTED', 'REVISION_REQUESTED'],
+      default: 'NONE',
+    },
+    acceptedAt: { type: Date, default: null },
+    revisionNote: { type: String, default: '', trim: true, maxlength: 1000 },
+    revisionRequestedAt: { type: Date, default: null },
+    revisionTicketId: { type: mongoose.Schema.Types.ObjectId, ref: 'Ticket', default: null },
+  },
+  { _id: false }
+)
+
 const projectSchema = new mongoose.Schema(
   {
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
     projectName: { type: String, required: true, trim: true, maxlength: 300 },
-    // PM phụ trách dự án. null với dự án cũ cho đến khi được gán (chỉ admin thấy)
+    // Kĩ thuật phụ trách dự án. null với dự án cũ cho đến khi được gán (chỉ admin thấy)
     leadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     websiteDevFee: { type: Number, required: true, min: 0 },
     websiteDevCost: { type: Number, default: 0, min: 0 },
@@ -145,12 +168,13 @@ const projectSchema = new mongoose.Schema(
     deadline: { type: Date, default: null },
     // Thời điểm chuyển sang COMPLETED (xóa khi mở lại)
     completedAt: { type: Date, default: null },
-    // PM phụ trách lúc dự án hoàn thành (KPI hoàn thành không chuyển sang PM mới khi đổi Lead).
+    // Kĩ thuật phụ trách lúc dự án hoàn thành (KPI hoàn thành không chuyển sang PM mới khi đổi Lead).
     // null với dữ liệu cũ: dùng leadId.
     completedLeadId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     statusHistory: { type: [statusChangeSchema], default: [] },
     // Dự án đang PAUSED do hệ thống (gói hết hạn), để biết có được tự bật lại không
     autoPaused: { type: Boolean, default: false },
+    handover: { type: handoverSchema, default: () => ({}) },
     serviceItems: [projectServiceItemSchema],
     financialEvents: { type: [financialEventSchema], default: [] },
     archivedAt: { type: Date, default: null },
